@@ -1,0 +1,73 @@
+{
+  "entities": {
+    "DesignDocument": {
+      "title": "DesignDocument",
+      "description": "A user-owned Vector Phics graphic design project containing artboard dimensions, pages, and canvas elements.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the design project."
+        },
+        "presetName": {
+          "type": "string",
+          "description": "Artboard preset label such as Instagram Post or Custom."
+        },
+        "widthPx": {
+          "type": "integer",
+          "description": "Artboard width in pixels (50..8000)."
+        },
+        "heightPx": {
+          "type": "integer",
+          "description": "Artboard height in pixels (50..8000)."
+        },
+        "activePageId": {
+          "type": "string",
+          "description": "Currently selected page identifier."
+        },
+        "pages": {
+          "type": "array",
+          "description": "Ordered list of artboard page maps containing elements and background color."
+        },
+        "elementCount": {
+          "type": "integer",
+          "description": "Total element count across pages."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modified server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "presetName",
+        "widthPx",
+        "heightPx",
+        "activePageId",
+        "pages",
+        "elementCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/designs/{designId}": {
+      "schema": {
+        "$ref": "#/entities/DesignDocument"
+      },
+      "description": "Per-user Vector Phics design documents isolated by authenticated userId."
+    }
+  }
+}

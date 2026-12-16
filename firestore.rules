@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDesign(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.presetName is string &&
+             data.presetName.size() >= 1 &&
+             data.presetName.size() <= 60 &&
+             (data.widthPx is int || data.widthPx is float) &&
+             data.widthPx >= 50 &&
+             data.widthPx <= 8000 &&
+             (data.heightPx is int || data.heightPx is float) &&
+             data.heightPx >= 50 &&
+             data.heightPx <= 8000 &&
+             data.activePageId is string &&
+             isValidId(data.activePageId) &&
+             data.pages is list &&
+             data.pages.size() >= 1 &&
+             data.pages.size() <= 50 &&
+             data.pages[0] is map &&
+             (data.elementCount is int || data.elementCount is float) &&
+             data.elementCount >= 0 &&
+             data.elementCount <= 1000;
+    }
+
+    match /users/{userId}/designs/{designId} {
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow get: if isSignedIn() &&
+                    request.auth.uid == userId &&
+                    isValidId(designId);
+
+      allow create: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(designId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'presetName', 'widthPx', 'heightPx',
+                         'activePageId', 'pages', 'elementCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'presetName', 'widthPx', 'heightPx',
+                         'activePageId', 'pages', 'elementCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidDesign(incoming());
+
+      allow update: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(designId) &&
+                       isValidDesign(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'presetName', 'widthPx', 'heightPx',
+                         'activePageId', 'pages', 'elementCount', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       request.auth.uid == userId &&
+                       isValidId(designId);
+    }
+  }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-vectorph-20437433-9b61-4527-a4e2-9682841e07b6</string>
+    <string name="recaptcha_site_key" translatable="false">6LeJ3iAuAAAAALUTmEhAfxfVmNCnCjU-iRtB00jq</string>
+</resources>

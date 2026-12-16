@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DesignPro — Mobile Creative Studio UI</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Playfair+Display:ital,wght@0,700;1,700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'sans-serif'],
+            serif: ['Playfair Display', 'serif'],
+          },
+          colors: {
+            obsidian: '#090A0F',
+            surface: '#12141D',
+            surfaceElevated: '#181B26',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar hiding for horizontal app carousels */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Subtle studio backdrop grid */
+    .studio-bg {
+      background-color: #050609;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.12) 0%, transparent 55%),
+        radial-gradient(circle at 85% 85%, rgba(168, 85, 247, 0.08) 0%, transparent 45%),
+        linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+    }
+
+    /* Hero banner refined mesh gradient */
+    .hero-mesh-1 {
+      background: 
+        radial-gradient(at 0% 0%, rgba(124, 58, 237, 0.85) 0px, transparent 55%),
+        radial-gradient(at 100% 0%, rgba(14, 165, 233, 0.85) 0px, transparent 55%),
+        radial-gradient(at 85% 100%, rgba(59, 130, 246, 0.8) 0px, transparent 55%),
+        radial-gradient(at 15% 100%, rgba(109, 40, 217, 0.9) 0px, transparent 60%),
+        #16132b;
+    }
+
+    .hero-mesh-2 {
+      background: 
+        radial-gradient(at 10% 10%, rgba(236, 72, 153, 0.8) 0px, transparent 55%),
+        radial-gradient(at 95% 15%, rgba(139, 92, 246, 0.85) 0px, transparent 55%),
+        radial-gradient(at 80% 95%, rgba(245, 158, 11, 0.55) 0px, transparent 55%),
+        #191124;
+    }
+
+    .hero-mesh-3 {
+      background: 
+        radial-gradient(at 0% 15%, rgba(16, 185, 129, 0.75) 0px, transparent 55%),
+        radial-gradient(at 95% 10%, rgba(6, 182, 212, 0.85) 0px, transparent 55%),
+        radial-gradient(at 75% 95%, rgba(59, 130, 246, 0.75) 0px, transparent 55%),
+        #0d1d26;
+    }
+
+    /* Device Frame Hardware Bezel */
+    .device-frame {
+      box-shadow: 
+        0 0 0 1px rgba(255, 255, 255, 0.12),
+        0 0 0 10px #12141c,
+        0 0 0 11px rgba(255, 255, 255, 0.08),
+        0 30px 80px -15px rgba(0, 0, 0, 0.85),
+        0 0 90px -20px rgba(99, 102, 241, 0.25);
+      transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .device-frame.fullscreen-mode {
+      width: 100vw !important;
+      height: 100vh !important;
+      max-width: 100vw !important;
+      max-height: 100vh !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+    }
+
+    /* Smooth bottom sheet animation */
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0.5; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-sheet {
+      animation: slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="studio-bg text-white min-h-screen flex flex-col items-center justify-center overflow-hidden selection:bg-indigo-500/30">
+
+  <!-- Studio Showcase Top Control Bar (Hidden in Fullscreen Mobile Mode) -->
+  <div id="studioHeader" class="fixed top-4 inset-x-0 z-40 flex items-center justify-between px-6 max-w-6xl mx-auto pointer-events-none">
+    <div class="hidden sm:flex items-center gap-2.5 bg-[#12141D]/90 backdrop-blur-md border border-white/[0.08] px-3.5 py-1.5 rounded-full pointer-events-auto shadow-lg">
+      <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+      <span class="text-xs font-medium text-slate-300 tracking-wide">Interactive UI Prototype • <span class="text-white font-semibold">DesignPro v2.4</span></span>
+    </div>
+
+    <div class="ml-auto flex items-center gap-2 pointer-events-auto">
+      <button id="toggleFullscreenBtn" onclick="toggleFullscreen()" class="flex items-center gap-2 bg-[#12141D]/90 hover:bg-[#1a1d2b] backdrop-blur-md border border-white/[0.1] text-slate-200 hover:text-white px-3.5 py-1.5 rounded-full text-xs font-medium transition-all shadow-lg active:scale-95">
+        <svg id="fullscreenIcon" class="w-3.5 h-3.5 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+        </svg>
+        <span id="fullscreenLabel">Full-Screen Mobile</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Mobile Device Mockup Container -->
+  <div id="deviceShell" class="device-frame relative w-[390px] h-[844px] max-w-[95vw] max-h-[92vh] bg-obsidian rounded-[46px] overflow-hidden flex flex-col select-none">
+    
+    <!-- Exit Fullscreen Floating Pill (Visible only when fullscreen is active) -->
+    <button id="exitFullscreenPill" onclick="toggleFullscreen()" class="hidden fixed top-3 right-4 z-50 bg-black/75 hover:bg-black backdrop-blur-md border border-white/15 text-white text-[11px] font-medium px-3 py-1.5 rounded-full shadow-xl items-center gap-1.5 transition">
+      <svg class="w-3 h-3 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+      </svg>
+      Frame View
+    </button>
+
+    <!-- iOS/Android Clean Status Bar -->
+    <div id="statusBar" class="shrink-0 h-11 px-6 pt-2 flex items-center justify-between text-[13px] font-semibold tracking-tight text-white z-20 bg-obsidian/90 backdrop-blur-md">
+      <span>9:41</span>
+      <!-- Dynamic Island / Speaker Notch -->
+      <div class="w-24 h-5 bg-black rounded-full border border-white/[0.06] flex items-center justify-end pr-2">
+        <span class="w-2 h-2 rounded-full bg-[#161926] ring-1 ring-indigo-500/30"></span>
+      </div>
+      <div class="flex items-center gap-1.5 text-white">
+        <!-- Wifi -->
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 18c1.1 0 2 .9 2 2s-.9 2-2 2-2-.9-2-2 .9-2 2-2zm-4.9-2.3l1.4 1.4C9.4 16.4 10.6 16 12 16s2.6.4 3.5 1.1l1.4-1.4C15.6 14.6 13.9 14 12 14s-3.6.6-4.9 1.7zm-2.8-2.8l1.4 1.4C7.3 13 9.5 12 12 12s4.7 1 6.3 2.3l1.4-1.4C17.7 11.1 15 10 12 10s-5.7 1.1-7.7 2.9z"/>
+        </svg>
+        <!-- Signal -->
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M2 22h20V2L2 22z"/>
+        </svg>
+        <!-- Battery -->
+        <div class="flex items-center gap-1">
+          <div class="w-5 h-2.5 rounded-[3px] border border-white/60 p-[1.5px] flex items-center">
+            <div class="w-full h-full bg-white rounded-[1px]"></div>
+          </div>
+          <span class="text-[11px] font-medium">100%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scrollable App Viewport -->
+    <div id="appScrollViewport" class="flex-1 overflow-y-auto no-scrollbar pb-28 px-4 pt-1 space-y-5">
+      
+      <!-- 1. Top App Bar -->
+      <header class="flex items-center justify-between pt-1">
+        <div class="flex items-center gap-2.5">
+          <!-- Custom SVG Logo Mark -->
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500/20 via-purple-500/15 to-cyan-500/20 border border-white/[0.1] flex items-center justify-center shadow-inner">
+            <svg class="w-5 h-5" viewBox="0 0 28 28" fill="none">
+              <defs>
+                <linearGradient id="logoGrad1" x1="4" y1="3" x2="24" y2="25" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#8B5CF6"/>
+                  <stop offset="55%" stop-color="#3B82F6"/>
+                  <stop offset="100%" stop-color="#06B6D4"/>
+                </linearGradient>
+                <linearGradient id="logoGrad2" x1="4" y1="24" x2="20" y2="6" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#06B6D4"/>
+                  <stop offset="100%" stop-color="#A855F7"/>
+                </linearGradient>
+              </defs>
+              <path d="M7 5.5C7 4.39543 7.89543 3.5 9 3.5H14.5C19.7467 3.5 24 7.75329 24 13V15C24 20.2467 19.7467 24.5 14.5 24.5H9C7.89543 24.5 7 23.6046 7 22.5V5.5Z" stroke="url(#logoGrad1)" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M7 7L17.5 14L7 21V7Z" fill="url(#logoGrad2)"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="font-display text-[19px] font-extrabold tracking-tight leading-none">
+              <span class="text-white">Design</span><span class="bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent">Pro</span>
+            </h1>
+            <p class="text-[10.5px] text-slate-400 font-medium tracking-wide mt-0.5">Create • Design • Inspire</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <!-- Pro / Premium Gold Pill Button -->
+          <button onclick="openModal('pro')" class="group flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-500/[0.08] hover:bg-amber-500/[0.15] border border-amber-400/40 transition-all active:scale-95">
+            <svg class="w-3.5 h-3.5 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M2.5 19h19v2h-19v-2zm19.57-9.36c-.21-.8-1.04-1.28-1.84-1.06L14.92 10l-2.92-6.5-2.92 6.5-5.31-1.42c-.8-.22-1.63.26-1.84 1.06-.07.28-.08.57-.02.85L3.5 17h17l1.59-6.51c.06-.28.05-.57-.02-.85z"/>
+            </svg>
+            <span class="text-[11.5px] font-semibold text-amber-300 tracking-wide">Pro</span>
+          </button>
+
+          <!-- Settings Icon Button -->
+          <button onclick="openModal('settings')" aria-label="Settings" class="w-8 h-8 rounded-full bg-surface hover:bg-surfaceElevated border border-white/[0.08] flex items-center justify-center text-slate-300 hover:text-white transition-all active:scale-95">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 2. Glassmorphic Live Search Bar -->
+      <div class="relative">
+        <div class="flex items-center gap-2.5 bg-surface/90 backdrop-blur-md border border-white/[0.08] focus-within:border-indigo-500/50 rounded-2xl px-3.5 py-2.5 transition-colors">
+          <svg class="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <input 
+            id="searchInput" 
+            type="text" 
+            oninput="handleSearch(this.value)"
+            placeholder="Search templates, tools, or projects..." 
+            class="w-full bg-transparent text-[12.5px] text-white placeholder-slate-400 focus:outline-none"
+          />
+          <button id="clearSearchBtn" onclick="clearSearch()" class="hidden text-slate-400 hover:text-white p-0.5">
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Empty Search State -->
+      <div id="emptySearchState" class="hidden py-12 text-center space-y-2">
+        <div class="w-11 h-11 rounded-2xl bg-surface border border-white/[0.07] mx-auto flex items-center justify-center text-slate-400">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+        </div>
+        <p class="text-sm font-medium text-slate-200">No matching results</p>
+        <p class="text-xs text-slate-400">Try searching "Poster", "Layers", or "Travel"</p>
+      </div>
+
+      <!-- 3. Hero Carousel Card -->
+      <section id="heroSection" class="relative">
+        <div id="heroCard" class="hero-mesh-1 relative rounded-[24px] p-4 border border-white/[0.12] overflow-hidden transition-all duration-500">
+          <!-- Subtle ambient sparkle dots -->
+          <div class="absolute top-3 left-1/2 w-1 h-1 rounded-full bg-white/50"></div>
+          <div class="absolute bottom-8 left-44 w-1.5 h-1.5 rounded-full bg-cyan-300/40"></div>
+
+          <div class="relative z-10 flex items-center justify-between gap-2 min-h-[146px]">
+            <!-- Left Copy & CTA -->
+            <div class="w-[56%] space-y-2">
+              <h2 id="heroTitle" class="font-display text-[19px] font-extrabold leading-[1.18] tracking-tight text-white">
+                Design<br/>
+                <span class="bg-gradient-to-r from-fuchsia-300 via-sky-200 to-cyan-300 bg-clip-text text-transparent">Without Limits</span>
+              </h2>
+              <p id="heroSubtitle" class="text-[11px] leading-[1.4] text-indigo-100/85 font-normal">
+                Turn your ideas into stunning designs.
+              </p>
+              <div class="pt-1">
+                <button onclick="openModal('templates')" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white text-[11px] font-semibold transition-all active:scale-95">
+                  <span id="heroCta">Browse Templates</span>
+                  <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Right Sleek 3D-Style SVG Canvas & Stylus Artwork -->
+            <div class="w-[44%] relative flex items-center justify-center">
+              <svg class="w-full h-[142px] overflow-visible" viewBox="0 0 160 150" fill="none">
+                <defs>
+                  <linearGradient id="artSky" x1="20" y1="15" x2="115" y2="115" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#38BDF8"/>
+                    <stop offset="55%" stop-color="#818CF8"/>
+                    <stop offset="100%" stop-color="#F472B6"/>
+                  </linearGradient>
+                  <linearGradient id="brushStroke" x1="15" y1="115" x2="120" y2="138" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#F43F5E"/>
+                    <stop offset="45%" stop-color="#F59E0B"/>
+                    <stop offset="100%" stop-color="#38BDF8"/>
+                  </linearGradient>
+                  <linearGradient id="stylusBody" x1="95" y1="100" x2="155" y2="35" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#312E81"/>
+                    <stop offset="50%" stop-color="#9333EA"/>
+                    <stop offset="100%" stop-color="#EC4899"/>
+                  </linearGradient>
+                </defs>
+
+                <!-- Swirl Paint Ribbon -->
+                <path d="M12 118C5 132 32 146 78 140C112 135 135 123 142 115C118 122 86 125 56 121C35 118 22 110 12 118Z" fill="url(#brushStroke)" opacity="0.92"/>
+
+                <!-- Tilted Artboard Frame -->
+                <g transform="rotate(-11 76 68)">
+                  <rect x="34" y="16" width="76" height="96" rx="10" fill="url(#artSky)" stroke="white" stroke-width="2.5"/>
+                  <!-- Mountain Landscape inside Artboard -->
+                  <circle cx="88" cy="36" r="8" fill="#FEF08A" opacity="0.9"/>
+                  <path d="M36 86L62 52L82 76L94 62L108 86V102C108 106.4 104.4 110 100 110H44C39.6 110 36 106.4 36 102V86Z" fill="#1E1B4B" opacity="0.85"/>
+                  <path d="M62 52L71 64L64 67L59 62L54 66L62 52Z" fill="white" opacity="0.9"/>
+                  <!-- Bounding Box Corner Handles -->
+                  <rect x="30" y="12" width="7" height="7" rx="1.5" fill="white" stroke="#4F46E5" stroke-width="1.5"/>
+                  <rect x="107" y="12" width="7" height="7" rx="1.5" fill="white" stroke="#4F46E5" stroke-width="1.5"/>
+                  <rect x="30" y="109" width="7" height="7" rx="1.5" fill="white" stroke="#4F46E5" stroke-width="1.5"/>
+                  <rect x="107" y="109" width="7" height="7" rx="1.5" fill="white" stroke="#4F46E5" stroke-width="1.5"/>
+                </g>
+
+                <!-- Floating Typography "T" Glass Tile -->
+                <g transform="rotate(12 132 32)">
+                  <rect x="116" y="16" width="32" height="32" rx="8" fill="#312E81" fill-opacity="0.85" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>
+                  <text x="132" y="38" text-anchor="middle" fill="white" font-family="Playfair Display, serif" font-weight="700" font-size="18">T</text>
+                </g>
+
+                <!-- 3D Stylus / Brush -->
+                <g>
+                  <path d="M98 106L148 44C151 40.5 156 44.5 153 48.5L105 112L98 106Z" fill="url(#stylusBody)"/>
+                  <path d="M94 111L98 106L105 112L101 117L94 111Z" fill="#E2E8F0"/>
+                  <path d="M84 121C88 115 92 112 94 111L101 117C99 120 93 123 84 121Z" fill="#FBBF24"/>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Interactive Carousel Pagination Dots -->
+          <div class="relative z-10 flex items-center justify-center gap-1.5 mt-1">
+            <button onclick="setSlide(0)" aria-label="Slide 1" class="hero-dot h-1.5 w-4 rounded-full bg-white transition-all"></button>
+            <button onclick="setSlide(1)" aria-label="Slide 2" class="hero-dot h-1.5 w-1.5 rounded-full bg-white/35 hover:bg-white/60 transition-all"></button>
+            <button onclick="setSlide(2)" aria-label="Slide 3" class="hero-dot h-1.5 w-1.5 rounded-full bg-white/35 hover:bg-white/60 transition-all"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Quick Tools Grid (4x2) -->
+      <section id="toolsSection">
+        <div id="toolsGrid" class="grid grid-cols-4 gap-2.5">
+          <!-- Populated cleanly via JS for search filtering & crisp modularity -->
+        </div>
+      </section>
+
+      <!-- 5. Template Categories (Horizontal Scroll) -->
+      <section id="categoriesSection" class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-1 h-4 rounded-full bg-gradient-to-b from-violet-400 to-indigo-500"></span>
+            <h3 class="font-display text-[14.5px] font-bold tracking-tight text-white">Template Categories</h3>
+          </div>
+          <button onclick="openModal('categories')" class="flex items-center gap-1 text-[11.5px] font-semibold text-violet-400 hover:text-violet-300 transition">
+            <span>See All</span>
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="categoriesTrack" class="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
+          <!-- Populated via JS -->
+        </div>
+      </section>
+
+      <!-- 6. Recent Projects (Horizontal Scroll) -->
+      <section id="projectsSection" class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-1 h-4 rounded-full bg-gradient-to-b from-fuchsia-400 to-violet-500"></span>
+            <h3 class="font-display text-[14.5px] font-bold tracking-tight text-white">Recent Projects</h3>
+          </div>
+          <button onclick="switchTab('projects')" class="flex items-center gap-1 text-[11.5px] font-semibold text-violet-400 hover:text-violet-300 transition">
+            <span>See All</span>
+            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+            </svg>
+          </button>
+        </div>
+
+        <div id="projectsTrack" class="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
+          <!-- Populated via JS -->
+        </div>
+      </section>
+
+    </div>
+
+    <!-- 7. Frosted Glass Bottom Navigation Bar + Elevated Center FAB -->
+    <nav class="absolute bottom-0 inset-x-0 z-30 bg-[#0D0F17]/90 backdrop-blur-xl border-t border-white/[0.08] px-3 pt-2 pb-5">
+      <div class="relative flex items-center justify-between">
+        
+        <!-- Left Tabs -->
+        <div class="flex items-center justify-around w-[40%]">
+          <button onclick="switchTab('home')" data-tab="home" class="nav-tab flex flex-col items-center gap-1 text-violet-400 transition-colors">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M11.47 3.84a.75.75 0 011.06 0l8.69 8.69a.75.75 0 101.06-1.06l-8.689-8.69a2.25 2.25 0 00-3.182 0l-8.69 8.69a.75.75 0 001.061 1.06l8.69-8.69z" />
+              <path d="M12 5.432l8.159 8.159c.03.03.06.058.091.086v6.198c0 1.035-.84 1.875-1.875 1.875H15a.75.75 0 01-.75-.75v-4.5a.75.75 0 00-.75-.75h-3a.75.75 0 00-.75.75V21a.75.75 0 01-.75.75H5.625a1.875 1.875 0 01-1.875-1.875v-6.198a2.29 2.29 0 00.091-.086L12 5.43z" />
+            </svg>
+            <span class="text-[10.5px] font-semibold">Home</span>
+            <span class="tab-indicator w-5 h-0.5 rounded-full bg-violet-400"></span>
+          </button>
+
+          <button onclick="switchTab('projects')" data-tab="projects" class="nav-tab flex flex-col items-center gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" />
+            </svg>
+            <span class="text-[10.5px] font-medium">Projects</span>
+            <span class="tab-indicator w-5 h-0.5 rounded-full bg-transparent"></span>
+          </button>
+        </div>
+
+        <!-- Centered Floating Action Button (FAB) -->
+        <div class="relative -top-6 flex justify-center w-[20%]">
+          <button onclick="openCreateSheet()" aria-label="Create New Canvas" class="w-13 h-13 w-[52px] h-[52px] rounded-full bg-gradient-to-tr from-violet-600 via-indigo-500 to-cyan-400 p-[1px] shadow-[0_8px_24px_rgba(99,102,241,0.45)] hover:scale-105 active:scale-95 transition-transform">
+            <div class="w-full h-full rounded-full bg-gradient-to-tr from-violet-600/90 to-sky-500/90 flex items-center justify-center">
+              <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
+            </div>
+          </button>
+        </div>
+
+        <!-- Right Tabs -->
+        <div class="flex items-center justify-around w-[40%]">
+          <button onclick="switchTab('discover')" data-tab="discover" class="nav-tab flex flex-col items-center gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 100-18 9 9 0 000 18z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.36 8.64l-2.12 4.95-4.95 2.12 2.12-4.95 4.95-2.12z" />
+            </svg>
+            <span class="text-[10.5px] font-medium">Discover</span>
+            <span class="tab-indicator w-5 h-0.5 rounded-full bg-transparent"></span>
+          </button>
+
+          <button onclick="switchTab('profile')" data-tab="profile" class="nav-tab flex flex-col items-center gap-1 text-slate-400 hover:text-slate-200 transition-colors">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+            </svg>
+            <span class="text-[10.5px] font-medium">Profile</span>
+            <span class="tab-indicator w-5 h-0.5 rounded-full bg-transparent"></span>
+          </button>
+        </div>
+
+      </div>
+      <!-- Home Indicator Bar -->
+      <div class="w-28 h-1 bg-white/25 rounded-full mx-auto mt-1.5"></div>
+    </nav>
+
+    <!-- Interactive "Create New Canvas" Bottom Sheet Overlay -->
+    <div id="createSheetBackdrop" onclick="closeCreateSheet()" class="hidden absolute inset-0 z-40 bg-black/65 backdrop-blur-xs flex flex-col justify-end">
+      <div onclick="event.stopPropagation()" class="animate-sheet bg-[#131620] border-t border-white/[0.1] rounded-t-[28px] p-5 pb-8 space-y-4">
+        <div class="w-10 h-1 bg-white/20 rounded-full mx-auto"></div>
+        <div class="flex items-center justify-between">
+          <div>
+            <h4 class="font-display text-base font-bold text-white">Create New Canvas</h4>
+            <p class="text-xs text-slate-400">Select a preset dimension or custom artboard</p>
+          </div>
+          <button onclick="closeCreateSheet()" class="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-slate-300">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button onclick="launchEditor('Instagram Post', '1080 × 1080 px')" class="flex items-center gap-3 p-3 rounded-2xl bg-surface hover:bg-surfaceElevated border border-white/[0.07] text-left transition active:scale-98">
+            <div class="w-9 h-9 rounded-xl bg-pink-500/15 border border-pink-500/25 flex items-center justify-center text-pink-400 shrink-0">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="5" />
+                <circle cx="12" cy="12" r="4" />
+              </svg>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-white">Instagram Post</div>
+              <div class="text-[10.5px] text-slate-400">1080 × 1080 px</div>
+            </div>
+          </button>
+
+          <button onclick="launchEditor('YouTube Thumbnail', '1280 × 720 px')" class="flex items-center gap-3 p-3 rounded-2xl bg-surface hover:bg-surfaceElevated border border-white/[0.07] text-left transition active:scale-98">
+            <div class="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M8 5v14l11-7z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-white">YT Thumbnail</div>
+              <div class="text-[10.5px] text-slate-400">1280 × 720 px</div>
+            </div>
+          </button>
+
+          <button onclick="launchEditor('Editorial Poster', '2480 × 3508 px')" class="flex items-center gap-3 p-3 rounded-2xl bg-surface hover:bg-surfaceElevated border border-white/[0.07] text-left transition active:scale-98">
+            <div class="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+              </svg>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-white">Print Poster</div>
+              <div class="text-[10.5px] text-slate-400">A4 • 300 DPI</div>
+            </div>
+          </button>
+
+          <button onclick="launchEditor('Custom Artboard', '2000 × 2000 px')" class="flex items-center gap-3 p-3 rounded-2xl bg-surface hover:bg-surfaceElevated border border-white/[0.07] text-left transition active:scale-98">
+            <div class="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-400 shrink-0">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 13.5V3.75m0 9.75a1.5 1.5 0 010 3m0-3a1.5 1.5 0 000 3m0 3.75V16.5m12-3V3.75m0 9.75a1.5 1.5 0 010 3m0-3a1.5 1.5 0 000 3m0 3.75V16.5m-6-9V3.75m0 3.75a1.5 1.5 0 010 3m0-3a1.5 1.5 0 000 3m0 9.75V10.5" />
+              </svg>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-white">Custom Size</div>
+              <div class="text-[10.5px] text-slate-400">Width × Height</div>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive Preview Modal / Toast Feedback inside Device -->
+    <div id="appModalBackdrop" onclick="closeModal()" class="hidden absolute inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-5">
+      <div onclick="event.stopPropagation()" class="w-full bg-[#141722] border border-white/[0.1] rounded-3xl p-5 space-y-4 shadow-2xl">
+        <div class="flex items-start justify-between gap-3">
+          <div id="modalIconWrap" class="w-10 h-10 rounded-2xl bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-400"></div>
+          <button onclick="closeModal()" class="w-7 h-7 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-slate-400 hover:text-white">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="space-y-1">
+          <h4 id="modalTitle" class="font-display text-base font-bold text-white">Studio Workspace</h4>
+          <p id="modalDesc" class="text-xs leading-relaxed text-slate-300">Ready to edit in high-precision vector & raster mode.</p>
+        </div>
+        <div class="flex items-center gap-2 pt-1">
+          <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-xs font-semibold text-white transition active:scale-98">
+            Open Studio
+          </button>
+          <button onclick="closeModal()" class="px-4 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-slate-300 transition">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- Data Definitions for Interactive Rendering & Filtering ---
+    const HERO_SLIDES = [
+      {
+        meshClass: 'hero-mesh-1',
+        titleTop: 'Design',
+        titleHighlight: 'Without Limits',
+        subtitle: 'Turn your ideas into stunning designs.',
+        cta: 'Browse Templates'
+      },
+      {
+        meshClass: 'hero-mesh-2',
+        titleTop: 'AI Studio',
+        titleHighlight: 'Magic Cutout',
+        subtitle: 'Remove backgrounds & relight subjects in one tap.',
+        cta: 'Try AI Tools'
+      },
+      {
+        meshClass: 'hero-mesh-3',
+        titleTop: 'Pro Brand',
+        titleHighlight: 'Kits & Fonts',
+        subtitle: 'Build cohesive social & print campaigns fast.',
+        cta: 'Explore Kits'
+      }
+    ];
+
+    const QUICK_TOOLS = [
+      {
+        id: 'templates',
+        label: 'Templates',
+        bgTint: 'bg-fuchsia-500/12 border-fuchsia-500/20 text-fuchsia-400',
+        desc: 'Browse 12,000+ curated layouts for social posts, posters, and brand decks.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 21V9"/></svg>`
+      },
+      {
+        id: 'photo-editing',
+        label: 'Photo Editing',
+        bgTint: 'bg-sky-500/12 border-sky-500/20 text-sky-400',
+        desc: 'Non-destructive RAW & JPEG retouching, curves, healing brush, and crop presets.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5L5 20"/></svg>`
+      },
+      {
+        id: 'bg-remover',
+        label: 'Background Remover',
+        bgTint: 'bg-teal-500/12 border-teal-500/20 text-teal-400',
+        desc: 'Precision edge-aware subject isolation with hair & glass transparency support.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 8h4v4H4zm8 0h4v4h-4zM8 12h4v4H8zm8 0h4v4h-4zM4 16h4v4H4zm8 0h4v4h-4z" fill="currentColor" fill-opacity="0.35"/></svg>`
+      },
+      {
+        id: 'text-design',
+        label: 'Text Design',
+        bgTint: 'bg-amber-500/12 border-amber-500/20 text-amber-400',
+        desc: 'Variable typography, curved paths, kerning controls, and editorial font pairings.',
+        svg: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M5 4h14v3.5h-1.8c-.3-1.2-.9-1.7-2.2-1.7h-1.8v12.4c0 1.1.4 1.5 1.8 1.6V21H9v-1.2c1.4-.1 1.8-.5 1.8-1.6V5.8H9c-1.3 0-1.9.5-2.2 1.7H5V4z"/></svg>`
+      },
+      {
+        id: 'filters',
+        label: 'Filters & Effects',
+        bgTint: 'bg-violet-500/12 border-violet-500/20 text-violet-400',
+        desc: 'Cinematic 3D LUTs, analog film grain, chromatic aberration, and duotone grades.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 00-9 9c0 4.97 4.03 9 9 9 .83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8z"/><circle cx="7.5" cy="11.5" r="1" fill="currentColor"/><circle cx="10.5" cy="8.5" r="1" fill="currentColor"/><circle cx="14.5" cy="8.5" r="1" fill="currentColor"/></svg>`
+      },
+      {
+        id: 'adjust',
+        label: 'Adjust',
+        bgTint: 'bg-emerald-500/12 border-emerald-500/20 text-emerald-400',
+        desc: 'Fine-tune exposure, contrast, highlights, shadows, vibrance, and HSL channels.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="#12141D"/><circle cx="15" cy="12" r="2" fill="#12141D"/><circle cx="10" cy="17" r="2" fill="#12141D"/></svg>`
+      },
+      {
+        id: 'graphics',
+        label: 'Graphics',
+        bgTint: 'bg-rose-500/12 border-rose-500/20 text-rose-400',
+        desc: 'Scalable SVG vector shapes, 3D renders, glass stickers, and UI badges.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="10" height="10" rx="2.5"/><rect x="10" y="10" width="10" height="10" rx="2.5" fill="currentColor" fill-opacity="0.25"/></svg>`
+      },
+      {
+        id: 'layers',
+        label: 'Layers',
+        bgTint: 'bg-blue-500/12 border-blue-500/20 text-blue-400',
+        desc: 'Organize blend modes, opacity masks, clipping groups, and locked artboards.',
+        svg: `<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4L3 9l9 5 9-5-9-5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.5l9 5 9-5"/><path stroke-linecap="round" stroke-linejoin="round" d="M3 18l9 5 9-5"/></svg>`
+      }
+    ];
+
+    const TEMPLATE_CATEGORIES = [
+      {
+        id: 'social',
+        label: 'Social Media',
+        gradient: 'from-fuchsia-600/80 via-purple-700/75 to-indigo-900/90',
+        artwork: `
+          <svg class="w-12 h-12 drop-shadow-md" viewBox="0 0 48 48" fill="none">
+            <defs>
+              <linearGradient id="igGrad" x1="6" y1="42" x2="42" y2="6" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#F59E0B"/>
+                <stop offset="50%" stop-color="#EC4899"/>
+                <stop offset="100%" stop-color="#8B5CF6"/>
+              </linearGradient>
+            </defs>
+            <rect x="8" y="8" width="32" height="32" rx="9" fill="url(#igGrad)" stroke="rgba(255,255,255,0.45)" stroke-width="1.5"/>
+            <rect x="14" y="14" width="20" height="20" rx="5.5" stroke="white" stroke-width="2.2"/>
+            <circle cx="24" cy="24" r="4.5" stroke="white" stroke-width="2.2"/>
+            <circle cx="30" cy="18" r="1.3" fill="white"/>
+          </svg>`
+      },
+      {
+        id: 'poster',
+        label: 'Poster',
+        gradient: 'from-amber-500/85 via-orange-600/75 to-amber-950/90',
+        artwork: `
+          <svg class="w-12 h-12 drop-shadow-md" viewBox="0 0 48 48" fill="none">
+            <path d="M14 21L33 12V34L14 25V21Z" fill="#FDA4AF" stroke="white" stroke-width="1.4" stroke-linejoin="round"/>
+            <rect x="10" y="20" width="6" height="7" rx="2" fill="#1E293B"/>
+            <path d="M13 27L15 35H19L17 27" fill="#334155"/>
+            <ellipse cx="34" cy="23" rx="3" ry="11" fill="#FECDD3" stroke="white" stroke-width="1.2"/>
+          </svg>`
+      },
+      {
+        id: 'business',
+        label: 'Business',
+        gradient: 'from-sky-500/80 via-blue-600/75 to-slate-900/95',
+        artwork: `
+          <svg class="w-12 h-12 drop-shadow-md" viewBox="0 0 48 48" fill="none">
+            <path d="M19 15V12C19 10.9 19.9 10 21 10H27C28.1 10 29 10.9 29 12V15" stroke="#E2E8F0" stroke-width="2.2"/>
+            <rect x="9" y="15" width="30" height="21" rx="4.5" fill="#1E293B" stroke="rgba(255,255,255,0.35)" stroke-width="1.3"/>
+            <path d="M9 23H39" stroke="rgba(255,255,255,0.2)" stroke-width="1.5"/>
+            <rect x="21" y="21" width="6" height="4.5" rx="1" fill="#FBBF24"/>
+          </svg>`
+      },
+      {
+        id: 'youtube',
+        label: 'YouTube',
+        gradient: 'from-rose-600/85 via-red-700/80 to-neutral-950/95',
+        artwork: `
+          <svg class="w-12 h-12 drop-shadow-md" viewBox="0 0 48 48" fill="none">
+            <rect x="7" y="12" width="34" height="24" rx="7" fill="#EF4444" stroke="rgba(255,255,255,0.4)" stroke-width="1.4"/>
+            <path d="M21 19L30 24L21 29V19Z" fill="white"/>
+          </svg>`
+      },
+      {
+        id: 'birthday',
+        label: 'Birthday',
+        gradient: 'from-violet-600/85 via-indigo-700/80 to-slate-950/95',
+        artwork: `
+          <svg class="w-12 h-12 drop-shadow-md" viewBox="0 0 48 48" fill="none">
+            <rect x="11" y="20" width="26" height="18" rx="3.5" fill="#7C3AED" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>
+            <rect x="9" y="16" width="30" height="5" rx="2" fill="#8B5CF6"/>
+            <rect x="22" y="16" width="4" height="22" fill="#FBBF24"/>
+            <path d="M24 16C20 11 15 12 17 16H24ZM24 16C28 11 33 12 31 16H24Z" fill="#F59E0B"/>
+          </svg>`
+      }
+    ];
+
+    const RECENT_PROJECTS = [
+      {
+        id: 'good-vibes',
+        title: 'GOOD VIBES',
+        meta: 'Poster • Edited 2h ago',
+        render: `
+          <div class="w-full h-full bg-gradient-to-br from-[#F5F2EB] via-[#EFE9DC] to-[#E2D6C1] p-2.5 flex flex-col items-center justify-center relative overflow-hidden">
+            <svg class="w-5 h-3.5 text-amber-500 mb-0.5" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M3 18h18v2H3v-2zm18-9l-4 3-5-7-5 7-4-3 2 7h14l2-7z"/>
+            </svg>
+            <div class="font-display font-extrabold text-[15px] leading-[0.95] tracking-tighter text-neutral-900 text-center italic">
+              GOOD<br/>VIBES
+            </div>
+            <div class="w-14 h-1.5 bg-orange-500 rounded-full -rotate-3 mt-1.5"></div>
+          </div>`
+      },
+      {
+        id: 'cyber-car',
+        title: 'Neon GT Concept',
+        meta: 'Photo Edit • Edited 5h ago',
+        render: `
+          <div class="w-full h-full bg-gradient-to-b from-[#1A0933] via-[#2E1065] to-[#090514] relative flex flex-col items-center justify-end p-2 overflow-hidden">
+            <div class="absolute inset-x-2 top-3 h-12 rounded-full bg-fuchsia-500/35 blur-md"></div>
+            <svg class="w-20 h-12 relative z-10 mb-1" viewBox="0 0 100 55" fill="none">
+              <path d="M14 36L24 22C28 17 35 15 44 15H62C70 15 76 18 81 24L90 35C92 37 91 41 88 41H12C9 41 9 38 14 36Z" fill="#1E1B4B" stroke="#C084FC" stroke-width="1.5"/>
+              <path d="M28 23L35 17H63L71 23H28Z" fill="#0F172A"/>
+              <rect x="16" y="31" width="12" height="3" rx="1.5" fill="#F43F5E"/>
+              <rect x="72" y="31" width="12" height="3" rx="1.5" fill="#F43F5E"/>
+              <circle cx="26" cy="41" r="6.5" fill="#090A0F" stroke="#A855F7" stroke-width="2"/>
+              <circle cx="74" cy="41" r="6.5" fill="#090A0F" stroke="#A855F7" stroke-width="2"/>
+            </svg>
+            <div class="w-full h-1 bg-gradient-to-r from-transparent via-fuchsia-400 to-transparent opacity-75"></div>
+          </div>`
+      },
+      {
+        id: 'travel-more',
+        title: 'TRAVEL MORE',
+        meta: 'Social Card • Yesterday',
+        render: `
+          <div class="w-full h-full bg-gradient-to-b from-sky-500 via-amber-400 to-indigo-900 relative flex flex-col items-center justify-center p-2 overflow-hidden">
+            <div class="absolute bottom-6 w-10 h-10 rounded-full bg-amber-200/80 blur-[1px]"></div>
+            <div class="relative z-10 font-display font-extrabold text-[13px] leading-[0.95] text-white tracking-tight text-center drop-shadow">
+              TRAVEL<br/>MORE
+            </div>
+            <div class="absolute bottom-0 inset-x-0 h-6 bg-gradient-to-t from-slate-950 via-indigo-950/80 to-transparent"></div>
+          </div>`
+      },
+      {
+        id: 'dream-big',
+        title: 'Dream Big Floral',
+        meta: 'Greeting • 2d ago',
+        render: `
+          <div class="w-full h-full bg-gradient-to-br from-rose-100 via-pink-50 to-rose-200 relative flex items-center justify-center p-2 overflow-hidden">
+            <span class="absolute -top-1 -left-1 w-6 h-6 rounded-full bg-rose-400/60"></span>
+            <span class="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-pink-400/60"></span>
+            <span class="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-pink-400/60"></span>
+            <span class="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-rose-400/60"></span>
+            <div class="relative z-10 font-serif italic font-bold text-[15px] leading-tight text-neutral-900 text-center">
+              Dream<br/>Big
+            </div>
+          </div>`
+      }
+    ];
+
+    // --- Render Functions ---
+    function renderTools(filter = '') {
+      const grid = document.getElementById('toolsGrid');
+      const query = filter.trim().toLowerCase();
+      const filtered = QUICK_TOOLS.filter(t => t.label.toLowerCase().includes(query));
+
+      grid.innerHTML = filtered.map(tool => `
+        <button onclick="openToolModal('${tool.id}')" class="group flex flex-col items-center justify-center gap-2 p-2.5 rounded-2xl bg-surface hover:bg-surfaceElevated border border-white/[0.07] hover:border-white/[0.15] transition-all active:scale-95">
+          <div class="w-10 h-10 rounded-xl border ${tool.bgTint} flex items-center justify-center transition-transform group-hover:scale-105">
+            ${tool.svg}
+          </div>
+          <span class="text-[10px] font-medium text-slate-200 group-hover:text-white text-center leading-tight line-clamp-2">
+            ${tool.label}
+          </span>
+        </button>
+      `).join('');
+
+      document.getElementById('toolsSection').classList.toggle('hidden', filtered.length === 0);
+      return filtered.length;
+    }
+
+    function renderCategories(filter = '') {
+      const track = document.getElementById('categoriesTrack');
+      const query = filter.trim().toLowerCase();
+      const filtered = TEMPLATE_CATEGORIES.filter(c => c.label.toLowerCase().includes(query));
+
+      track.innerHTML = filtered.map(cat => `
+        <div onclick="openCategoryModal('${cat.label}')" class="group relative shrink-0 w-[86px] h-[98px] rounded-2xl bg-gradient-to-b ${cat.gradient} border border-white/[0.12] p-2 flex flex-col items-center justify-between cursor-pointer overflow-hidden transition-transform hover:-translate-y-0.5 active:scale-95">
+          <button onclick="event.stopPropagation(); openCategoryModal('${cat.label}')" aria-label="Options" class="self-end w-4 h-4 rounded-full bg-black/25 hover:bg-black/45 flex items-center justify-center text-white/80">
+            <svg class="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
+            </svg>
+          </button>
+          <div class="my-auto transition-transform group-hover:scale-105">
+            ${cat.artwork}
+          </div>
+          <span class="text-[10px] font-semibold text-white tracking-tight text-center truncate w-full">
+            ${cat.label}
+          </span>
+        </div>
+      `).join('');
+
+      document.getElementById('categoriesSection').classList.toggle('hidden', filtered.length === 0);
+      return filtered.length;
+    }
+
+    function renderProjects(filter = '') {
+      const track = document.getElementById('projectsTrack');
+      const query = filter.trim().toLowerCase();
+      const filtered = RECENT_PROJECTS.filter(p => p.title.toLowerCase().includes(query) || p.meta.toLowerCase().includes(query));
+
+      track.innerHTML = filtered.map(proj => `
+        <div onclick="openProjectModal('${proj.id}')" class="group relative shrink-0 w-[96px] h-[96px] rounded-2xl border border-white/[0.1] overflow-hidden cursor-pointer transition-transform hover:-translate-y-0.5 active:scale-95">
+          ${proj.render}
+          <button onclick="event.stopPropagation(); openProjectModal('${proj.id}')" aria-label="Project menu" class="absolute top-1.5 right-1.5 z-20 w-5 h-5 rounded-full bg-black/45 hover:bg-black/70 backdrop-blur-xs flex items-center justify-center text-white">
+            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 24 24">
+              <circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/>
+            </svg>
+          </button>
+        </div>
+      `).join('');
+
+      document.getElementById('projectsSection').classList.toggle('hidden', filtered.length === 0);
+      return filtered.length;
+    }
+
+    // --- Live Search Handler ---
+    function handleSearch(val) {
+      const clearBtn = document.getElementById('clearSearchBtn');
+      const heroSec = document.getElementById('heroSection');
+      const emptyState = document.getElementById('emptySearchState');
+
+      clearBtn.classList.toggle('hidden', val.length === 0);
+      heroSec.classList.toggle('hidden', val.trim().length > 0);
+
+      const tCount = renderTools(val);
+      const cCount = renderCategories(val);
+      const pCount = renderProjects(val);
+
+      const total = tCount + cCount + pCount;
+      emptyState.classList.toggle('hidden', total > 0);
+    }
+
+    function clearSearch() {
+      const input = document.getElementById('searchInput');
+      input.value = '';
+      handleSearch('');
+      input.focus();
+    }
+
+    // --- Hero Carousel Controls ---
+    let currentSlide = 0;
+    function setSlide(index) {
+      currentSlide = index;
+      const slide = HERO_SLIDES[index];
+      const card = document.getElementById('heroCard');
+      card.classList.remove('hero-mesh-1', 'hero-mesh-2', 'hero-mesh-3');
+      card.classList.add(slide.meshClass);
+
+      document.getElementById('heroTitle').innerHTML = `${slide.titleTop}<br/><span class="bg-gradient-to-r from-fuchsia-300 via-sky-200 to-cyan-300 bg-clip-text text-transparent">${slide.titleHighlight}</span>`;
+      document.getElementById('heroSubtitle').textContent = slide.subtitle;
+      document.getElementById('heroCta').textContent = slide.cta;
+
+      document.querySelectorAll('.hero-dot').forEach((dot, idx) => {
+        if (idx === index) {
+          dot.classList.remove('w-1.5', 'bg-white/35');
+          dot.classList.add('w-4', 'bg-white');
+        } else {
+          dot.classList.remove('w-4', 'bg-white');
+          dot.classList.add('w-1.5', 'bg-white/35');
+        }
+      });
+    }
+
+    // --- Bottom Tab Navigation ---
+    function switchTab(tabName) {
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const isActive = btn.dataset.tab === tabName;
+        const indicator = btn.querySelector('.tab-indicator');
+        if (isActive) {
+          btn.classList.remove('text-slate-400');
+          btn.classList.add('text-violet-400');
+          indicator.classList.remove('bg-transparent');
+          indicator.classList.add('bg-violet-400');
+        } else {
+          btn.classList.remove('text-violet-400');
+          btn.classList.add('text-slate-400');
+          indicator.classList.remove('bg-violet-400');
+          indicator.classList.add('bg-transparent');
+        }
+      });
+
+      if (tabName !== 'home') {
+        const titles = {
+          projects: 'All Cloud Projects',
+          discover: 'Discover Community Templates',
+          profile: 'Designer Profile & Brand Kit'
+        };
+        const descs = {
+          projects: '4 active cloud canvases synced across iOS, iPadOS, and Web Studio.',
+          discover: 'Explore trending typography posters, 3D mockups, and curated color palettes.',
+          profile: 'DesignPro Studio Member • 42.8 GB of 100 GB Cloud Storage used.'
+        };
+        showCustomModal(titles[tabName], descs[tabName]);
+      }
+    }
+
+    // --- Create New Canvas Bottom Sheet ---
+    function openCreateSheet() {
+      document.getElementById('createSheetBackdrop').classList.remove('hidden');
+    }
+    function closeCreateSheet() {
+      document.getElementById('createSheetBackdrop').classList.add('hidden');
+    }
+    function launchEditor(preset, dims) {
+      closeCreateSheet();
+      showCustomModal(`New ${preset}`, `Initialized blank ${dims} artboard at 300 DPI with smart guides enabled.`);
+    }
+
+    // --- Contextual Modals ---
+    function openToolModal(toolId) {
+      const tool = QUICK_TOOLS.find(t => t.id === toolId);
+      if (!tool) return;
+      document.getElementById('modalIconWrap').innerHTML = tool.svg;
+      document.getElementById('modalTitle').textContent = tool.label;
+      document.getElementById('modalDesc').textContent = tool.desc;
+      document.getElementById('appModalBackdrop').classList.remove('hidden');
+    }
+
+    function openCategoryModal(catName) {
+      showCustomModal(`${catName} Templates`, `Showing 450+ customizable ${catName.toLowerCase()} layouts ready for instant editing.`);
+    }
+
+    function openProjectModal(projId) {
+      const proj = RECENT_PROJECTS.find(p => p.id === projId);
+      if (!proj) return;
+      showCustomModal(proj.title, `${proj.meta} • Layered .DPRO file ready for vector & raster editing.`);
+    }
+
+    function openModal(type) {
+      if (type === 'pro') {
+        showCustomModal('DesignPro Studio Pass', 'Unlock AI Background Remover, 50,000+ premium fonts, brand kits, and lossless 4K exports.');
+      } else if (type === 'settings') {
+        showCustomModal('Workspace Preferences', 'Color Profile: Display P3 • Auto-Save: Every 30s • GPU Hardware Acceleration: Active.');
+      } else if (type === 'templates') {
+        showCustomModal('Template Gallery', 'Explore trending layouts crafted by verified DesignPro artists.');
+      } else if (type === 'categories') {
+        showCustomModal('All Categories', 'Social Media, Posters, Business Decks, YouTube Thumbnails, Invitations, and Logos.');
+      }
+    }
+
+    function showCustomModal(title, desc) {
+      document.getElementById('modalIconWrap').innerHTML = `
+        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+        </svg>`;
+      document.getElementById('modalTitle').textContent = title;
+      document.getElementById('modalDesc').textContent = desc;
+      document.getElementById('appModalBackdrop').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('appModalBackdrop').classList.add('hidden');
+    }
+
+    // --- Full-Screen Mobile Presentation Toggle ---
+    let isFullscreen = false;
+    function toggleFullscreen() {
+      isFullscreen = !isFullscreen;
+      const shell = document.getElementById('deviceShell');
+      const studioHeader = document.getElementById('studioHeader');
+      const exitPill = document.getElementById('exitFullscreenPill');
+
+      if (isFullscreen) {
+        shell.classList.add('fullscreen-mode');
+        studioHeader.classList.add('hidden');
+        exitPill.classList.remove('hidden');
+        exitPill.classList.add('flex');
+      } else {
+        shell.classList.remove('fullscreen-mode');
+        studioHeader.classList.remove('hidden');
+        exitPill.classList.add('hidden');
+        exitPill.classList.remove('flex');
+      }
+    }
+
+    // Initialize UI on load
+    window.addEventListener('DOMContentLoaded', () => {
+      renderTools();
+      renderCategories();
+      renderProjects();
+    });
+  </script>
+</body>
+</html>
