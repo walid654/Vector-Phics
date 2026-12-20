@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +92,7 @@ import com.example.ai.AdCreativePreset
 import com.example.ai.ImageAspectOption
 import com.example.ai.ImageGenUiState
 import com.example.ai.ImageStudioEngine
+import com.example.data.firebase.isFirebaseConfigured
 import com.example.ui.components.PinnedSheetDialog
 import com.example.ui.components.rememberDecodedImageBitmap
 import com.example.ui.theme.TealPrimary
@@ -124,9 +126,10 @@ fun AiAdCreativeStudioSheet(
   onEditExisting: (sourcePath: String, instruction: String, preset: AdCreativePreset?, engine: ImageStudioEngine) -> Unit,
   onResetState: () -> Unit,
   onOpenAsAdCreative: (filePath: String, headline: String, cta: String, widthPx: Int, heightPx: Int, includeOverlay: Boolean) -> Unit,
-  onOpenInPhotoEditor: (filePath: String) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val context = LocalContext.current
+  val firebaseConfigured = remember(context) { isFirebaseConfigured(context) }
   val listState = rememberLazyListState()
   val focusManager = LocalFocusManager.current
   var modeIndex by remember(initialEditMode) { mutableIntStateOf(if (initialEditMode) 1 else 0) }
@@ -177,7 +180,7 @@ fun AiAdCreativeStudioSheet(
             modifier =
               Modifier.size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Brush.linearGradient(listOf(TealPrimary, Color(0xFFEC4899)))),
+                .background(Brush.linearGradient(listOf(TealPrimary, Color(0xFF6366F1)))),
             contentAlignment = Alignment.Center,
           ) {
             Icon(Icons.Rounded.Campaign, contentDescription = null, tint = Color.White)
@@ -496,30 +499,46 @@ fun AiAdCreativeStudioSheet(
 
       // Engine switcher: Free Low-Traffic Fast AI (default) or Nano Banana 2.1 (Blaze)
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          ImageStudioEngine.entries.forEach { engineOption ->
-            val sel = selectedEngine == engineOption
-            FilterChip(
-              selected = sel,
-              onClick = {
-                if (!isLoading) {
-                  selectedEngine = engineOption
-                  onResetState()
-                }
-              },
-              label = {
-                Text(
-                  text = if (engineOption == ImageStudioEngine.FREE_FAST_CLOUD) "Free Cloud (FLUX • Z-Image • 5+)" else "Nano Banana (Paid Blaze)",
-                  style = MaterialTheme.typography.labelSmall,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              },
-              modifier = Modifier.weight(1f).testTag("ai_studio_engine_${engineOption.id}"),
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            ImageStudioEngine.entries.forEach { engineOption ->
+              val sel = selectedEngine == engineOption
+              FilterChip(
+                selected = sel,
+                onClick = {
+                  if (!isLoading) {
+                    selectedEngine = engineOption
+                    onResetState()
+                  }
+                },
+                label = {
+                  Text(
+                    text = if (engineOption == ImageStudioEngine.FREE_FAST_CLOUD) "Free Cloud (FLUX • Z-Image • 5+)" else "Nano Banana (Gemini)",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                },
+                modifier = Modifier.weight(1f).testTag("ai_studio_engine_${engineOption.id}"),
+              )
+            }
+          }
+          if (!firebaseConfigured) {
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+              modifier = Modifier.fillMaxWidth().testTag("ai_studio_firebase_notice"),
+            ) {
+              Text(
+                text = "Gemini AI features require Firebase. Nano Banana returns sample placeholder previews until Firebase is enabled.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+              )
+            }
           }
         }
       }
@@ -736,34 +755,20 @@ fun AiAdCreativeStudioSheet(
                 Text("Open as Ad Creative")
               }
 
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              OutlinedButton(
+                onClick = {
+                  if (modeIndex == 0) {
+                    onGenerateNew(promptText, selectedPreset, selectedAspect, includeAdCopyLayers, selectedEngine)
+                  } else if (!selectedSourcePath.isNullOrBlank()) {
+                    onEditExisting(selectedSourcePath, promptText, selectedPreset, selectedEngine)
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(44.dp),
               ) {
-                OutlinedButton(
-                  onClick = { onOpenInPhotoEditor(result.filePath) },
-                  shape = RoundedCornerShape(12.dp),
-                  modifier = Modifier.weight(1f).height(44.dp),
-                ) {
-                  Icon(Icons.Rounded.PhotoFilter, null, modifier = Modifier.size(16.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text("Fine-Tune", maxLines = 1)
-                }
-                OutlinedButton(
-                  onClick = {
-                    if (modeIndex == 0) {
-                      onGenerateNew(promptText, selectedPreset, selectedAspect, includeAdCopyLayers, selectedEngine)
-                    } else if (!selectedSourcePath.isNullOrBlank()) {
-                      onEditExisting(selectedSourcePath, promptText, selectedPreset, selectedEngine)
-                    }
-                  },
-                  shape = RoundedCornerShape(12.dp),
-                  modifier = Modifier.weight(1f).height(44.dp),
-                ) {
-                  Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text("Regenerate", maxLines = 1)
-                }
+                Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Regenerate", maxLines = 1)
               }
             }
           }
@@ -834,7 +839,7 @@ fun AiSynthesisShimmerPlaceholder(
       colors =
         listOf(
           TealPrimary.copy(alpha = 0.08f),
-          Color(0xFFEC4899).copy(alpha = 0.18f),
+          Color(0xFF6366F1).copy(alpha = 0.22f),
           TealPrimary.copy(alpha = 0.08f),
         ),
       start = Offset(shift, 0f),

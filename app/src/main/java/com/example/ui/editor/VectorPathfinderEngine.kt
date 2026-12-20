@@ -8,8 +8,10 @@ import android.graphics.RectF
 import com.example.ai.SvgPathParser
 import com.example.model.CanvasElement
 import com.example.model.ShapeElement
+import com.example.model.ShapeGeometry
 import com.example.model.ShapeKind
 import com.example.model.StrokeStyle
+import com.example.model.TightShapeGeometry
 import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorIconPrimitiveKind
@@ -313,166 +315,86 @@ object VectorPathfinderEngine {
   private fun buildShapePath(shape: ShapeElement): Path? {
     val w = shape.width
     val h = shape.height
-    val rect = RectF(0f, 0f, w, h)
-    return when (shape.shapeKind) {
-      ShapeKind.LINE,
-      ShapeKind.DASHED_LINE,
-      ShapeKind.DOTTED_LINE -> {
-        val thickness = (shape.strokeWidthDp.coerceAtLeast(4f) * 2f).coerceAtMost(h)
-        val top = (h - thickness) / 2f
-        Path().apply {
-          addRoundRect(
-            RectF(0f, top, w, top + thickness),
-            thickness / 2f,
-            thickness / 2f,
-            Path.Direction.CW,
+    if (shape.shapeKind.isLine) {
+      val thickness = (shape.strokeWidthDp.coerceAtLeast(4f) * 2f).coerceAtMost(h)
+      val top = (h - thickness) / 2f
+      return Path().apply {
+        addRoundRect(
+          RectF(0f, top, w, top + thickness),
+          thickness / 2f,
+          thickness / 2f,
+          Path.Direction.CW,
+        )
+      }
+    }
+    return ShapeGeometry.buildAndroidPath(
+      kind = shape.shapeKind,
+      w = w,
+      h = h,
+      cornerRadiusDp = shape.cornerRadiusDp,
+      sides = shape.sides,
+      scale = 1f,
+    )
+  }
+
+  private fun nodesToAndroidPath(nodes: List<VectorAnchorNode>, w: Float, h: Float): Path =
+    Path().apply {
+      val first = nodes.first()
+      moveTo(first.xFraction * w, first.yFraction * h)
+      for (i in nodes.indices) {
+        val p0 = nodes[i]
+        val p1 = nodes[(i + 1) % nodes.size]
+        val hasHandles = p0.handleOutDx != 0f || p0.handleOutDy != 0f || p1.handleInDx != 0f || p1.handleInDy != 0f
+        if (hasHandles) {
+          cubicTo(
+            (p0.xFraction + p0.handleOutDx) * w, (p0.yFraction + p0.handleOutDy) * h,
+            (p1.xFraction + p1.handleInDx) * w, (p1.yFraction + p1.handleInDy) * h,
+            p1.xFraction * w, p1.yFraction * h,
           )
+        } else {
+          lineTo(p1.xFraction * w, p1.yFraction * h)
         }
       }
-      ShapeKind.RECTANGLE -> Path().apply {
-        val r = (shape.cornerRadiusDp * 2f).coerceAtMost(min(w, h) / 2f)
-        addRoundRect(rect, r, r, Path.Direction.CW)
+      close()
+    }
+
+  private fun normalizeAndroidPathToBox(path: Path, w: Float, h: Float) {
+    val pm = PathMeasure(path, false)
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    val pos = FloatArray(2)
+    do {
+      val len = pm.length
+      if (len > 0.5f) {
+        for (i in 0..48) {
+          if (pm.getPosTan(len * i / 48f, pos, null)) {
+            if (pos[0] < minX) minX = pos[0]
+            if (pos[0] > maxX) maxX = pos[0]
+            if (pos[1] < minY) minY = pos[1]
+            if (pos[1] > maxY) maxY = pos[1]
+          }
+        }
       }
-      ShapeKind.ROUNDED_RECT -> Path().apply {
-        val r = max(min(w, h) * 0.22f, shape.cornerRadiusDp * 2f).coerceAtMost(min(w, h) / 2f)
-        addRoundRect(rect, r, r, Path.Direction.CW)
+    } while (pm.nextContour())
+    val bw = maxX - minX
+    val bh = maxY - minY
+    if (bw > 0.5f && bh > 0.5f) {
+      val m = Matrix().apply {
+        setTranslate(-minX, -minY)
+        postScale(w / bw, h / bh)
       }
-      ShapeKind.PILL -> Path().apply {
-        val r = min(w, h) / 2f
-        addRoundRect(rect, r, r, Path.Direction.CW)
-      }
-      ShapeKind.CIRCLE -> Path().apply {
-        val d = min(w, h)
-        val ox = (w - d) / 2f
-        val oy = (h - d) / 2f
-        addOval(RectF(ox, oy, ox + d, oy + d), Path.Direction.CW)
-      }
-      ShapeKind.OVAL -> Path().apply { addOval(rect, Path.Direction.CW) }
-      ShapeKind.TRIANGLE -> Path().apply {
-        moveTo(w / 2f, 0f); lineTo(w, h); lineTo(0f, h); close()
-      }
-      ShapeKind.DIAMOND -> Path().apply {
-        moveTo(w / 2f, 0f); lineTo(w, h / 2f); lineTo(w / 2f, h); lineTo(0f, h / 2f); close()
-      }
-      ShapeKind.PARALLELOGRAM -> Path().apply {
-        moveTo(w * 0.18f, 0f); lineTo(w, 0f); lineTo(w * 0.82f, h); lineTo(0f, h); close()
-      }
-      ShapeKind.TRAPEZOID -> Path().apply {
-        moveTo(w * 0.2f, 0f); lineTo(w * 0.8f, 0f); lineTo(w, h); lineTo(0f, h); close()
-      }
-      ShapeKind.PENTAGON -> polygonPath(w, h, 5)
-      ShapeKind.HEXAGON -> polygonPath(w, h, 6)
-      ShapeKind.OCTAGON -> polygonPath(w, h, 8)
-      ShapeKind.POLYGON -> polygonPath(w, h, shape.sides.coerceIn(3, 12))
-      ShapeKind.STAR -> starPath(w, h, shape.sides.coerceIn(4, 12), 0.42f)
-      ShapeKind.STAR_4 -> starPath(w, h, 4, 0.36f)
-      ShapeKind.STAR_8 -> starPath(w, h, 8, 0.46f)
-      ShapeKind.BURST -> starPath(w, h, 14, 0.68f)
-      ShapeKind.HEART -> Path().apply {
-        moveTo(w * 0.5f, h * 0.26f)
-        cubicTo(w * 0.5f, h * 0.04f, w * 0.1f, h * 0.02f, w * 0.06f, h * 0.36f)
-        cubicTo(w * 0.02f, h * 0.62f, w * 0.32f, h * 0.82f, w * 0.5f, h * 0.96f)
-        cubicTo(w * 0.68f, h * 0.82f, w * 0.98f, h * 0.62f, w * 0.94f, h * 0.36f)
-        cubicTo(w * 0.9f, h * 0.02f, w * 0.5f, h * 0.04f, w * 0.5f, h * 0.26f)
-        close()
-      }
-      ShapeKind.CLOUD -> Path().apply {
-        addOval(RectF(w * 0.05f, h * 0.42f, w * 0.46f, h * 0.86f), Path.Direction.CW)
-        addOval(RectF(w * 0.22f, h * 0.16f, w * 0.68f, h * 0.68f), Path.Direction.CW)
-        addOval(RectF(w * 0.52f, h * 0.32f, w * 0.95f, h * 0.84f), Path.Direction.CW)
-        addRoundRect(RectF(w * 0.16f, h * 0.56f, w * 0.86f, h * 0.86f), h * 0.15f, h * 0.15f, Path.Direction.CW)
-      }
-      ShapeKind.CROSS -> Path().apply {
-        moveTo(w * 0.34f, 0f); lineTo(w * 0.66f, 0f)
-        lineTo(w * 0.66f, h * 0.34f); lineTo(w, h * 0.34f)
-        lineTo(w, h * 0.66f); lineTo(w * 0.66f, h * 0.66f)
-        lineTo(w * 0.66f, h); lineTo(w * 0.34f, h)
-        lineTo(w * 0.34f, h * 0.66f); lineTo(0f, h * 0.66f)
-        lineTo(0f, h * 0.34f); lineTo(w * 0.34f, h * 0.34f)
-        close()
-      }
-      ShapeKind.SHIELD -> Path().apply {
-        moveTo(w * 0.5f, 0f)
-        lineTo(w * 0.94f, h * 0.16f)
-        cubicTo(w * 0.94f, h * 0.58f, w * 0.74f, h * 0.84f, w * 0.5f, h)
-        cubicTo(w * 0.26f, h * 0.84f, w * 0.06f, h * 0.58f, w * 0.06f, h * 0.16f)
-        close()
-      }
-      ShapeKind.CRESCENT -> {
-        val outer = Path().apply { addOval(rect, Path.Direction.CW) }
-        val inner = Path().apply { addOval(RectF(w * 0.28f, -h * 0.06f, w * 1.12f, h * 0.94f), Path.Direction.CW) }
-        Path().apply { op(outer, inner, Path.Op.DIFFERENCE) }
-      }
-      ShapeKind.RING -> {
-        val outer = Path().apply { addOval(rect, Path.Direction.CW) }
-        val inner = Path().apply { addOval(RectF(w * 0.22f, h * 0.22f, w * 0.78f, h * 0.78f), Path.Direction.CW) }
-        Path().apply { op(outer, inner, Path.Op.DIFFERENCE) }
-      }
-      ShapeKind.ARCH -> Path().apply {
-        moveTo(0f, h)
-        lineTo(0f, h * 0.45f)
-        arcTo(RectF(0f, 0f, w, h * 0.9f), 180f, 180f, false)
-        lineTo(w, h)
-        close()
-      }
-      ShapeKind.SEMICIRCLE -> Path().apply {
-        moveTo(0f, h)
-        arcTo(RectF(0f, h * 0.08f, w, h * 1.92f), 180f, 180f, false)
-        close()
-      }
-      ShapeKind.WAVE -> Path().apply {
-        moveTo(0f, h * 0.45f)
-        cubicTo(w * 0.28f, 0f, w * 0.65f, h * 0.85f, w, h * 0.35f)
-        lineTo(w, h); lineTo(0f, h); close()
-      }
-      ShapeKind.ARROW -> Path().apply {
-        val st = h * 0.34f; val sb = h * 0.66f; val hs = w * 0.62f
-        moveTo(0f, st); lineTo(hs, st); lineTo(hs, 0f); lineTo(w, h / 2f)
-        lineTo(hs, h); lineTo(hs, sb); lineTo(0f, sb); close()
-      }
-      ShapeKind.LEFT_ARROW -> Path().apply {
-        val st = h * 0.34f; val sb = h * 0.66f; val hs = w * 0.38f
-        moveTo(0f, h / 2f); lineTo(hs, 0f); lineTo(hs, st); lineTo(w, st)
-        lineTo(w, sb); lineTo(hs, sb); lineTo(hs, h); close()
-      }
-      ShapeKind.UP_ARROW -> Path().apply {
-        val sl = w * 0.34f; val sr = w * 0.66f; val hs = h * 0.38f
-        moveTo(w / 2f, 0f); lineTo(w, hs); lineTo(sr, hs); lineTo(sr, h)
-        lineTo(sl, h); lineTo(sl, hs); lineTo(0f, hs); close()
-      }
-      ShapeKind.DOWN_ARROW -> Path().apply {
-        val sl = w * 0.34f; val sr = w * 0.66f; val hs = h * 0.62f
-        moveTo(sl, 0f); lineTo(sr, 0f); lineTo(sr, hs); lineTo(w, hs)
-        lineTo(w / 2f, h); lineTo(0f, hs); lineTo(sl, hs); close()
-      }
-      ShapeKind.DOUBLE_ARROW -> Path().apply {
-        val st = h * 0.34f; val sb = h * 0.66f
-        moveTo(0f, h / 2f); lineTo(w * 0.25f, h * 0.1f); lineTo(w * 0.25f, st)
-        lineTo(w * 0.75f, st); lineTo(w * 0.75f, h * 0.1f); lineTo(w, h / 2f)
-        lineTo(w * 0.75f, h * 0.9f); lineTo(w * 0.75f, sb); lineTo(w * 0.25f, sb)
-        lineTo(w * 0.25f, h * 0.9f); close()
-      }
-      ShapeKind.CHEVRON -> Path().apply {
-        moveTo(0f, h * 0.15f); lineTo(w * 0.62f, h * 0.15f); lineTo(w, h / 2f)
-        lineTo(w * 0.62f, h * 0.85f); lineTo(0f, h * 0.85f); lineTo(w * 0.38f, h / 2f); close()
-      }
-      ShapeKind.SPEECH_BUBBLE -> Path().apply {
-        val bodyH = h * 0.78f
-        val r = max(min(w, bodyH) * 0.16f, shape.cornerRadiusDp * 2f).coerceAtMost(min(w, bodyH) / 2f)
-        addRoundRect(RectF(0f, 0f, w, bodyH), r, r, Path.Direction.CW)
-        moveTo(w * 0.22f, bodyH - 2f); lineTo(w * 0.14f, h); lineTo(w * 0.38f, bodyH - 2f); close()
-      }
+      path.transform(m)
     }
   }
 
   private fun polygonPath(w: Float, h: Float, sides: Int): Path {
-    val cx = w / 2f
-    val cy = h / 2f
+    val pts = TightShapeGeometry.polygonFractions(sides)
     return Path().apply {
-      for (i in 0 until sides) {
-        val angle = -PI / 2.0 + i * 2.0 * PI / sides
-        val px = cx + (cx * cos(angle)).toFloat()
-        val py = cy + (cy * sin(angle)).toFloat()
+      pts.forEachIndexed { i, (fx, fy) ->
+        val px = fx * w
+        val py = fy * h
         if (i == 0) moveTo(px, py) else lineTo(px, py)
       }
       close()
@@ -480,14 +402,11 @@ object VectorPathfinderEngine {
   }
 
   private fun starPath(w: Float, h: Float, points: Int, innerRatio: Float): Path {
-    val cx = w / 2f
-    val cy = h / 2f
+    val pts = TightShapeGeometry.starFractions(points, innerRatio)
     return Path().apply {
-      for (i in 0 until points * 2) {
-        val angle = -PI / 2.0 + i * PI / points
-        val rScale = if (i % 2 == 0) 1f else innerRatio
-        val px = cx + (cx * rScale * cos(angle)).toFloat()
-        val py = cy + (cy * rScale * sin(angle)).toFloat()
+      pts.forEachIndexed { i, (fx, fy) ->
+        val px = fx * w
+        val py = fy * h
         if (i == 0) moveTo(px, py) else lineTo(px, py)
       }
       close()

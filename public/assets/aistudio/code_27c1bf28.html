@@ -1,0 +1,231 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vectorphics — Tools Bottom Sheet</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'electric-indigo': '#6366F1',
+        'indigo-deep': '#4F46E5',
+        'indigo-tint': '#EEF2FF',
+        'indigo-card': '#F5F6FF',
+        'indigo-border': '#E0E7FF',
+        'indigo-soft': '#C7D2FE',
+        'light-primary': '#4F46E5',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#EEF2FF',
+        'light-on-primary-container': '#1E1B4B',
+        'light-surface': '#F3F4F6',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E5E7EB',
+        'light-on-surface': '#111827',
+        'light-on-surface-variant': '#6A707E',
+        'light-outline': '#D1D5DB',
+        'light-outline-variant': '#E5E7EB',
+        'dark-primary': '#6366F1',
+        'dark-on-primary': '#070707',
+        'dark-primary-container': '#1E2246',
+        'dark-on-primary-container': '#E0E7FF',
+        'dark-surface': '#0B0E17',
+        'dark-surface-container': '#131829',
+        'dark-surface-container-high': '#1C233B',
+        'dark-on-surface': '#F9FAFB',
+        'dark-on-surface-variant': '#9CA3AF',
+        'dark-outline': '#28314D',
+        'dark-outline-variant': '#1E253D',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'bangla': ['"Hind Siliguri"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg-mobile': ['20px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'bangla-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'bangla-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-light-surface relative flex flex-col justify-end overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Background Canvas Editor Peek (Dimmed) -->
+    <div aria-hidden="true" class="absolute inset-0 px-gutter-lg pt-gutter-lg flex flex-col items-center opacity-45 pointer-events-none">
+      <div class="w-full rounded-full bg-light-surface-container border border-light-outline-variant px-gutter-md py-2 flex items-center justify-between">
+        <span class="font-title text-title-sm text-light-on-surface">Social Media Post</span>
+        <span class="px-gutter-md py-1 rounded-full bg-electric-indigo text-light-on-primary font-label text-label-sm">Export</span>
+      </div>
+      <div class="w-64 aspect-square bg-light-surface-container rounded-sm shadow-sm mt-12"></div>
+    </div>
+    <div aria-hidden="true" class="absolute inset-0 bg-dark-surface/25"></div>
+
+    <!-- Rounded White Bottom Sheet -->
+    <section role="dialog" aria-label="Tools" class="relative z-10 w-full rounded-t-xl bg-light-surface-container border-t border-light-outline-variant shadow-[0_-8px_32px_rgba(17,24,39,0.12)] px-gutter-lg pt-gutter-md pb-gutter-xl flex flex-col gap-gutter-lg">
+      <!-- Drag Handle -->
+      <div class="w-full flex justify-center">
+        <div class="w-10 h-1 rounded-full bg-light-outline"></div>
+      </div>
+
+      <!-- Header -->
+      <header class="flex items-center justify-between">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Tools</h1>
+        <button type="button" aria-label="Close Tools" class="w-8 h-8 rounded-full bg-light-surface flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <!-- 4x4 Vector Tools Grid -->
+      <div class="grid grid-cols-4 gap-gutter-sm">
+        <!-- Active Tool: Select -->
+        <button type="button" class="rounded-md bg-indigo-deep text-light-on-primary py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_selector_tool</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Select</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">near_me</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Direct</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">stylus_note</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Pen</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">shapes</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Shape</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">title</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Text</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">brush</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Brush</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">ink_eraser</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Eraser</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">gradient</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Gradient</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">colorize</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Picker</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">pan_tool</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Hand</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">straighten</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Rulers</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">rotate_right</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Rotate</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">gesture</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Curvature</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">edit</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Pencil</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">horizontal_rule</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Line</span>
+        </button>
+
+        <button type="button" class="rounded-md bg-light-surface text-light-on-surface py-gutter-md px-gutter-xs flex flex-col items-center gap-gutter-xs hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">table_chart</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Table</span>
+        </button>
+      </div>
+
+      <!-- Full-width Sticky Note Button -->
+      <button type="button" class="w-full py-gutter-md px-gutter-lg rounded-md bg-indigo-tint border border-indigo-border text-indigo-deep flex items-center justify-center gap-gutter-sm hover:bg-indigo-card transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-title-md" aria-hidden="true">sticky_note_2</span>
+        <span data-design-text-token="label-lg" class="font-label text-label-lg">Sticky Note</span>
+      </button>
+    </section>
+
+  </div>
+
+
+</body></html>

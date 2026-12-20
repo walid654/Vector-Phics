@@ -1,0 +1,591 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.catalog.TemplatesCatalog
+import com.example.model.DesignPreset
+import com.example.model.parseHexColor
+import com.example.ui.theme.DarkIndigoTile
+import com.example.ui.theme.ElectricIndigo
+import com.example.ui.theme.IndigoBorder
+import com.example.ui.theme.IndigoDeep
+import com.example.ui.theme.IndigoSoft
+import com.example.ui.theme.IndigoTint
+import java.util.Locale
+import kotlin.math.roundToInt
+
+enum class ArtboardUnit(val label: String, val dpiFactor: Float) {
+  PX("px", 1f),
+  IN("in", 300f),
+  CM("cm", 300f / 2.54f),
+  MM("mm", 300f / 25.4f);
+
+  fun toPixels(value: Float): Int = (value * dpiFactor).roundToInt()
+
+  fun formatFromPixels(px: Int): String {
+    if (this == PX) return px.toString()
+    val raw = px / dpiFactor
+    return String.format(Locale.US, "%.2f", raw).trimEnd('0').trimEnd('.')
+  }
+}
+
+fun computeArtboardRatioSummary(widthPx: Int, heightPx: Int): String {
+  val w = widthPx.coerceAtLeast(1)
+  val h = heightPx.coerceAtLeast(1)
+  val divisor = gcd(w, h)
+  val rw = w / divisor
+  val rh = h / divisor
+  val ratioLabel =
+    if (rw <= 32 && rh <= 32) "$rw:$rh"
+    else {
+      val dec = w.toFloat() / h.toFloat()
+      String.format(Locale.US, "%.2f:1", dec)
+    }
+  val orientation =
+    when {
+      w == h -> "Square"
+      w > h -> "Landscape"
+      else -> "Portrait"
+    }
+  return "$ratioLabel • $orientation"
+}
+
+private fun gcd(a: Int, b: Int): Int {
+  var x = a
+  var y = b
+  while (y != 0) {
+    val t = x % y
+    x = y
+    y = t
+  }
+  return x.coerceAtLeast(1)
+}
+
+private val ArtboardBackdropSwatches =
+  listOf(
+    "#FFFFFF",
+    "#F8FAFC",
+    "#FEF3C7",
+    "#FFE4E6",
+    "#DBEAFE",
+    "#D1FAE5",
+    "#F3E8FF",
+    "#0F172A",
+    "#1E1B4B",
+    "#000000",
+  )
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomArtboardBottomSheet(
+  onDismiss: () -> Unit,
+  onCreate: (title: String, presetName: String, widthPx: Int, heightPx: Int, backgroundColorHex: String) -> Unit,
+  onImportPhoto: (() -> Unit)? = null,
+  initialTitle: String = "Custom Artboard",
+  initialWidthPx: Int = 1080,
+  initialHeightPx: Int = 1080,
+  initialPresetName: String = "Custom",
+  initialBackgroundHex: String = "#FFFFFF",
+  confirmButtonLabel: String = "Create Artboard",
+  sheetTitle: String = "New Custom Artboard",
+  darkTheme: Boolean = true,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  var titleText by remember { mutableStateOf(initialTitle) }
+  var selectedUnit by remember { mutableStateOf(ArtboardUnit.PX) }
+  var widthInput by remember { mutableStateOf(initialWidthPx.toString()) }
+  var heightInput by remember { mutableStateOf(initialHeightPx.toString()) }
+  var selectedPresetName by remember { mutableStateOf(initialPresetName) }
+  var selectedBgHex by remember { mutableStateOf(initialBackgroundHex) }
+
+  val parsedWidthPx =
+    remember(widthInput, selectedUnit) {
+      val v = widthInput.toFloatOrNull()
+      if (v != null && v > 0f) selectedUnit.toPixels(v) else null
+    }
+  val parsedHeightPx =
+    remember(heightInput, selectedUnit) {
+      val v = heightInput.toFloatOrNull()
+      if (v != null && v > 0f) selectedUnit.toPixels(v) else null
+    }
+
+  val isValidSize =
+    parsedWidthPx != null &&
+      parsedHeightPx != null &&
+      parsedWidthPx in 50..8000 &&
+      parsedHeightPx in 50..8000
+
+  val previewW = (parsedWidthPx ?: initialWidthPx).coerceIn(50, 8000)
+  val previewH = (parsedHeightPx ?: initialHeightPx).coerceIn(50, 8000)
+
+  val sheetBg = if (darkTheme) Color(0xFF131829) else Color.White
+  val cardBg = if (darkTheme) Color(0xFF1C233B) else Color(0xFFF3F4F6)
+  val borderColor = if (darkTheme) Color(0xFF28314D) else Color(0xFFE5E7EB)
+  val primaryText = if (darkTheme) Color(0xFFF9FAFB) else Color(0xFF111827)
+  val secondaryText = if (darkTheme) Color(0xFF9CA3AF) else Color(0xFF6A707E)
+  val accentColor = if (darkTheme) ElectricIndigo else IndigoDeep
+  val tileBg = if (darkTheme) DarkIndigoTile else IndigoTint
+
+  val fieldColors =
+    OutlinedTextFieldDefaults.colors(
+      focusedContainerColor = cardBg,
+      unfocusedContainerColor = cardBg,
+      focusedBorderColor = accentColor,
+      unfocusedBorderColor = borderColor,
+      focusedTextColor = primaryText,
+      unfocusedTextColor = primaryText,
+      focusedLabelColor = accentColor,
+      unfocusedLabelColor = secondaryText,
+    )
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = sheetBg,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 18.dp)
+          .padding(bottom = 24.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      // Header
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier.size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tileBg)
+                .border(1.dp, if (darkTheme) Color(0xFF28314D) else IndigoBorder, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AspectRatio,
+              contentDescription = null,
+              tint = accentColor,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+          Column {
+            Text(
+              text = sheetTitle,
+              style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+              color = primaryText,
+            )
+            Text(
+              text = "Custom dimensions from 50 to 8000 px",
+              style = MaterialTheme.typography.labelSmall,
+              color = secondaryText,
+            )
+          }
+        }
+        IconButton(
+          onClick = onDismiss,
+          modifier = Modifier.testTag("custom_artboard_close_button"),
+        ) {
+          Icon(Icons.Rounded.Close, contentDescription = "Close", tint = secondaryText)
+        }
+      }
+
+      // Live Proportion Preview Card
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(
+          modifier = Modifier.padding(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+          Box(
+            modifier = Modifier.size(64.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            val ratio = (previewW.toFloat() / previewH.toFloat()).coerceIn(0.35f, 2.8f)
+            val boxModifier =
+              if (ratio >= 1f) Modifier.fillMaxWidth().aspectRatio(ratio)
+              else Modifier.height(64.dp).aspectRatio(ratio)
+            Box(
+              modifier =
+                boxModifier
+                  .clip(RoundedCornerShape(6.dp))
+                  .background(parseHexColor(selectedBgHex, Color.White))
+                  .border(1.5.dp, accentColor, RoundedCornerShape(6.dp))
+            )
+          }
+
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = "$previewW × $previewH px",
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = primaryText,
+            )
+            Text(
+              text = "${computeArtboardRatioSummary(previewW, previewH)} • $selectedPresetName",
+              style = MaterialTheme.typography.labelMedium,
+              color = accentColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            if (!isValidSize) {
+              Text(
+                text = "Enter width & height between 50 and 8000 px",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+              )
+            }
+          }
+        }
+      }
+
+      // Artboard Title
+      OutlinedTextField(
+        value = titleText,
+        onValueChange = { titleText = it },
+        label = { Text("Artboard name") },
+        singleLine = true,
+        colors = fieldColors,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().testTag("custom_artboard_title_input"),
+      )
+
+      // Unit Selector
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "Units",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          color = primaryText,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ArtboardUnit.entries.forEach { unit ->
+            val isSel = selectedUnit == unit
+            Surface(
+              onClick = {
+                if (selectedUnit != unit) {
+                  val curW = parsedWidthPx ?: initialWidthPx
+                  val curH = parsedHeightPx ?: initialHeightPx
+                  selectedUnit = unit
+                  widthInput = unit.formatFromPixels(curW)
+                  heightInput = unit.formatFromPixels(curH)
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              color = if (isSel) accentColor.copy(alpha = 0.18f) else cardBg,
+              border = BorderStroke(if (isSel) 1.5.dp else 1.dp, if (isSel) accentColor else borderColor),
+              modifier = Modifier.weight(1f).height(48.dp).testTag("artboard_unit_${unit.name.lowercase()}"),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Text(
+                  text = unit.label.uppercase(),
+                  style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                  ),
+                  color = if (isSel) accentColor else secondaryText,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Width, Swap Button, Height
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        OutlinedTextField(
+          value = widthInput,
+          onValueChange = { raw ->
+            widthInput = sanitizeDimensionInput(raw, allowDecimal = selectedUnit != ArtboardUnit.PX)
+            selectedPresetName = "Custom"
+          },
+          label = { Text("Width (${selectedUnit.label})") },
+          keyboardOptions =
+            KeyboardOptions(
+              keyboardType =
+                if (selectedUnit == ArtboardUnit.PX) KeyboardType.Number
+                else KeyboardType.Decimal,
+            ),
+          singleLine = true,
+          colors = fieldColors,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.weight(1f).testTag("custom_artboard_width_input"),
+        )
+
+        IconButton(
+          onClick = {
+            val prevW = widthInput
+            widthInput = heightInput
+            heightInput = prevW
+            selectedPresetName = "Custom"
+          },
+          modifier =
+            Modifier.clip(RoundedCornerShape(12.dp))
+              .background(cardBg)
+              .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+              .testTag("custom_artboard_swap_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.SwapHoriz,
+            contentDescription = "Swap width and height",
+            tint = accentColor,
+          )
+        }
+
+        OutlinedTextField(
+          value = heightInput,
+          onValueChange = { raw ->
+            heightInput = sanitizeDimensionInput(raw, allowDecimal = selectedUnit != ArtboardUnit.PX)
+            selectedPresetName = "Custom"
+          },
+          label = { Text("Height (${selectedUnit.label})") },
+          keyboardOptions =
+            KeyboardOptions(
+              keyboardType =
+                if (selectedUnit == ArtboardUnit.PX) KeyboardType.Number
+                else KeyboardType.Decimal,
+            ),
+          singleLine = true,
+          colors = fieldColors,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.weight(1f).testTag("custom_artboard_height_input"),
+        )
+      }
+
+      // Quick Presets Row
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          text = "Quick Presets",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          color = primaryText,
+        )
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          contentPadding = PaddingValues(vertical = 2.dp),
+        ) {
+          items(TemplatesCatalog.presets, key = { it.id }) { preset: DesignPreset ->
+            val isSel =
+              parsedWidthPx == preset.widthPx &&
+                parsedHeightPx == preset.heightPx &&
+                selectedPresetName == preset.name
+            Surface(
+              onClick = {
+                selectedPresetName = preset.name
+                widthInput = selectedUnit.formatFromPixels(preset.widthPx)
+                heightInput = selectedUnit.formatFromPixels(preset.heightPx)
+                if (titleText == initialTitle || TemplatesCatalog.presets.any { it.name == titleText }) {
+                  titleText = preset.name
+                }
+              },
+              shape = RoundedCornerShape(12.dp),
+              color = if (isSel) accentColor.copy(alpha = 0.18f) else cardBg,
+              border = BorderStroke(if (isSel) 1.5.dp else 1.dp, if (isSel) accentColor else borderColor),
+              modifier = Modifier.height(52.dp).testTag("artboard_preset_${preset.id}"),
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.Center,
+              ) {
+                Text(
+                  text = preset.name,
+                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                  color = if (isSel) accentColor else primaryText,
+                  maxLines = 1,
+                )
+                Text(
+                  text = "${preset.widthPx} × ${preset.heightPx} px",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = secondaryText,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Canvas Background Swatches
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = "Artboard Background",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          color = primaryText,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          items(ArtboardBackdropSwatches) { hex ->
+            val isSel = selectedBgHex.equals(hex, ignoreCase = true)
+            val swatchColor = parseHexColor(hex, Color.White)
+            val checkTint =
+              if (hex.equals("#0F172A", true) || hex.equals("#1E1B4B", true) || hex.equals("#000000", true))
+                Color.White
+              else Color(0xFF0F172A)
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(38.dp)
+                  .clip(CircleShape)
+                  .background(swatchColor)
+                  .border(
+                    width = if (isSel) 2.5.dp else 1.dp,
+                    color = if (isSel) accentColor else borderColor,
+                    shape = CircleShape,
+                  )
+                  .clickable { selectedBgHex = hex },
+              contentAlignment = Alignment.Center,
+            ) {
+              if (isSel) {
+                Icon(
+                  imageVector = Icons.Rounded.Check,
+                  contentDescription = "Selected background $hex",
+                  tint = checkTint,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Actions
+      Button(
+        onClick = {
+          val w = (parsedWidthPx ?: initialWidthPx).coerceIn(50, 8000)
+          val h = (parsedHeightPx ?: initialHeightPx).coerceIn(50, 8000)
+          onCreate(
+            titleText.trim().ifEmpty { "Custom Artboard" },
+            selectedPresetName.ifBlank { "Custom" },
+            w,
+            h,
+            selectedBgHex,
+          )
+        },
+        enabled = isValidSize,
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = IndigoDeep,
+            contentColor = Color.White,
+          ),
+        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("confirm_create_custom_artboard_button"),
+      ) {
+        Text(
+          text = confirmButtonLabel,
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        )
+      }
+
+      if (onImportPhoto != null) {
+        OutlinedButton(
+          onClick = onImportPhoto,
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, borderColor),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("custom_artboard_import_photo_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AddPhotoAlternate,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = "Or Import Photo as Artboard",
+            color = primaryText,
+            style = MaterialTheme.typography.labelLarge,
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun sanitizeDimensionInput(raw: String, allowDecimal: Boolean): String {
+  if (!allowDecimal) return raw.filter { it.isDigit() }.take(4)
+  var dotSeen = false
+  val sb = StringBuilder()
+  for (ch in raw) {
+    if (ch.isDigit()) {
+      sb.append(ch)
+    } else if (ch == '.' && !dotSeen) {
+      dotSeen = true
+      sb.append(ch)
+    }
+  }
+  return sb.toString().take(7)
+}

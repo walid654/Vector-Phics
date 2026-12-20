@@ -2,51 +2,93 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Primary: Studio Teal (matching Light Studio aesthetic)
-val TealPrimary = Color(0xFF0D9488)
-val TealAccent = Color(0xFF14B8A6)
+// Primary Brand Accent: Electric Indigo & Indigo Deep (Single Unified Brand Accent)
+val ElectricIndigo = Color(0xFF6366F1)
+val IndigoDeep = Color(0xFF4F46E5)
+val IndigoTint = Color(0xFFEEF2FF)
+val IndigoCard = Color(0xFFF5F6FF)
+val IndigoBorder = Color(0xFFE0E7FF)
+val IndigoSoft = Color(0xFFC7D2FE)
+val DarkIndigoTile = Color(0xFF1E2246)
+
+// Vectorphics Light Pastel Home Studio tokens
+val BrandIndigo = Color(0xFF5B4BFF)
+val BrandIndigoTint = Color(0xFFEFEDFF)
+val WashLavender = Color(0xFFEAE6FF)
+val WashBlue = Color(0xFFE3F0FF)
+val WashPink = Color(0xFFFCE8F6)
+val LightStudioBackground = Color(0xFFF8F9FC)
+val LightStudioSurface = Color(0xFFFFFFFF)
+val LightStudioSurfaceContainer = Color(0xFFF2F4F9)
+val LightStudioSurfaceContainerHigh = Color(0xFFEAECEF)
+val LightStudioOutlineVariant = Color(0xFFE6E8F0)
+val LightStudioOnSurface = Color(0xFF1B1A25)
+val LightStudioOnSurfaceVariant = Color(0xFF5E5C6E)
+
+// Legacy Primary tokens mapped to Single Unified Indigo Accent
+val TealPrimary = IndigoDeep
+val TealAccent = ElectricIndigo
 val TealOnPrimary = Color(0xFFFFFFFF)
-val TealContainerLight = Color(0xFFCCFBF1)
-val TealOnContainerLight = Color(0xFF0F766E)
+val TealContainerLight = IndigoTint
+val TealOnContainerLight = IndigoDeep
 
-// Legacy Indigo token kept for secondary accent compatibility
-val IndigoPrimary = TealPrimary
-val IndigoPrimaryDark = TealAccent
+val IndigoPrimary = IndigoDeep
+val IndigoPrimaryDark = ElectricIndigo
 val IndigoOnPrimary = Color(0xFFFFFFFF)
-val IndigoContainerLight = TealContainerLight
-val IndigoOnContainerLight = TealOnContainerLight
-val IndigoContainerDark = Color(0xFF115E59)
-val IndigoOnContainerDark = Color(0xFFCCFBF1)
+val IndigoContainerLight = IndigoTint
+val IndigoOnContainerLight = IndigoDeep
+val IndigoContainerDark = DarkIndigoTile
+val IndigoOnContainerDark = IndigoBorder
 
-// Accent / Tertiary: Warm Coral
-val CoralAccent = Color(0xFFFB7185)
+// Secondary / Tertiary monochrome + indigo mapping (no coral/rainbow accents in UI chrome)
+val CoralAccent = IndigoDeep
 val CoralOnAccent = Color(0xFFFFFFFF)
-val CoralContainerLight = Color(0xFFFFE4E6)
-val CoralOnContainerLight = Color(0xFF4C0519)
-val CoralContainerDark = Color(0xFF881337)
-val CoralOnContainerDark = Color(0xFFFFE4E6)
+val CoralContainerLight = IndigoCard
+val CoralOnContainerLight = IndigoDeep
+val CoralContainerDark = DarkIndigoTile
+val CoralOnContainerDark = IndigoBorder
 
-// Neutral Slate Grays — Pure Light Studio
-val SlateLightBackground = Color(0xFFF4F6F9)
+// Neutral Surfaces — Light Canvas Editor & Sheets
+val SlateLightBackground = Color(0xFFF3F4F6)
 val SlateLightSurface = Color(0xFFFFFFFF)
-val SlateLightSurfaceVariant = Color(0xFFF1F5F9)
-val SlateLightOnSurface = Color(0xFF0F172A)
-val SlateLightOnSurfaceVariant = Color(0xFF475569)
-val SlateLightOutline = Color(0xFFCBD5E1)
-val SlateLightOutlineVariant = Color(0xFFE2E8F0)
+val SlateLightSurfaceVariant = Color(0xFFF3F4F6)
+val SlateLightOnSurface = Color(0xFF111827)
+val SlateLightOnSurfaceVariant = Color(0xFF6A707E)
+val SlateLightOutline = Color(0xFFD1D5DB)
+val SlateLightOutlineVariant = Color(0xFFE5E7EB)
 
-// Neutral Slate Grays — Unused fallback kept only for symbol safety
-val SlateDarkBackground = SlateLightBackground
-val SlateDarkSurface = SlateLightSurface
-val SlateDarkSurfaceVariant = SlateLightSurfaceVariant
-val SlateDarkOnSurface = SlateLightOnSurface
-val SlateDarkOnSurfaceVariant = SlateLightOnSurfaceVariant
-val SlateDarkOutline = SlateLightOutline
-val SlateDarkOutlineVariant = SlateLightOutlineVariant
+// Neutral Midnight Obsidian — Dark Home Studio
+val SlateDarkBackground = Color(0xFF0B0E17)
+val SlateDarkSurface = Color(0xFF131829)
+val SlateDarkSurfaceVariant = Color(0xFF1C233B)
+val SlateDarkOnSurface = Color(0xFFF9FAFB)
+val SlateDarkOnSurfaceVariant = Color(0xFF9CA3AF)
+val SlateDarkOutline = Color(0xFF28314D)
+val SlateDarkOutlineVariant = Color(0xFF1E253D)
 
 // Semantic
-val StudioSuccess = Color(0xFF10B981)
+val StudioSuccess = IndigoDeep
 val StudioError = Color(0xFFEF4444)
+
+// Reference Studio Accents (unified to Electric Indigo / Indigo Deep for UI chrome)
+val StudioViolet = IndigoDeep
+val StudioIndigo = ElectricIndigo
+val StudioCyan = ElectricIndigo
+val StudioMagenta = ElectricIndigo
+val StudioGold = IndigoSoft
+
+// Stitch Elements Page Background monochrome + indigo quick swatches
+val StitchPageBgSwatchHexes =
+  listOf(
+    "#FFFFFF",
+    "#F3F4F6",
+    "#E5E7EB",
+    "#6A707E",
+    "#1C233B",
+    "#0B0E17",
+    "#EEF2FF",
+    "#6366F1",
+  )
 
 // Curated studio swatch palette for fast color picking
 val StudioSwatchHexes =

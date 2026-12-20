@@ -62,16 +62,17 @@ fun PinnedSheetDialog(
     }
 
     val scrimInteraction = remember { MutableInteractionSource() }
+    val sheetInteraction = remember { MutableInteractionSource() }
     Box(
       modifier =
         Modifier.fillMaxSize()
-          .background(Color.Black.copy(alpha = 0.45f))
-          .statusBarsPadding()
           .clickable(
             interactionSource = scrimInteraction,
             indication = null,
             onClick = onDismissRequest,
-          ),
+          )
+          .background(Color.Black.copy(alpha = 0.45f))
+          .statusBarsPadding(),
       contentAlignment = Alignment.BottomCenter,
     ) {
       Surface(
@@ -83,14 +84,11 @@ fun PinnedSheetDialog(
           Modifier.fillMaxWidth()
             .widthIn(max = 640.dp)
             .fillMaxHeight(heightFraction.coerceIn(0.45f, 0.96f))
-            .pointerInput(Unit) {
-              // Consume background taps inside the sheet so scrim dismiss never triggers on sheet clicks
-              awaitPointerEventScope {
-                while (true) {
-                  awaitPointerEvent()
-                }
-              }
-            },
+            .clickable(
+              interactionSource = sheetInteraction,
+              indication = null,
+              onClick = {},
+            ),
       ) {
         Column(modifier = Modifier.fillMaxSize(), content = content)
       }

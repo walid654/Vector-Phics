@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <title>Vectorphic – Home &amp; Editor (Android)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#ffd21f">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="phone" id="ph">
+    <!-- ==================== HOME SCREEN ==================== -->
+    <section class="screen screen-home is-active" id="home-screen" aria-hidden="false">
+      <div class="status"><span>09:27</span><span>5G ▮▮▮ 87</span></div>
+      <div class="scroll" id="home-scroll">
+        <header>
+          <div class="badge"><img alt="Vectorphic logo" src="logo.png" width="42" height="42" decoding="async"></div>
+          <h1>Vectorphic</h1>
+        </header>
+        <h2>Pick a size.<br>Start designing.</h2>
+        <div class="bar">
+          <label class="field">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M16 16l5 5"/></svg>
+            <input id="home-search" placeholder="Search templates, tools, projects" autocomplete="off">
+          </label>
+          <button class="sq" id="btn-home-sq" type="button" aria-label="New design">+</button>
+        </div>
+        <div class="custom">
+          <b>Custom artboard</b>
+          <button class="mini" id="btn-custom-new" type="button">New</button>
+          <button class="mini" id="btn-custom-import" type="button">Import</button>
+        </div>
+        <div class="sec">Templates by size</div>
+        <div id="g"></div>
+      </div>
+
+      <nav class="dock dock-home" aria-label="Main">
+        <button class="tab on" id="tab-home" type="button">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="#000" aria-hidden="true"><path d="M12 3 3 11h2v9h5v-6h4v6h5v-9h2z"/></svg>Home
+        </button>
+        <button class="plus" id="btn-dock-plus" type="button" aria-label="New project">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+        <button class="tab" id="tab-projects" type="button">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg>Projects
+        </button>
+      </nav>
+
+      <div class="ov ov-home" id="ov"></div>
+      <section class="sheet sheet-home" id="sh" role="dialog" aria-label="New artboard" aria-hidden="true">
+        <div class="grab"></div>
+        <div class="sh-h"><h3 id="st">New artboard</h3><button class="x" id="cl" type="button" aria-label="Close">✕</button></div>
+        <div class="seg seg-home" id="un-seg">
+          <button data-u="px" class="on" type="button">px</button>
+          <button data-u="in" type="button">inch</button>
+        </div>
+        <div class="dim">
+          <label>Width<input id="iw" type="number" inputmode="decimal" min="1" step="any"></label>
+          <span class="t">×</span>
+          <label>Height<input id="ih" type="number" inputmode="decimal" min="1" step="any"></label>
+        </div>
+        <div class="prev"><i id="pv"></i></div>
+        <div class="res"><span>Resolution</span><b id="pv2">300 ppi</b></div>
+        <input id="pp" type="range" min="72" max="300" step="1" value="300" aria-label="Resolution in ppi">
+        <div class="chips chips-home" id="ch">
+          <button class="chip" data-p="72" type="button">72</button>
+          <button class="chip" data-p="150" type="button">150</button>
+          <button class="chip" data-p="300" type="button">300</button>
+        </div>
+        <div class="info info-home" id="inf-home"></div>
+        <button class="go go-home" id="go" type="button">Create artboard</button>
+      </section>
+    </section>
+
+    <!-- ==================== EDITOR SCREEN ==================== -->
+    <section class="screen screen-editor" id="editor-screen" aria-hidden="true">
+      <div class="status"><span>10:13</span><span>5G ▮▮▮</span></div>
+      <div class="top">
+        <div class="r1">
+          <h1 id="ed-title">Custom Artboard</h1>
+          <div class="ur">
+            <button class="b ic" id="un" type="button" aria-label="Undo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 8"/></svg>
+            </button>
+            <button class="b ic" id="re" type="button" aria-label="Redo">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 8"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="menu" id="mn" role="tablist"></div>
+      </div>
+
+      <div class="pan" id="pn"></div>
+      <div class="toast" id="ts" role="status" aria-live="polite"></div>
+      <input type="file" id="fi" accept="image/*,.svg,.pdf" hidden>
+      <input type="file" id="fi-font" accept=".ttf,.otf,.woff,.woff2" hidden>
+
+      <div class="stage" id="stage">
+        <div class="art" id="art">
+          <canvas id="art-canvas"></canvas>
+        </div>
+      </div>
+
+      <div class="tray" id="tr"></div>
+
+      <nav class="dock dock-editor" aria-label="Editor tools">
+        <button class="b" id="bt" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 2.5L18 12l-4.5 3.2h-3L6 12z"/><circle cx="12" cy="9.8" r="1.4" fill="#000"/><path d="M12 15.2V21.5M8.5 21.5h7"/></svg>Tools
+        </button>
+        <button class="b" id="bx" type="button"><b style="font-size:20px">T</b>Text</button>
+      </nav>
+
+      <div class="ov ov-t" id="o1"></div>
+      <section class="sheet sheet-editor" id="tx" role="dialog" aria-label="Text" aria-hidden="true">
+        <div class="grab"></div>
+        <div class="hd"><h3>Text</h3><button class="b ic" data-x type="button" aria-label="Close">✕</button></div>
+        <label class="field field-ed">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M16 16l5 5"/></svg>
+          <input id="font-search" placeholder="Search fonts" autocomplete="off">
+        </label>
+        <div class="seg seg-ed" id="lg">
+          <button class="b on" data-l="en" type="button">English</button>
+          <button class="b" data-l="bn" type="button">বাংলা</button>
+        </div>
+        <div class="up">
+          <div><b>Upload Font</b><small id="us"></small></div>
+          <button class="b" id="btn-upload-font" type="button">Upload Font</button>
+        </div>
+        <div class="lab" id="dl2"></div>
+        <button class="sty h" id="s1" type="button"></button>
+        <button class="sty s" id="s2" type="button"></button>
+        <button class="sty p" id="s3" type="button"></button>
+        <span class="tb" id="btn-add-textbox" role="button" tabindex="0">T&nbsp; Add a text box</span>
+      </section>
+
+      <div class="ov ov-d" id="o2"></div>
+      <section class="sheet sheet-editor" id="dl" role="dialog" aria-label="Download" aria-hidden="true">
+        <div class="grab"></div>
+        <div class="hd">
+          <div style="display:flex;align-items:center;gap:8px">
+            <button class="b ic" data-x type="button" aria-label="Back">‹</button>
+            <h3>Download</h3>
+          </div>
+          <button class="b share" id="btn-share-dl" type="button">Share</button>
+        </div>
+        <div class="lab">File type</div>
+        <div class="chips chips-ed" id="ft"></div>
+        <label class="fn"><span class="l">File name</span><input id="fnm" value="Custom Artboard"><b id="ext">.png</b></label>
+        <div class="lab" style="margin-top:18px">Size</div>
+        <input id="sz" type="range" min="1" max="4" value="1" aria-label="Export scale">
+        <div class="info info-ed" id="inf"></div>
+        <div class="lab" style="margin-top:14px">Quality</div>
+        <div class="chips chips-ed" id="ql">
+          <button class="b" type="button">Compress</button>
+          <button class="b on" type="button">High</button>
+          <button class="b" type="button">Limit size</button>
+        </div>
+        <div class="tg">Transparent background<button class="sw" id="tp" type="button" aria-label="Transparent background"></button></div>
+        <div class="tg">Save download settings<button class="sw" id="sv" type="button" aria-label="Save download settings"></button></div>
+        <button class="b go go-ed" id="gd" type="button">Download PNG</button>
+      </section>
+    </section>
+  </main>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

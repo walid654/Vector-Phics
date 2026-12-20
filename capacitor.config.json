@@ -1,0 +1,11 @@
+{
+  "appId": "com.aistudio.vectorphics.vqmkrt",
+  "appName": "Vectorphic",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#ffd21f",
+    "webContentsDebuggingEnabled": false
+  }
+}

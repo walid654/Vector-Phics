@@ -1,6 +1,7 @@
 package com.example.ui.editor
 
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,33 +31,70 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CropFree
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Draw
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Interests
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.ViewInAr
+import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.AutoFixNormal
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Colorize
+import androidx.compose.material.icons.rounded.JoinFull
+import androidx.compose.material.icons.rounded.LineWeight
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Comment
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Create
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FindReplace
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Gradient
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Note
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.PanToolAlt
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,9 +105,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +137,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +145,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ai.AdCreativePreset
 import com.example.ai.ImageAspectOption
 import com.example.data.catalog.CatalogItem
@@ -110,7 +154,10 @@ import com.example.data.catalog.ElementsCategory
 import com.example.data.catalog.FontCombination
 import com.example.data.catalog.TemplatesCatalog
 import com.example.data.catalog.VectorIconEntry
+import com.example.data.firebase.isFirebaseConfigured
+import com.example.model.CustomFontEntry
 import com.example.model.DesignDocument
+import com.example.model.ShapeCategory
 import com.example.model.ShapeElement
 import com.example.model.ShapeKind
 import com.example.model.StudioFonts
@@ -119,7 +166,19 @@ import com.example.model.parseHexColor
 import com.example.ui.components.ArtboardPreview
 import com.example.ui.components.drawVectorShape
 import com.example.ui.components.rememberDecodedImageBitmap
+import com.example.ui.theme.ElectricIndigo
+import com.example.ui.theme.HindSiliguriFontFamily
+import com.example.ui.theme.IndigoBorder
+import com.example.ui.theme.IndigoCard
+import com.example.ui.theme.IndigoDeep
+import com.example.ui.theme.IndigoSoft
+import com.example.ui.theme.IndigoTint
+import com.example.ui.theme.LocalStudioPalette
+import com.example.ui.theme.StitchPageBgSwatchHexes
+import com.example.ui.theme.StudioCyan
+import com.example.ui.theme.StudioIndigo
 import com.example.ui.theme.StudioSwatchHexes
+import com.example.ui.theme.StudioViolet
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TealPrimary
 import java.io.File
@@ -136,28 +195,33 @@ fun ToolsSlideUpDock(
   onClose: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val palette = LocalStudioPalette.current
   val isDrawingOrColorActive =
     uiState.isDrawingMode || uiState.activeToolMode == StudioToolMode.FILL_TOOL
 
   Surface(
-    color = MaterialTheme.colorScheme.surface,
+    color = palette.drawerBg,
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     shadowElevation = 10.dp,
-    tonalElevation = 4.dp,
-    modifier = modifier.fillMaxWidth().testTag("tools_slide_up_dock"),
+    tonalElevation = 0.dp,
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .border(1.dp, palette.drawerCardBorder, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+        .testTag("tools_slide_up_dock"),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      // Subtle top handle bar matching Image 5
+      // Subtle top handle bar
       Box(
         modifier =
           Modifier.padding(top = 8.dp, bottom = 4.dp)
             .width(36.dp)
             .height(4.dp)
             .clip(RoundedCornerShape(99.dp))
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+            .background(palette.textSecondary.copy(alpha = 0.35f))
             .clickable(onClick = onClose)
       )
 
@@ -205,12 +269,13 @@ fun ToolsSlideUpDock(
                 val sel = hex.equals(uiState.brushColorHex, ignoreCase = true)
                 Box(
                   modifier =
-                    Modifier.size(28.dp)
+                    Modifier.minimumInteractiveComponentSize()
+                      .size(28.dp)
                       .clip(CircleShape)
                       .background(parseHexColor(hex))
                       .border(
                         width = if (sel) 2.5.dp else 1.dp,
-                        color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
+                        color = if (sel) IndigoDeep else MaterialTheme.colorScheme.outline,
                         shape = CircleShape,
                       )
                       .clickable { onSetBrushColor(hex) }
@@ -222,13 +287,20 @@ fun ToolsSlideUpDock(
         }
       }
 
-      // Horizontal scrollable toolset matching Images 5 & 6 + Table tool at end
+      // Horizontal scrollable toolset matching Images 5 & 6
+      val visibleTools = remember {
+        StudioToolMode.entries.filter {
+          it != StudioToolMode.CURVATURE &&
+            it != StudioToolMode.TABLE_TOOL &&
+            it != StudioToolMode.STICKY_NOTE
+        }
+      }
       LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        items(StudioToolMode.entries) { tool ->
+        items(visibleTools) { tool ->
           val isSelected =
             uiState.activeToolMode == tool ||
               (tool == StudioToolMode.RULER_TOOL && uiState.showGrid)
@@ -285,42 +357,76 @@ internal fun studioToolIcon(mode: StudioToolMode): ImageVector =
     StudioToolMode.SELECT -> Icons.Rounded.NearMe
     StudioToolMode.DIRECT_SELECT -> Icons.Rounded.PanToolAlt
     StudioToolMode.PEN -> Icons.Rounded.Create
+    StudioToolMode.ADD_ANCHOR_POINT -> Icons.Rounded.AddBox
+    StudioToolMode.DELETE_ANCHOR_POINT -> Icons.Rounded.DeleteOutline
+    StudioToolMode.ANCHOR_POINT -> Icons.Rounded.Gesture
     StudioToolMode.CURVATURE -> Icons.Rounded.Gesture
-    StudioToolMode.TEXT_TOOL -> Icons.Rounded.Title
+    StudioToolMode.TEXT_TOOL,
+    StudioToolMode.AREA_TYPE_TOOL,
+    StudioToolMode.TYPE_ON_PATH_TOOL,
+    StudioToolMode.VERTICAL_TYPE_TOOL,
+    StudioToolMode.VERTICAL_AREA_TYPE_TOOL,
+    StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL,
+    StudioToolMode.TOUCH_TYPE_TOOL -> Icons.Rounded.Title
     StudioToolMode.LINE_TOOL -> Icons.AutoMirrored.Rounded.TrendingFlat
     StudioToolMode.SHAPE_TOOL -> Icons.Rounded.Category
     StudioToolMode.PAINT_BRUSH -> Icons.Rounded.Brush
     StudioToolMode.PENCIL -> Icons.Rounded.Edit
     StudioToolMode.ERASER -> Icons.Rounded.AutoFixNormal
     StudioToolMode.ROTATE_TOOL -> Icons.Rounded.RotateRight
+    StudioToolMode.REFLECT_TOOL -> Icons.Rounded.RotateRight
     StudioToolMode.STICKY_NOTE -> Icons.Rounded.Note
     StudioToolMode.GRADIENT_TOOL -> Icons.Rounded.Gradient
     StudioToolMode.FILL_TOOL -> Icons.Rounded.FormatColorFill
     StudioToolMode.RULER_TOOL -> Icons.Rounded.Straighten
     StudioToolMode.HAND_PAN -> Icons.Rounded.OpenWith
     StudioToolMode.TABLE_TOOL -> Icons.Rounded.TableChart
+    StudioToolMode.MAGIC_WAND -> Icons.Rounded.AutoFixHigh
+    StudioToolMode.WIDTH_TOOL -> Icons.Rounded.LineWeight
+    StudioToolMode.WARP_TOOL,
+    StudioToolMode.TWIRL_TOOL,
+    StudioToolMode.PUCKER_TOOL,
+    StudioToolMode.BLOAT_TOOL,
+    StudioToolMode.SCALLOP_TOOL,
+    StudioToolMode.CRYSTALLIZE_TOOL,
+    StudioToolMode.WRINKLE_TOOL -> Icons.Rounded.Gesture
+    StudioToolMode.SHAPE_BUILDER -> Icons.Rounded.JoinFull
+    StudioToolMode.EYEDROPPER -> Icons.Rounded.Colorize
   }
 
 @Composable
 internal fun studioToolTint(mode: StudioToolMode): Color =
   when (mode) {
     StudioToolMode.SELECT,
-    StudioToolMode.DIRECT_SELECT -> TealPrimary
+    StudioToolMode.DIRECT_SELECT,
+    StudioToolMode.GRADIENT_TOOL,
+    StudioToolMode.FILL_TOOL,
+    StudioToolMode.EYEDROPPER,
+    StudioToolMode.SHAPE_BUILDER -> IndigoDeep
     StudioToolMode.PEN,
-    StudioToolMode.CURVATURE -> Color(0xFFEF4444)
-    StudioToolMode.TEXT_TOOL -> Color(0xFF8B5CF6)
-    StudioToolMode.LINE_TOOL -> Color(0xFF0EA5E9)
-    StudioToolMode.SHAPE_TOOL -> MaterialTheme.colorScheme.onSurface
+    StudioToolMode.ADD_ANCHOR_POINT,
+    StudioToolMode.DELETE_ANCHOR_POINT,
+    StudioToolMode.ANCHOR_POINT,
+    StudioToolMode.CURVATURE,
+    StudioToolMode.TEXT_TOOL,
+    StudioToolMode.AREA_TYPE_TOOL,
+    StudioToolMode.TYPE_ON_PATH_TOOL,
+    StudioToolMode.VERTICAL_TYPE_TOOL,
+    StudioToolMode.VERTICAL_AREA_TYPE_TOOL,
+    StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL,
+    StudioToolMode.TOUCH_TYPE_TOOL,
     StudioToolMode.PAINT_BRUSH,
-    StudioToolMode.PENCIL -> Color(0xFFEC4899)
-    StudioToolMode.ERASER -> Color(0xFF64748B)
-    StudioToolMode.ROTATE_TOOL -> Color(0xFF10B981)
-    StudioToolMode.STICKY_NOTE -> Color(0xFFF59E0B)
-    StudioToolMode.GRADIENT_TOOL -> Color(0xFF6366F1)
-    StudioToolMode.FILL_TOOL -> Color(0xFF14B8A6)
-    StudioToolMode.RULER_TOOL,
-    StudioToolMode.HAND_PAN -> MaterialTheme.colorScheme.onSurface
-    StudioToolMode.TABLE_TOOL -> Color(0xFF1E3A8A)
+    StudioToolMode.PENCIL,
+    StudioToolMode.MAGIC_WAND,
+    StudioToolMode.WIDTH_TOOL,
+    StudioToolMode.WARP_TOOL,
+    StudioToolMode.TWIRL_TOOL,
+    StudioToolMode.PUCKER_TOOL,
+    StudioToolMode.BLOAT_TOOL,
+    StudioToolMode.SCALLOP_TOOL,
+    StudioToolMode.CRYSTALLIZE_TOOL,
+    StudioToolMode.WRINKLE_TOOL -> ElectricIndigo
+    else -> MaterialTheme.colorScheme.onSurface
   }
 
 @Composable
@@ -340,29 +446,75 @@ fun EditorToolPanelContent(
   onClearAiIconError: () -> Unit,
   onGenerateAiStudioImage: (String, AdCreativePreset, ImageAspectOption) -> Unit = { _, _, _ -> },
   onClearAiImageError: () -> Unit = {},
-  onAddTextPreset: (String, String, Float, Boolean, String) -> Unit,
+  onAddTextPreset: (String, String, Float, Boolean, String, Boolean) -> Unit,
   onAddFontCombination: (FontCombination) -> Unit,
+  onImportCustomFont: (Boolean) -> Unit = {},
+  onImportVectorFile: () -> Unit = {},
   onPickGalleryImage: () -> Unit,
   onAddUploadedImage: (String) -> Unit,
   onSwitchDesign: (String) -> Unit,
+  onInsertSampleGraphic: () -> Unit = {},
+  onRenameClick: () -> Unit = {},
+  onCreateNewDesign: () -> Unit = {},
+  onMakeCopy: () -> Unit = {},
+  onOpenResize: () -> Unit = {},
+  onToggleGrid: () -> Unit = {},
+  onToggleSnap: () -> Unit = {},
+  onSaveNow: () -> Unit = {},
+  onToggleOffline: () -> Unit = {},
+  onToggleStar: () -> Unit = {},
+  onMoveToFolder: (String) -> Unit = {},
+  onOpenDownload: () -> Unit = {},
+  onOpenShare: () -> Unit = {},
+  onOpenVersionHistory: () -> Unit = {},
+  onMoveToTrash: () -> Unit = {},
+  onToggleHighContrastGuides: () -> Unit = {},
+  onViewAllComments: () -> Unit = {},
+  onOpenFindAndReplace: () -> Unit = {},
+  onOpenAnalytics: () -> Unit = {},
+  onOpenHelp: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
-  Column(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+  val palette = LocalStudioPalette.current
+  Column(modifier = modifier.fillMaxSize().background(palette.drawerBg)) {
+    Box(
+      modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier.width(40.dp)
+            .height(4.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(palette.textSecondary.copy(alpha = 0.35f))
+      )
+    }
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Text(
         text = activeTab.label,
-        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.headlineMedium,
+        color = palette.textPrimary,
       )
-      IconButton(onClick = onClose) {
-        Icon(Icons.Rounded.Close, contentDescription = "Close panel")
+      Surface(
+        onClick = onClose,
+        shape = CircleShape,
+        color = palette.editorWorkspace,
+        modifier = Modifier.minimumInteractiveComponentSize().size(32.dp),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            Icons.Rounded.Close,
+            contentDescription = "Close panel",
+            tint = palette.textPrimary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
     when (activeTab) {
       EditorToolTab.ELEMENTS ->
@@ -391,13 +543,15 @@ fun EditorToolPanelContent(
           Text(
             text = "Select any image, shape, icon, or text on your artboard to adjust Blending Options (Multiply, Screen, Overlay, etc.).",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.textSecondary,
           )
         }
       EditorToolTab.TEXT ->
         TextTabContent(
+          customFonts = uiState.customFonts,
           onAddTextPreset = onAddTextPreset,
           onAddFontCombination = onAddFontCombination,
+          onImportCustomFont = onImportCustomFont,
         )
       EditorToolTab.GALLERY ->
         UploadsTabContent(
@@ -413,15 +567,45 @@ fun EditorToolPanelContent(
           onInsertPath = onAddUploadedImage,
           buttonLabel = "Upload files from device",
         )
+      EditorToolTab.IMPORT ->
+        ImportTabContent(
+          design = uiState.design,
+          uiState = uiState,
+          onClose = onClose,
+          onPickGalleryImage = onPickGalleryImage,
+          onInsertSampleGraphic = onInsertSampleGraphic,
+          onImportCustomFont = onImportCustomFont,
+          onImportVectorFile = onImportVectorFile,
+          onAddUploadedImage = onAddUploadedImage,
+          onRenameClick = onRenameClick,
+          onCreateNewDesign = onCreateNewDesign,
+          onMakeCopy = onMakeCopy,
+          onOpenResize = onOpenResize,
+          onToggleGrid = onToggleGrid,
+          onToggleSnap = onToggleSnap,
+          onSaveNow = onSaveNow,
+          onToggleOffline = onToggleOffline,
+          onToggleStar = onToggleStar,
+          onMoveToFolder = onMoveToFolder,
+          onOpenDownload = onOpenDownload,
+          onOpenShare = onOpenShare,
+          onOpenVersionHistory = onOpenVersionHistory,
+          onMoveToTrash = onMoveToTrash,
+          onToggleHighContrastGuides = onToggleHighContrastGuides,
+          onViewAllComments = onViewAllComments,
+          onOpenFindAndReplace = onOpenFindAndReplace,
+          onOpenAnalytics = onOpenAnalytics,
+          onOpenHelp = onOpenHelp,
+        )
       EditorToolTab.TOOLS ->
         Box(
           modifier = Modifier.fillMaxSize().padding(20.dp),
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = "Use the Tools slide-up bar to switch between Select, Pen, Curvature, Brush, Eraser, Gradient, Rulers, Hand, and Table.",
+            text = "Use the Tools popup bar to switch between Select, Pen, Curvature, Brush, Eraser, Gradient, Rulers, Hand, and Table.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = palette.textSecondary,
           )
         }
       EditorToolTab.PROJECTS ->
@@ -454,6 +638,7 @@ private fun ElementsTabContent(
 ) {
   var searchQuery by remember { mutableStateOf("") }
   var selectedCategory by remember { mutableStateOf<ElementsCategory?>(null) }
+  var shapeCategoryDrilldown by remember { mutableStateOf<ShapeCategory?>(null) }
   var graphicsSubTab by remember { mutableStateOf("icons") }
   var showAiGenerator by remember { mutableStateOf(false) }
   var aiMode by remember { mutableStateOf("image") }
@@ -462,6 +647,7 @@ private fun ElementsTabContent(
   var aiAdPreset by remember { mutableStateOf(AdCreativePreset.PRODUCT_HERO) }
   var aiAspectOption by remember { mutableStateOf(ImageAspectOption.SQUARE_1_1) }
   var activeColorHex by remember { mutableStateOf("#4F46E5") }
+  var shapeTintHex by remember { mutableStateOf("#B4B4B4") }
   var vectorIconTintHex by remember { mutableStateOf("#0F172A") }
   val vectorIconsBrowserState = remember { VectorIconsBrowserState() }
   val groupedVectorIcons = rememberVectorIconLibraryMap()
@@ -474,7 +660,7 @@ private fun ElementsTabContent(
 
   val onInsertCatalogItem: (CatalogItem) -> Unit = { item ->
     when (item) {
-      is CatalogItem.ShapeItem -> onAddShape(item.shapeKind, activeColorHex)
+      is CatalogItem.ShapeItem -> onAddShape(item.shapeKind, shapeTintHex)
       is CatalogItem.FrameItem -> onAddFrameShape(item.shapeKind)
       is CatalogItem.GridPresetItem -> onAddPhotoGrid(item)
       is CatalogItem.TablePresetItem -> onAddTable(item.rows, item.cols, item.defaultCells)
@@ -482,11 +668,12 @@ private fun ElementsTabContent(
     }
   }
 
+  val palette = LocalStudioPalette.current
   val focusManager = LocalFocusManager.current
   Column(modifier = Modifier.fillMaxSize()) {
-    // Top Search bar + "Generate" button right beside Search!
+    // Top Pill Search bar + Solid Indigo "Generate" pill button matching Stitch Elements sheet
     Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -496,11 +683,29 @@ private fun ElementsTabContent(
           searchQuery = it
           if (it.isNotBlank()) selectedCategory = null
         },
-        placeholder = { Text("Search icons, shapes...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        placeholder = {
+          Text(
+            "Search icons, shapes...",
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        },
+        leadingIcon = {
+          Icon(
+            Icons.Rounded.Search,
+            contentDescription = null,
+            tint = palette.textSecondary,
+            modifier = Modifier.size(18.dp),
+          )
+        },
         trailingIcon = {
           if (searchQuery.isNotEmpty()) {
-            IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(28.dp)) {
+            IconButton(
+              onClick = { searchQuery = "" },
+              modifier = Modifier.minimumInteractiveComponentSize().size(28.dp),
+            ) {
               Icon(Icons.Rounded.Close, contentDescription = "Clear search", modifier = Modifier.size(16.dp))
             }
           }
@@ -508,7 +713,16 @@ private fun ElementsTabContent(
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(999.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = palette.editorWorkspace,
+            unfocusedContainerColor = palette.editorWorkspace,
+            focusedBorderColor = ElectricIndigo,
+            unfocusedBorderColor = palette.homeCardBorder,
+            focusedTextColor = palette.textPrimary,
+            unfocusedTextColor = palette.textPrimary,
+          ),
         modifier = Modifier.weight(1f).testTag("elements_search_input"),
       )
 
@@ -519,18 +733,12 @@ private fun ElementsTabContent(
             aiPrompt = searchQuery
           }
         },
-        shape = RoundedCornerShape(14.dp),
-        color = Color.Transparent,
-        modifier =
-          Modifier.height(52.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-              Brush.linearGradient(listOf(TealPrimary, TealAccent))
-            )
-            .testTag("elements_generate_ai_button"),
+        shape = RoundedCornerShape(999.dp),
+        color = IndigoDeep,
+        modifier = Modifier.height(48.dp).testTag("elements_generate_ai_button"),
       ) {
         Row(
-          modifier = Modifier.padding(horizontal = 12.dp),
+          modifier = Modifier.padding(horizontal = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -538,17 +746,80 @@ private fun ElementsTabContent(
             Icons.Rounded.AutoAwesome,
             contentDescription = "Generate icon with AI",
             tint = Color.White,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(16.dp),
           )
           Text(
             text = "Generate",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
           )
         }
       }
     }
 
+    if (searchQuery.isBlank() && selectedCategory == ElementsCategory.SHAPES) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          IconButton(
+            onClick = {
+              if (shapeCategoryDrilldown != null) shapeCategoryDrilldown = null
+              else selectedCategory = null
+            },
+            modifier = Modifier.size(48.dp).testTag("elements_back_to_categories"),
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+          }
+          Text(
+            text = shapeCategoryDrilldown?.title ?: "Shapes",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+          )
+        }
+        val count =
+          shapeCategoryDrilldown?.let { cat -> ShapeKind.entries.count { it.category == cat } }
+            ?: ShapeKind.entries.size
+        Text(
+          text = "$count shapes",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      LazyRow(
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        items(listOf("#B4B4B4", "#4F46E5", "#CBD5E1", "#FB7185", "#0F172A", "#10B981", "#F59E0B", "#0EA5E9", "#EC4899")) { hex ->
+          val sel = hex.equals(shapeTintHex, true)
+          Box(
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(parseHexColor(hex))
+                .border(
+                  width = if (sel) 2.5.dp else 1.dp,
+                  color = if (sel) ElectricIndigo else MaterialTheme.colorScheme.outline,
+                  shape = CircleShape,
+                )
+                .clickable { shapeTintHex = hex }
+          )
+        }
+      }
+      CategorizedShapePickerContent(
+        selectedKind = null,
+        previewColorHex = shapeTintHex,
+        drilldownCategory = shapeCategoryDrilldown,
+        onDrilldownCategory = { shapeCategoryDrilldown = it },
+        onSelectShape = { kind -> onAddShape(kind, shapeTintHex) },
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+      )
+    } else {
     LazyColumn(
       modifier = Modifier.weight(1f).fillMaxWidth(),
       contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 18.dp),
@@ -668,6 +939,7 @@ private fun ElementsTabContent(
               CatalogItemsRow(
                 rowItems = rowItems,
                 tintHex = activeColorHex,
+                shapeTintHex = shapeTintHex,
                 onSelectItem = onInsertCatalogItem,
               )
             }
@@ -747,12 +1019,13 @@ private fun ElementsTabContent(
                   val sel = hex.equals(activeColorHex, true)
                   Box(
                     modifier =
-                      Modifier.size(30.dp)
+                      Modifier.minimumInteractiveComponentSize()
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(parseHexColor(hex))
                         .border(
                           width = if (sel) 2.5.dp else 1.dp,
-                          color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
+                          color = if (sel) ElectricIndigo else MaterialTheme.colorScheme.outline,
                           shape = CircleShape,
                         )
                         .clickable { activeColorHex = hex }
@@ -795,21 +1068,32 @@ private fun ElementsTabContent(
           }
         } else {
           if (cat == ElementsCategory.SHAPES || cat == ElementsCategory.THREED) {
+            val currentSwatchHex = if (cat == ElementsCategory.SHAPES) shapeTintHex else activeColorHex
+            val swatchOptions =
+              if (cat == ElementsCategory.SHAPES) {
+                listOf("#B4B4B4", "#4F46E5", "#CBD5E1", "#FB7185", "#0F172A", "#10B981", "#F59E0B", "#0EA5E9", "#EC4899")
+              } else {
+                listOf("#4F46E5", "#CBD5E1", "#FB7185", "#0F172A", "#10B981", "#F59E0B", "#0EA5E9", "#EC4899")
+              }
             item {
               LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("#4F46E5", "#CBD5E1", "#FB7185", "#0F172A", "#10B981", "#F59E0B", "#0EA5E9", "#EC4899")) { hex ->
-                  val sel = hex.equals(activeColorHex, true)
+                items(swatchOptions) { hex ->
+                  val sel = hex.equals(currentSwatchHex, true)
                   Box(
                     modifier =
-                      Modifier.size(30.dp)
+                      Modifier.minimumInteractiveComponentSize()
+                        .size(30.dp)
                         .clip(CircleShape)
                         .background(parseHexColor(hex))
                         .border(
                           width = if (sel) 2.5.dp else 1.dp,
-                          color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
+                          color = if (sel) ElectricIndigo else MaterialTheme.colorScheme.outline,
                           shape = CircleShape,
                         )
-                        .clickable { activeColorHex = hex }
+                        .clickable {
+                          if (cat == ElementsCategory.SHAPES) shapeTintHex = hex
+                          else activeColorHex = hex
+                        }
                   )
                 }
               }
@@ -820,16 +1104,18 @@ private fun ElementsTabContent(
             CatalogItemsRow(
               rowItems = rowItems,
               tintHex = activeColorHex,
+              shapeTintHex = shapeTintHex,
               onSelectItem = onInsertCatalogItem,
             )
           }
         }
       } else {
-        // Default Home: Canva-style "Browse categories" 3-column grid
+        // Default Home: 3x4 Grid of 12 Uniform Soft-Indigo Cards matching Stitch Elements Sheet
         item {
           Text(
             text = "Browse categories",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
             modifier = Modifier.testTag("browse_categories_heading"),
           )
         }
@@ -859,21 +1145,34 @@ private fun ElementsTabContent(
         }
 
         item {
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          HorizontalDivider(color = palette.homeCardBorder)
           Spacer(modifier = Modifier.height(10.dp))
-          Text("Page Background", style = MaterialTheme.typography.titleSmall)
+          Text(
+            text = "Page Background",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
+          )
           Spacer(modifier = Modifier.height(8.dp))
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(StudioSwatchHexes.take(12)) { hex ->
+            items(StitchPageBgSwatchHexes) { hex ->
               val sel = hex.equals(currentBgHex, ignoreCase = true)
+              val isIndigoTintSwatch = hex.equals("#EEF2FF", ignoreCase = true)
+              val isElectricIndigoSwatch = hex.equals("#6366F1", ignoreCase = true)
               Box(
                 modifier =
-                  Modifier.size(32.dp)
+                  Modifier.minimumInteractiveComponentSize()
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(parseHexColor(hex))
                     .border(
-                      width = if (sel) 3.dp else 1.dp,
-                      color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
+                      width = if (sel) 2.dp else 1.dp,
+                      color =
+                        when {
+                          sel -> ElectricIndigo
+                          isIndigoTintSwatch -> IndigoBorder
+                          isElectricIndigoSwatch -> IndigoDeep
+                          else -> MaterialTheme.colorScheme.outline
+                        },
                       shape = CircleShape,
                     )
                     .clickable { onSetBackgroundHex(hex) }
@@ -882,6 +1181,7 @@ private fun ElementsTabContent(
           }
         }
       }
+    }
     }
   }
 }
@@ -907,6 +1207,8 @@ private fun AiIconGeneratorCard(
   onInsertExisting: (String) -> Unit,
 ) {
   val isImageMode = aiMode == "image"
+  val context = LocalContext.current
+  val firebaseConfigured = remember(context) { isFirebaseConfigured(context) }
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -1007,6 +1309,21 @@ private fun AiIconGeneratorCard(
               label = { Text(style, style = MaterialTheme.typography.labelSmall) },
             )
           }
+        }
+      }
+
+      if (!firebaseConfigured && !isImageMode) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+          modifier = Modifier.fillMaxWidth().testTag("ai_icon_firebase_notice"),
+        ) {
+          Text(
+            text = "Gemini AI icon features require Firebase. Sample placeholder icons are shown until Firebase is enabled.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(10.dp),
+          )
         }
       }
 
@@ -1119,149 +1436,66 @@ private fun BrowseCategoryTile(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val primary = remember(category) { parseHexColor(category.primaryHex) }
-  val secondary = remember(category) { parseHexColor(category.secondaryHex) }
+  val palette = LocalStudioPalette.current
+  val icon = remember(category) { elementsCategoryIcon(category) }
 
-  Column(
-    modifier = modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(6.dp),
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(16.dp),
+    color = if (palette.isDark) palette.homeCard else IndigoCard,
+    modifier =
+      modifier
+        .heightIn(min = 76.dp)
+        .border(
+          width = 1.dp,
+          color = if (palette.isDark) palette.homeCardBorder else IndigoBorder,
+          shape = RoundedCornerShape(16.dp),
+        ),
   ) {
-    Box(
-      modifier = Modifier.size(80.dp),
-      contentAlignment = Alignment.Center,
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-      // Tilted layered back card matching Canva Browse Categories aesthetic
-      Box(
-        modifier =
-          Modifier.size(68.dp)
-            .offset(x = 5.dp, y = (-2).dp)
-            .rotate(9f)
-            .clip(RoundedCornerShape(18.dp))
-            .background(secondary.copy(alpha = 0.34f))
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = if (palette.isDark) ElectricIndigo else IndigoDeep,
+        modifier = Modifier.size(26.dp),
       )
-      // Front colorful gradient card with custom vector illustration inside
-      Box(
-        modifier =
-          Modifier.size(68.dp)
-            .shadow(4.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
-            .border(1.5.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-            .background(Brush.linearGradient(listOf(primary, secondary))),
-        contentAlignment = Alignment.Center,
-      ) {
-        BrowseCategoryArtwork(category = category, modifier = Modifier.fillMaxSize().padding(9.dp))
-      }
-    }
-
-    Text(
-      text = category.title,
-      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-      color = MaterialTheme.colorScheme.onSurface,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      textAlign = TextAlign.Center,
-    )
-  }
-}
-
-@Composable
-private fun BrowseCategoryArtwork(
-  category: ElementsCategory,
-  modifier: Modifier = Modifier,
-) {
-  Canvas(modifier = modifier) {
-    val w = size.width
-    val h = size.height
-    when (category) {
-      ElementsCategory.SHAPES -> {
-        drawCircle(Color.White.copy(alpha = 0.35f), radius = w * 0.28f, center = Offset(w * 0.34f, h * 0.34f))
-        val tri = Path().apply { moveTo(w * 0.64f, h * 0.24f); lineTo(w * 0.92f, h * 0.72f); lineTo(w * 0.36f, h * 0.72f); close() }
-        drawPath(tri, Color(0xFFF9A8D4))
-        for (i in 0..4) {
-          drawCircle(Color(0xFF0F172A), radius = w * 0.038f, center = Offset(w * (0.18f + i * 0.16f), h * 0.86f))
-        }
-      }
-      ElementsCategory.GRAPHICS -> {
-        drawRect(Color(0xFF16A34A), topLeft = Offset(w * 0.45f, h * 0.56f), size = Size(w * 0.1f, h * 0.36f))
-        for (i in 0 until 8) {
-          val a = i * 45.0 * kotlin.math.PI / 180.0
-          val px = w * 0.5f + (w * 0.22f * kotlin.math.cos(a)).toFloat()
-          val py = h * 0.38f + (h * 0.22f * kotlin.math.sin(a)).toFloat()
-          drawCircle(Color(0xFFFDE047), radius = w * 0.12f, center = Offset(px, py))
-        }
-        drawCircle(Color(0xFF92400E), radius = w * 0.16f, center = Offset(w * 0.5f, h * 0.38f))
-      }
-      ElementsCategory.THREED -> {
-        val stroke = Stroke(width = w * 0.03f)
-        for (g in 1..3) {
-          val y = h * (0.58f + g * 0.1f)
-          drawLine(Color.White.copy(alpha = 0.45f), Offset(w * 0.08f, y), Offset(w * 0.92f, y), strokeWidth = stroke.width)
-        }
-        drawRoundRect(Color(0xFF6366F1), topLeft = Offset(w * 0.25f, h * 0.2f), size = Size(w * 0.5f, h * 0.48f), cornerRadius = CornerRadius(w * 0.12f))
-        drawRoundRect(Color.White.copy(alpha = 0.35f), topLeft = Offset(w * 0.32f, h * 0.26f), size = Size(w * 0.22f, h * 0.16f), cornerRadius = CornerRadius(w * 0.06f))
-      }
-      ElementsCategory.ICONS -> {
-        val star = Path().apply {
-          moveTo(w * 0.5f, h * 0.1f); lineTo(w * 0.62f, h * 0.38f); lineTo(w * 0.92f, h * 0.42f)
-          lineTo(w * 0.7f, h * 0.62f); lineTo(w * 0.76f, h * 0.9f); lineTo(w * 0.5f, h * 0.74f)
-          lineTo(w * 0.24f, h * 0.9f); lineTo(w * 0.3f, h * 0.62f); lineTo(w * 0.08f, h * 0.42f)
-          lineTo(w * 0.38f, h * 0.38f); close()
-        }
-        drawPath(star, Color.White)
-      }
-      ElementsCategory.SOCIAL -> {
-        drawRoundRect(Color.White, topLeft = Offset(w * 0.14f, h * 0.18f), size = Size(w * 0.72f, h * 0.64f), cornerRadius = CornerRadius(w * 0.18f), style = Stroke(width = w * 0.08f))
-        drawCircle(Color.White, radius = w * 0.15f, center = Offset(w * 0.5f, h * 0.5f), style = Stroke(width = w * 0.07f))
-        drawCircle(Color.White, radius = w * 0.05f, center = Offset(w * 0.7f, h * 0.32f))
-      }
-      ElementsCategory.FRAMES -> {
-        drawCircle(Color(0xFFDBEAFE), radius = w * 0.38f, center = Offset(w * 0.5f, h * 0.5f))
-        drawCircle(Color.White, radius = w * 0.12f, center = Offset(w * 0.38f, h * 0.34f))
-        val hill = Path().apply {
-          moveTo(w * 0.14f, h * 0.68f); lineTo(w * 0.38f, h * 0.48f); lineTo(w * 0.58f, h * 0.62f)
-          lineTo(w * 0.76f, h * 0.44f); lineTo(w * 0.88f, h * 0.72f); lineTo(w * 0.5f, h * 0.88f); close()
-        }
-        drawPath(hill, Color(0xFF15803D))
-      }
-      ElementsCategory.GRIDS -> {
-        drawRoundRect(Color.White, topLeft = Offset(w * 0.12f, h * 0.12f), size = Size(w * 0.35f, h * 0.76f), cornerRadius = CornerRadius(4f))
-        drawRoundRect(Color(0xFFDBEAFE), topLeft = Offset(w * 0.53f, h * 0.12f), size = Size(w * 0.35f, h * 0.35f), cornerRadius = CornerRadius(4f))
-        drawRoundRect(Color(0xFFDCFCE7), topLeft = Offset(w * 0.53f, h * 0.53f), size = Size(w * 0.35f, h * 0.35f), cornerRadius = CornerRadius(4f))
-      }
-      ElementsCategory.STICKERS -> {
-        drawCircle(Color.White, radius = w * 0.40f, center = Offset(w * 0.5f, h * 0.5f))
-        drawCircle(Color(0xFFFACC15), radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.5f))
-        drawCircle(Color(0xFF1E1B4B), radius = w * 0.045f, center = Offset(w * 0.38f, h * 0.42f))
-        drawCircle(Color(0xFF1E1B4B), radius = w * 0.045f, center = Offset(w * 0.62f, h * 0.42f))
-        drawArc(Color(0xFF1E1B4B), 20f, 140f, false, topLeft = Offset(w * 0.32f, h * 0.34f), size = Size(w * 0.36f, h * 0.34f), style = Stroke(w * 0.06f, cap = StrokeCap.Round))
-      }
-      ElementsCategory.CHARTS -> {
-        drawRoundRect(Color.White.copy(alpha = 0.9f), topLeft = Offset(w * 0.14f, h * 0.54f), size = Size(w * 0.18f, h * 0.32f), cornerRadius = CornerRadius(3f))
-        drawRoundRect(Color(0xFFC4B5FD), topLeft = Offset(w * 0.41f, h * 0.34f), size = Size(w * 0.18f, h * 0.52f), cornerRadius = CornerRadius(3f))
-        drawRoundRect(Color(0xFF67E8F9), topLeft = Offset(w * 0.68f, h * 0.18f), size = Size(w * 0.18f, h * 0.68f), cornerRadius = CornerRadius(3f))
-      }
-      ElementsCategory.TABLES -> {
-        drawRoundRect(Color.White, topLeft = Offset(w * 0.12f, h * 0.16f), size = Size(w * 0.76f, h * 0.68f), cornerRadius = CornerRadius(6f))
-        drawRect(Color(0xFFEA580C), topLeft = Offset(w * 0.12f, h * 0.16f), size = Size(w * 0.76f, h * 0.18f))
-        drawLine(Color(0xFFE2E8F0), Offset(w * 0.5f, h * 0.16f), Offset(w * 0.5f, h * 0.84f), strokeWidth = 3f)
-        drawLine(Color(0xFFE2E8F0), Offset(w * 0.12f, h * 0.52f), Offset(w * 0.88f, h * 0.52f), strokeWidth = 3f)
-        drawLine(Color(0xFFE2E8F0), Offset(w * 0.12f, h * 0.68f), Offset(w * 0.88f, h * 0.68f), strokeWidth = 3f)
-      }
-      ElementsCategory.PHOTOS -> {
-        drawRoundRect(Color.White, topLeft = Offset(w * 0.12f, h * 0.16f), size = Size(w * 0.76f, h * 0.68f), cornerRadius = CornerRadius(8f))
-        drawCircle(Color(0xFFFBBF24), radius = w * 0.09f, center = Offset(w * 0.34f, h * 0.36f))
-        val mtn = Path().apply { moveTo(w * 0.16f, h * 0.78f); lineTo(w * 0.44f, h * 0.48f); lineTo(w * 0.64f, h * 0.66f); lineTo(w * 0.84f, h * 0.44f); lineTo(w * 0.84f, h * 0.78f); close() }
-        drawPath(mtn, Color(0xFF2563EB))
-      }
+      Text(
+        text = category.title,
+        style = MaterialTheme.typography.labelMedium,
+        color = palette.textPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+      )
     }
   }
 }
+
+private fun elementsCategoryIcon(category: ElementsCategory): ImageVector =
+  when (category) {
+    ElementsCategory.SHAPES -> Icons.Outlined.Category
+    ElementsCategory.GRAPHICS -> Icons.Outlined.Draw
+    ElementsCategory.THREED -> Icons.Outlined.ViewInAr
+    ElementsCategory.ICONS -> Icons.Outlined.Interests
+    ElementsCategory.SOCIAL -> Icons.Outlined.Share
+    ElementsCategory.FRAMES -> Icons.Outlined.CropFree
+    ElementsCategory.GRIDS -> Icons.Outlined.GridView
+    ElementsCategory.STICKERS -> Icons.Outlined.Sell
+    ElementsCategory.CHARTS -> Icons.Outlined.BarChart
+    ElementsCategory.TABLES -> Icons.Outlined.TableChart
+    ElementsCategory.PHOTOS -> Icons.Outlined.Image
+    ElementsCategory.MOCKUPS -> Icons.Outlined.Devices
+  }
 
 @Composable
 private fun CatalogItemsRow(
   rowItems: List<CatalogItem>,
   tintHex: String,
+  shapeTintHex: String = "#B4B4B4",
   onSelectItem: (CatalogItem) -> Unit,
 ) {
   Row(
@@ -1280,7 +1514,11 @@ private fun CatalogItemsRow(
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          CatalogItemPreview(item = item, tintHex = tintHex, modifier = Modifier.size(48.dp))
+          CatalogItemPreview(
+            item = item,
+            tintHex = if (item is CatalogItem.ShapeItem) shapeTintHex else tintHex,
+            modifier = Modifier.size(48.dp),
+          )
           Text(
             text = item.title,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
@@ -1377,122 +1615,307 @@ private fun CatalogItemPreview(
 
 @Composable
 private fun TextTabContent(
-  onAddTextPreset: (String, String, Float, Boolean, String) -> Unit,
+  customFonts: List<CustomFontEntry>,
+  onAddTextPreset: (String, String, Float, Boolean, String, Boolean) -> Unit,
   onAddFontCombination: (FontCombination) -> Unit,
+  onImportCustomFont: (Boolean) -> Unit,
 ) {
-  val banglaFonts = remember { StudioFonts.all.filter { it.isBangla } }
+  val palette = LocalStudioPalette.current
+  val context = LocalContext.current
+  var selectedLanguage by remember { mutableStateOf("en") }
+  var searchQuery by remember { mutableStateOf("") }
+  val isBanglaTab = selectedLanguage == "bn"
+  val trimmedQuery = searchQuery.trim().lowercase()
+  val filteredCustomFonts =
+    remember(customFonts, isBanglaTab) {
+      customFonts.filter { it.isBangla == isBanglaTab }
+    }
+  val searchedCustomFonts =
+    remember(customFonts, trimmedQuery) {
+      if (trimmedQuery.isEmpty()) emptyList()
+      else customFonts.filter { it.displayName.lowercase().contains(trimmedQuery) }
+    }
+  val searchedStudioFonts =
+    remember(trimmedQuery) {
+      if (trimmedQuery.isEmpty()) emptyList()
+      else StudioFonts.all.filter {
+        it.displayName.lowercase().contains(trimmedQuery) ||
+          it.key.lowercase().contains(trimmedQuery)
+      }
+    }
+  val bundledBanglaFonts = remember { StudioFonts.all.filter { it.isBangla } }
 
   LazyColumn(
     contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    // Top "Search fonts" bar (matches Canva Text drawer)
+    item {
+      OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it },
+        placeholder = { Text("Search fonts", style = MaterialTheme.typography.bodyMedium) },
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = {
+          if (searchQuery.isNotEmpty()) {
+            IconButton(onClick = { searchQuery = "" }) {
+              Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+            }
+          }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = ElectricIndigo,
+            unfocusedBorderColor = palette.homeCardBorder,
+            focusedContainerColor = palette.editorWorkspace,
+            unfocusedContainerColor = palette.editorWorkspace,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("text_drawer_font_search"),
+      )
+    }
+
+    if (trimmedQuery.isNotEmpty()) {
+      if (searchedCustomFonts.isNotEmpty()) {
+        item {
+          Text(
+            text = "Uploaded Fonts (${searchedCustomFonts.size})",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
+          )
+        }
+        items(searchedCustomFonts, key = { "search_cf_${it.key}" }) { fontEntry ->
+          val resolvedFamily = remember(fontEntry.key) { StudioFonts.resolveComposeFontFamily(context, fontEntry.key) }
+          Surface(
+            onClick = {
+              onAddTextPreset(
+                fontEntry.displayName,
+                if (fontEntry.isBangla) "সোনার বাংলা" else "Sample Text",
+                56f,
+                false,
+                fontEntry.key,
+                false,
+              )
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(fontEntry.displayName, fontFamily = resolvedFamily, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+              Text(if (fontEntry.isBangla) "বাংলা" else "English", style = MaterialTheme.typography.labelSmall, color = IndigoDeep)
+            }
+          }
+        }
+      }
+      if (searchedStudioFonts.isNotEmpty()) {
+        item {
+          Text(
+            text = "Fonts (${searchedStudioFonts.size})",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.textSecondary,
+          )
+        }
+        items(searchedStudioFonts, key = { "search_sf_${it.key}" }) { opt ->
+          Surface(
+            onClick = {
+              onAddTextPreset(
+                opt.displayName.replace(" (বাংলা)", ""),
+                if (opt.isBangla) "সোনার বাংলা" else "Add a heading",
+                58f,
+                false,
+                opt.key,
+                false,
+              )
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(opt.displayName, fontFamily = opt.fontFamily, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+              Text(if (opt.isBangla) "ক খ গ" else "Aa Bb", fontFamily = opt.fontFamily, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+            }
+          }
+        }
+      }
+      if (searchedCustomFonts.isEmpty() && searchedStudioFonts.isEmpty()) {
+        item {
+          Text(
+            text = "No fonts match \"$searchQuery\"",
+            style = MaterialTheme.typography.bodyMedium,
+            color = palette.textSecondary,
+            modifier = Modifier.padding(vertical = 8.dp),
+          )
+        }
+      }
+    }
+
+    // Top Language Tabs: "English" (left) and "বাংলা" (right)
     item {
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        Button(
-          onClick = {
-            onAddTextPreset("Text Box", "Your paragraph text", 36f, false, "plus_jakarta_sans")
-          },
+        val enSelected = selectedLanguage == "en"
+        Surface(
+          onClick = { selectedLanguage = "en" },
           shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).height(50.dp).testTag("add_text_box_button"),
+          color =
+            if (enSelected) IndigoDeep
+            else if (palette.isDark) palette.homeCard
+            else IndigoCard,
+          modifier =
+            Modifier.weight(1f)
+              .height(48.dp)
+              .then(
+                if (enSelected) Modifier
+                else Modifier.border(1.dp, ElectricIndigo, RoundedCornerShape(12.dp))
+              )
+              .testTag("text_tab_english"),
         ) {
-          Icon(Icons.Rounded.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("Add Text", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-        }
-        OutlinedButton(
-          onClick = {
-            onAddTextPreset("বাংলা টেক্সট", "নতুন বাংলা লেখা", 44f, true, "hind_siliguri")
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).height(50.dp).testTag("add_bangla_text_box_button"),
-        ) {
-          Icon(Icons.Rounded.Title, contentDescription = null, modifier = Modifier.size(18.dp))
-          Spacer(Modifier.width(6.dp))
-          Text("বাংলা টেক্সট", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-        }
-      }
-    }
-
-    item {
-      Text("বাংলা টাইপোগ্রাফি (Bangla Text)", style = MaterialTheme.typography.titleSmall)
-    }
-    item {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(
-          onClick = {
-            onAddTextPreset("বাংলা হেডিং", "নতুন শিরোনাম", 72f, true, "baloo_da_2")
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("add_bangla_heading_button"),
-        ) {
-          Text(
-            "বাংলা হেডিং যোগ করুন (শিরোনাম)",
-            fontFamily = StudioFonts.find("baloo_da_2").fontFamily,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          )
-        }
-        OutlinedButton(
-          onClick = {
-            onAddTextPreset("বাংলা উপশিরোনাম", "সুন্দর উপশিরোনাম", 46f, true, "hind_siliguri")
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_bangla_subheading_button"),
-        ) {
-          Text(
-            "বাংলা উপশিরোনাম যোগ করুন",
-            fontFamily = StudioFonts.find("hind_siliguri").fontFamily,
-            style = MaterialTheme.typography.titleSmall,
-          )
-        }
-        OutlinedButton(
-          onClick = {
-            onAddTextPreset("বাংলা অনুচ্ছেদ", "আপনার লেখা এখানে যোগ করুন", 32f, false, "noto_sans_bengali")
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().height(46.dp).testTag("add_bangla_body_button"),
-        ) {
-          Text(
-            "বাংলা অনুচ্ছেদ (বডি টেক্সট)",
-            fontFamily = StudioFonts.find("noto_sans_bengali").fontFamily,
-            style = MaterialTheme.typography.bodyLarge,
-          )
-        }
-      }
-    }
-
-    item {
-      Text("বাংলা ফন্ট সমূহ (Bangla Fonts)", style = MaterialTheme.typography.titleSmall)
-      Spacer(Modifier.height(6.dp))
-      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(banglaFonts, key = { it.key }) { fontOpt ->
-          Card(
-            onClick = {
-              onAddTextPreset(fontOpt.displayName, "সোনার বাংলা", 62f, false, fontOpt.key)
-            },
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier.width(142.dp).testTag("bangla_font_card_${fontOpt.key}"),
+          Box(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
           ) {
-            Column(
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-              verticalArrangement = Arrangement.spacedBy(2.dp),
+            Text(
+              text = "English",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color =
+                if (enSelected) Color.White
+                else if (palette.isDark) IndigoSoft
+                else IndigoDeep,
+              maxLines = 1,
+            )
+          }
+        }
+
+        val bnSelected = selectedLanguage == "bn"
+        Surface(
+          onClick = { selectedLanguage = "bn" },
+          shape = RoundedCornerShape(12.dp),
+          color =
+            if (bnSelected) IndigoDeep
+            else if (palette.isDark) palette.homeCard
+            else IndigoCard,
+          modifier =
+            Modifier.weight(1f)
+              .height(48.dp)
+              .then(
+                if (bnSelected) Modifier
+                else Modifier.border(1.dp, ElectricIndigo, RoundedCornerShape(12.dp))
+              )
+              .testTag("text_tab_bangla"),
+        ) {
+          Box(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "বাংলা",
+              fontFamily = HindSiliguriFontFamily,
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color =
+                if (bnSelected) Color.White
+                else if (palette.isDark) IndigoSoft
+                else IndigoDeep,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+    }
+
+    // Dedicated Upload Font Card (English in English tab, Bangla in বাংলা tab)
+    item {
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (palette.isDark) palette.homeCard else IndigoTint,
+        modifier =
+          Modifier.fillMaxWidth()
+            .border(
+              1.dp,
+              if (palette.isDark) palette.homeCardBorder else IndigoBorder,
+              RoundedCornerShape(16.dp),
+            ),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               Text(
-                text = "সোনার বাংলা",
-                fontFamily = fontOpt.fontFamily,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = if (isBanglaTab) "ফন্ট আপলোড" else "Upload Font",
+                fontFamily = if (isBanglaTab) HindSiliguriFontFamily else null,
+                style = MaterialTheme.typography.titleSmall,
+                color = if (palette.isDark) palette.textPrimary else Color(0xFF1E1B4B),
               )
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (palette.isDark) palette.subtleSurface else Color.White,
+                modifier =
+                  Modifier.border(
+                    1.dp,
+                    if (palette.isDark) palette.homeCardBorder else IndigoBorder,
+                    RoundedCornerShape(999.dp),
+                  ),
+              ) {
+                Text(
+                  text = "TTF • OTF • WOFF",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (palette.isDark) IndigoSoft else IndigoDeep,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+              }
+            }
+            Text(
+              text =
+                if (isBanglaTab) "ডাউনলোড করা বাংলা ফন্ট ইমপোর্ট করুন"
+                else "Import downloaded English fonts",
+              fontFamily = if (isBanglaTab) HindSiliguriFontFamily else null,
+              style = MaterialTheme.typography.bodySmall,
+              color = if (palette.isDark) palette.textSecondary else Color(0xFF1E1B4B),
+            )
+          }
+          Surface(
+            onClick = { onImportCustomFont(isBanglaTab) },
+            shape = RoundedCornerShape(999.dp),
+            color = IndigoDeep,
+            modifier =
+              Modifier.heightIn(min = 48.dp)
+                .testTag(if (isBanglaTab) "upload_bangla_font_button" else "upload_custom_font_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
               Text(
-                text = fontOpt.displayName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = if (isBanglaTab) "ফন্ট আপলোড" else "Upload Font",
+                fontFamily = if (isBanglaTab) HindSiliguriFontFamily else null,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = Color.White,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
               )
             }
           }
@@ -1500,68 +1923,363 @@ private fun TextTabContent(
       }
     }
 
-    item {
-      Text("Default English text styles", style = MaterialTheme.typography.titleSmall)
-    }
-    item {
-      OutlinedButton(
-        onClick = {
-          onAddTextPreset("Heading", "Add a heading", 76f, true, "space_grotesk")
-        },
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("add_heading_button"),
-      ) {
-        Text("Add a heading", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+    // Uploaded custom fonts filtered strictly to active tab language
+    if (filteredCustomFonts.isNotEmpty()) {
+      item {
+        Text(
+          text =
+            if (isBanglaTab) "আপলোড করা বাংলা ফন্ট (${filteredCustomFonts.size})"
+            else "Uploaded English Fonts (${filteredCustomFonts.size})",
+          fontFamily = if (isBanglaTab) HindSiliguriFontFamily else null,
+          style = MaterialTheme.typography.labelMedium,
+          color = palette.textSecondary,
+        )
       }
-    }
-    item {
-      OutlinedButton(
-        onClick = {
-          onAddTextPreset("Subheading", "Add a subheading", 46f, true, "plus_jakarta_sans")
-        },
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_subheading_button"),
-      ) {
-        Text("Add a subheading", style = MaterialTheme.typography.titleSmall)
-      }
-    }
-    item {
-      OutlinedButton(
-        onClick = {
-          onAddTextPreset(
-            "Body Text",
-            "Add a little bit of body text",
-            30f,
-            false,
-            "plus_jakarta_sans",
-          )
-        },
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("add_body_text_button"),
-      ) {
-        Text("Add a little bit of body text", style = MaterialTheme.typography.bodyLarge)
+      items(filteredCustomFonts.chunked(2), key = { row -> "cf_${selectedLanguage}_${row.first().key}" }) { pair ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          pair.forEach { fontEntry ->
+            val resolvedFamily = remember(fontEntry.key) { StudioFonts.resolveComposeFontFamily(context, fontEntry.key) }
+            Surface(
+              onClick = {
+                onAddTextPreset(
+                  fontEntry.displayName,
+                  if (isBanglaTab) "সোনার বাংলা" else "Sample Text",
+                  56f,
+                  false,
+                  fontEntry.key,
+                  false,
+                )
+              },
+              shape = RoundedCornerShape(12.dp),
+              color = palette.editorWorkspace,
+              modifier =
+                Modifier.weight(1f)
+                  .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                  .testTag("custom_font_card_${fontEntry.displayName}"),
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = if (isBanglaTab) "সোনার বাংলা" else "Abc Xyz",
+                  fontFamily = resolvedFamily,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = palette.textPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = fontEntry.displayName,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = palette.textSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+          if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+        }
       }
     }
 
-    item {
-      Spacer(modifier = Modifier.height(6.dp))
-      Text("Font Combinations", style = MaterialTheme.typography.titleSmall)
-    }
-
-    items(TemplatesCatalog.fontCombinations, key = { it.id }) { combo ->
-      Card(
-        onClick = { onAddFontCombination(combo) },
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
-      ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(text = combo.name, style = MaterialTheme.typography.titleSmall)
-          Text(
-            text = combo.subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+    if (!isBanglaTab) {
+      // English Default Text Styles + Text Box
+      item {
+        Text(
+          text = "Default English text styles",
+          style = MaterialTheme.typography.labelMedium,
+          color = palette.textSecondary,
+        )
+      }
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Surface(
+            onClick = {
+              onAddTextPreset("Heading", "Add a heading", 76f, true, "plus_jakarta_sans", false)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                .testTag("add_heading_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "Add a heading",
+                style = MaterialTheme.typography.headlineMedium,
+                color = palette.textPrimary,
+              )
+            }
+          }
+          Surface(
+            onClick = {
+              onAddTextPreset("Subheading", "Add a subheading", 46f, true, "plus_jakarta_sans", false)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                .testTag("add_subheading_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "Add a subheading",
+                style = MaterialTheme.typography.titleSmall,
+                color = palette.textPrimary,
+              )
+            }
+          }
+          Surface(
+            onClick = {
+              onAddTextPreset(
+                "Body Text",
+                "Add a little bit of body text",
+                30f,
+                false,
+                "plus_jakarta_sans",
+                false,
+              )
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                .testTag("add_body_text_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "Add a little bit of body text",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+              )
+            }
+          }
+          Surface(
+            onClick = {
+              onAddTextPreset("Text Box", "Your text here", 36f, false, "plus_jakarta_sans", true)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = if (palette.isDark) palette.homeCard else IndigoCard,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, if (palette.isDark) palette.homeCardBorder else IndigoBorder, RoundedCornerShape(12.dp))
+                .testTag("add_text_box_button"),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+              Text(
+                text = "T",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = if (palette.isDark) IndigoSoft else IndigoDeep,
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = "Add a text box",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (palette.isDark) IndigoSoft else IndigoDeep,
+              )
+            }
+          }
+        }
+      }
+    } else {
+      // Bangla Default Text Styles + Text Box (exact mirror in Bangla)
+      item {
+        Text(
+          text = "ডিফল্ট বাংলা টেক্সট স্টাইল",
+          fontFamily = HindSiliguriFontFamily,
+          style = MaterialTheme.typography.labelMedium,
+          color = palette.textSecondary,
+        )
+      }
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Surface(
+            onClick = {
+              onAddTextPreset("বাংলা হেডিং", "নতুন শিরোনাম", 72f, true, "baloo_da_2", false)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                .testTag("add_bangla_heading_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "শিরোনাম যোগ করুন (হেডিং)",
+                fontFamily = StudioFonts.find("baloo_da_2").fontFamily,
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                color = palette.textPrimary,
+              )
+            }
+          }
+          Surface(
+            onClick = {
+              onAddTextPreset("বাংলা উপশিরোনাম", "সুন্দর উপশিরোনাম", 46f, true, "hind_siliguri", false)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                .testTag("add_bangla_subheading_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "উপশিরোনাম যোগ করুন (সাবহেডিং)",
+                fontFamily = StudioFonts.find("hind_siliguri").fontFamily,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = palette.textPrimary,
+              )
+            }
+          }
+          Surface(
+            onClick = {
+              onAddTextPreset("বাংলা অনুচ্ছেদ", "আপনার লেখা এখানে যোগ করুন", 32f, false, "noto_sans_bengali", false)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = palette.editorWorkspace,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                .testTag("add_bangla_body_button"),
+          ) {
+            Box(
+              contentAlignment = Alignment.CenterStart,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+              Text(
+                text = "সাধারণ লেখা (বডি টেক্সট)",
+                fontFamily = StudioFonts.find("noto_sans_bengali").fontFamily,
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+              )
+            }
+          }
+          Surface(
+            onClick = {
+              onAddTextPreset("বাংলা টেক্সট বক্স", "আপনার লেখা লিখুন", 36f, false, "hind_siliguri", true)
+            },
+            shape = RoundedCornerShape(12.dp),
+            color = if (palette.isDark) palette.homeCard else IndigoCard,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, if (palette.isDark) palette.homeCardBorder else IndigoBorder, RoundedCornerShape(12.dp))
+                .testTag("add_bangla_text_box_button"),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.Center,
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+              Text(
+                text = "T",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = if (palette.isDark) IndigoSoft else IndigoDeep,
+              )
+              Spacer(Modifier.width(8.dp))
+              Text(
+                text = "টেক্সট বক্স যোগ করুন",
+                fontFamily = HindSiliguriFontFamily,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (palette.isDark) IndigoSoft else IndigoDeep,
+              )
+            }
+          }
+        }
+      }
+      item {
+        Text(
+          text = "বাংলা ফন্ট (${bundledBanglaFonts.size})",
+          fontFamily = HindSiliguriFontFamily,
+          style = MaterialTheme.typography.labelMedium,
+          color = palette.textSecondary,
+        )
+      }
+      items(bundledBanglaFonts.chunked(2), key = { row -> "bn_bundled_${row.first().key}" }) { pair ->
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          pair.forEach { fontOpt ->
+            val shortName = fontOpt.displayName.replace(" (বাংলা)", "")
+            Surface(
+              onClick = {
+                onAddTextPreset(
+                  shortName,
+                  "আমার সোনার বাংলা",
+                  56f,
+                  false,
+                  fontOpt.key,
+                  false,
+                )
+              },
+              shape = RoundedCornerShape(12.dp),
+              color = palette.editorWorkspace,
+              modifier =
+                Modifier.weight(1f)
+                  .heightIn(min = 64.dp)
+                  .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
+                  .testTag("bangla_font_card_${fontOpt.key}"),
+            ) {
+              Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = "আমার সোনার বাংলা",
+                  fontFamily = fontOpt.fontFamily,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = palette.textPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = shortName,
+                  style = MaterialTheme.typography.labelSmall,
+                  color = palette.textSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            }
+          }
+          if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
         }
       }
     }
@@ -1703,16 +2421,17 @@ private fun ProjectsTabContent(
     }
     items(filtered, key = { it.id }) { doc ->
       val isCurrent = doc.id == currentDesignId
-      Card(
+      Surface(
         onClick = { if (!isCurrent) onSwitchDesign(doc.id) },
         shape = RoundedCornerShape(14.dp),
-        colors =
-          CardDefaults.cardColors(
-            containerColor =
-              if (isCurrent) MaterialTheme.colorScheme.primaryContainer
-              else MaterialTheme.colorScheme.surfaceVariant
-          ),
-        modifier = Modifier.fillMaxWidth(),
+        color = if (isCurrent) IndigoCard else Color(0xFFF3F4F6),
+        modifier =
+          Modifier.fillMaxWidth()
+            .border(
+              width = 1.dp,
+              color = if (isCurrent) ElectricIndigo else Color(0xFFE5E7EB),
+              shape = RoundedCornerShape(14.dp),
+            ),
       ) {
         Row(
           modifier = Modifier.padding(12.dp),
@@ -1747,7 +2466,7 @@ private fun ProjectsTabContent(
                 Icon(
                   Icons.Rounded.Star,
                   contentDescription = "Starred",
-                  tint = Color(0xFFF59E0B),
+                  tint = ElectricIndigo,
                   modifier = Modifier.size(14.dp),
                 )
               }
@@ -1760,6 +2479,483 @@ private fun ProjectsTabContent(
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun ImportTabContent(
+  design: DesignDocument?,
+  uiState: EditorUiState,
+  onClose: () -> Unit,
+  onPickGalleryImage: () -> Unit,
+  onInsertSampleGraphic: () -> Unit,
+  onImportCustomFont: (Boolean) -> Unit,
+  onImportVectorFile: () -> Unit,
+  onAddUploadedImage: (String) -> Unit,
+  onRenameClick: () -> Unit,
+  onCreateNewDesign: () -> Unit,
+  onMakeCopy: () -> Unit,
+  onOpenResize: () -> Unit,
+  onToggleGrid: () -> Unit,
+  onToggleSnap: () -> Unit,
+  onSaveNow: () -> Unit,
+  onToggleOffline: () -> Unit,
+  onToggleStar: () -> Unit,
+  onMoveToFolder: (String) -> Unit,
+  onOpenDownload: () -> Unit,
+  onOpenShare: () -> Unit,
+  onOpenVersionHistory: () -> Unit,
+  onMoveToTrash: () -> Unit,
+  onToggleHighContrastGuides: () -> Unit,
+  onViewAllComments: () -> Unit,
+  onOpenFindAndReplace: () -> Unit,
+  onOpenAnalytics: () -> Unit,
+  onOpenHelp: () -> Unit,
+) {
+  val palette = LocalStudioPalette.current
+  var expandedSection by remember { mutableStateOf<String?>(null) }
+
+  LazyColumn(
+    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    // Quick Import Actions (Media, Sample Graphic, Custom Font)
+    item {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Surface(
+          onClick = {
+            onClose()
+            onPickGalleryImage()
+          },
+          shape = RoundedCornerShape(16.dp),
+          color = IndigoDeep,
+          modifier = Modifier.weight(1f).heightIn(min = 56.dp).testTag("import_add_image_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            Icon(
+              Icons.Rounded.AddPhotoAlternate,
+              contentDescription = null,
+              tint = Color.White,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+              text = "Add Image",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = Color.White,
+              maxLines = 1,
+            )
+          }
+        }
+        Surface(
+          onClick = {
+            onClose()
+            onInsertSampleGraphic()
+          },
+          shape = RoundedCornerShape(16.dp),
+          color = IndigoCard,
+          modifier =
+            Modifier.weight(1f)
+              .heightIn(min = 56.dp)
+              .border(1.dp, IndigoBorder, RoundedCornerShape(16.dp))
+              .testTag("import_sample_photo_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            Icon(
+              Icons.Rounded.AutoAwesome,
+              contentDescription = null,
+              tint = IndigoDeep,
+              modifier = Modifier.size(19.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = "Sample Photo",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = IndigoDeep,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
+    }
+
+    item {
+      Surface(
+        onClick = { onImportCustomFont(false) },
+        shape = RoundedCornerShape(14.dp),
+        color = palette.editorWorkspace,
+        modifier =
+          Modifier.fillMaxWidth()
+            .border(1.dp, palette.homeCardBorder, RoundedCornerShape(14.dp))
+            .testTag("import_font_button"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(IndigoTint),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = IndigoDeep, modifier = Modifier.size(20.dp))
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Import Custom Font",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = palette.textPrimary,
+            )
+            Text(
+              text = "TTF • OTF • WOFF font file",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textSecondary,
+            )
+          }
+        }
+      }
+    }
+
+    item {
+      Surface(
+        onClick = {
+          onClose()
+          onImportVectorFile()
+        },
+        shape = RoundedCornerShape(14.dp),
+        color = palette.editorWorkspace,
+        modifier =
+          Modifier.fillMaxWidth()
+            .border(1.dp, palette.homeCardBorder, RoundedCornerShape(14.dp))
+            .testTag("import_vector_file_button"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(TealAccent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = TealAccent, modifier = Modifier.size(20.dp))
+          }
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "Import SVG / EPS",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              color = palette.textPrimary,
+            )
+            Text(
+              text = "SVG • EPS editable vector (lossless reopen)",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.textSecondary,
+            )
+          }
+        }
+      }
+    }
+
+    if (uiState.uploadedImagePaths.isNotEmpty()) {
+      item {
+        Text(
+          text = "Imported Media",
+          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+          color = palette.textSecondary,
+        )
+        Spacer(Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(uiState.uploadedImagePaths) { path ->
+            UploadedThumbCard(
+              path = path,
+              onClick = {
+                onAddUploadedImage(path)
+                onClose()
+              },
+              modifier = Modifier.width(104.dp),
+            )
+          }
+        }
+      }
+    }
+
+    if (design != null) {
+      item {
+        HorizontalDivider(color = palette.homeCardBorder, modifier = Modifier.padding(vertical = 2.dp))
+        Surface(
+          onClick = {
+            onClose()
+            onRenameClick()
+          },
+          shape = RoundedCornerShape(14.dp),
+          color = palette.editorWorkspace,
+          modifier = Modifier.fillMaxWidth().border(1.dp, palette.homeCardBorder, RoundedCornerShape(14.dp)),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = IndigoDeep, modifier = Modifier.size(20.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "${design.title} - ${design.presetName}",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = palette.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = "${design.folderName} • ${design.widthPx}×${design.heightPx}px",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Icon(Icons.Rounded.Edit, contentDescription = "Rename design", tint = IndigoDeep, modifier = Modifier.size(18.dp))
+          }
+        }
+      }
+
+      item {
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = palette.editorSurface,
+          modifier = Modifier.fillMaxWidth().border(1.dp, palette.homeCardBorder, RoundedCornerShape(16.dp)),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            ImportFileRowItem(Icons.Rounded.AddBox, "Create custom artboard") {
+              onClose()
+              onCreateNewDesign()
+            }
+            ImportFileRowItem(Icons.Rounded.ContentCopy, "Make a copy") {
+              onClose()
+              onMakeCopy()
+            }
+            ImportFileRowItem(Icons.Rounded.AspectRatio, "Resize artboard") {
+              onClose()
+              onOpenResize()
+            }
+            HorizontalDivider(color = palette.homeCardBorder)
+            ImportFileRowItem(
+              icon = Icons.Rounded.Straighten,
+              title = "Rulers and guides",
+              trailingChevron = true,
+              onClick = { expandedSection = if (expandedSection == "rulers") null else "rulers" },
+            )
+            AnimatedVisibility(visible = expandedSection == "rulers") {
+              Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text("Show rulers & grid", style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                  Switch(
+                    checked = uiState.showGrid,
+                    onCheckedChange = { onToggleGrid() },
+                    colors = SwitchDefaults.colors(checkedTrackColor = IndigoDeep, checkedThumbColor = Color.White),
+                  )
+                }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text("Smart snap guides", style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                  Switch(
+                    checked = uiState.snapToGuides,
+                    onCheckedChange = { onToggleSnap() },
+                    colors = SwitchDefaults.colors(checkedTrackColor = IndigoDeep, checkedThumbColor = Color.White),
+                  )
+                }
+              }
+            }
+            HorizontalDivider(color = palette.homeCardBorder)
+            ImportFileRowItem(
+              icon = Icons.Rounded.CloudDone,
+              title = "Save",
+              trailingText = uiState.saveStatusLabel,
+              onClick = onSaveNow,
+            )
+            ImportFileRowItem(
+              icon = Icons.Rounded.CloudDownload,
+              title = "Make available offline",
+              trailingText = if (design.isAvailableOffline) "Enabled" else null,
+              onClick = onToggleOffline,
+            )
+            ImportFileRowItem(
+              icon = if (design.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+              title = if (design.isStarred) "Starred" else "Star",
+              iconTint = if (design.isStarred) IndigoDeep else palette.textPrimary,
+              onClick = onToggleStar,
+            )
+            ImportFileRowItem(
+              icon = Icons.Rounded.DriveFileMove,
+              title = "Move",
+              trailingText = design.folderName,
+              onClick = { expandedSection = if (expandedSection == "move") null else "move" },
+            )
+            AnimatedVisibility(visible = expandedSection == "move") {
+              LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                items(listOf("Your projects", "Social Posts", "Brand Kit", "Client Work")) { folder ->
+                  AssistChip(
+                    onClick = {
+                      onMoveToFolder(folder)
+                      expandedSection = null
+                    },
+                    label = { Text(folder) },
+                  )
+                }
+              }
+            }
+            ImportFileRowItem(Icons.Rounded.Download, "Download") {
+              onClose()
+              onOpenDownload()
+            }
+            ImportFileRowItem(Icons.Rounded.PersonAdd, "Share") {
+              onClose()
+              onOpenShare()
+            }
+            ImportFileRowItem(
+              icon = Icons.Rounded.History,
+              title = "Version history",
+              trailingText = "${uiState.versionCount} edits",
+              onClick = {
+                onClose()
+                onOpenVersionHistory()
+              },
+            )
+            HorizontalDivider(color = palette.homeCardBorder)
+            ImportFileRowItem(
+              icon = Icons.Rounded.AccessibilityNew,
+              title = "Accessibility",
+              trailingChevron = true,
+              onClick = { expandedSection = if (expandedSection == "a11y") null else "a11y" },
+            )
+            AnimatedVisibility(visible = expandedSection == "a11y") {
+              val altCount = design.activePage.elements.count { it.altText.isNotBlank() }
+              Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text("High-contrast guides", style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                  Switch(
+                    checked = uiState.highContrastGuides,
+                    onCheckedChange = { onToggleHighContrastGuides() },
+                    colors = SwitchDefaults.colors(checkedTrackColor = IndigoDeep, checkedThumbColor = Color.White),
+                  )
+                }
+                Text(
+                  text = "$altCount of ${design.elementCount} layers have alt text",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = palette.textSecondary,
+                )
+              }
+            }
+            val commentCount = design.activePage.elements.count { it.comment.isNotBlank() }
+            ImportFileRowItem(
+              icon = Icons.Rounded.Comment,
+              title = "View all comments",
+              trailingText = if (commentCount > 0) "$commentCount" else null,
+              onClick = {
+                onClose()
+                onViewAllComments()
+              },
+            )
+            ImportFileRowItem(Icons.Rounded.FindReplace, "Find and replace text") {
+              onClose()
+              onOpenFindAndReplace()
+            }
+            ImportFileRowItem(Icons.Rounded.Analytics, "Analytics") {
+              onClose()
+              onOpenAnalytics()
+            }
+            ImportFileRowItem(
+              icon = Icons.AutoMirrored.Rounded.HelpOutline,
+              title = "Help",
+              trailingChevron = true,
+              onClick = {
+                onClose()
+                onOpenHelp()
+              },
+            )
+            HorizontalDivider(color = palette.homeCardBorder)
+            ImportFileRowItem(
+              icon = Icons.Rounded.DeleteOutline,
+              title = "Move to Trash",
+              iconTint = MaterialTheme.colorScheme.error,
+              onClick = {
+                onClose()
+                onMoveToTrash()
+              },
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ImportFileRowItem(
+  icon: ImageVector,
+  title: String,
+  trailingText: String? = null,
+  trailingChevron: Boolean = false,
+  iconTint: Color = LocalStudioPalette.current.textPrimary,
+  onClick: () -> Unit,
+) {
+  val palette = LocalStudioPalette.current
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+    Text(
+      text = title,
+      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+      color = palette.textPrimary,
+      modifier = Modifier.weight(1f),
+    )
+    if (!trailingText.isNullOrBlank()) {
+      Text(
+        text = trailingText,
+        style = MaterialTheme.typography.labelSmall,
+        color = palette.textSecondary,
+      )
+    }
+    if (trailingChevron) {
+      Icon(
+        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+        contentDescription = null,
+        tint = palette.textSecondary,
+        modifier = Modifier.size(18.dp),
+      )
     }
   }
 }

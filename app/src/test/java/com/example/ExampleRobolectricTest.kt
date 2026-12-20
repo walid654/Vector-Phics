@@ -18,4 +18,11 @@ class ExampleRobolectricTest {
     val appName = context.getString(R.string.app_name)
     assertEquals("Vector Phics", appName)
   }
+
+  @Test
+  fun `configureAppCheck skips gracefully when Firebase is unconfigured`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    com.example.data.firebase.configureAppCheck(context, null)
+    assertEquals(false, com.example.data.firebase.isFirebaseConfigured(context))
+  }
 }

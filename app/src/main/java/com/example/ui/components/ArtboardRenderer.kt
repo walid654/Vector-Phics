@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,15 +55,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.example.image.AppBitmapCache
+import androidx.compose.runtime.key
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,12 +89,19 @@ import com.example.model.StrokeStyle
 import com.example.model.StudioFonts
 import com.example.model.TableElement
 import com.example.model.TextElement
+import com.example.model.TextPositionMode
+import com.example.model.TextVerticalAnchor
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.toArgb
+import com.example.model.ShapeGeometry
+import com.example.model.TightShapeGeometry
 import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
 import com.example.model.parseHexColor
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -174,11 +185,13 @@ fun ArtboardElementsLayer(
   scale: Float,
   modifier: Modifier = Modifier,
   imageMaxDim: Int = 1800,
+  isInteracting: Boolean = false,
 ) {
   val density = LocalDensity.current
   val visibleElements = remember(elements) { elements.filter { it.isVisible } }
   Box(modifier = modifier.testTag("artboard_elements_layer")) {
     visibleElements.forEach { element ->
+      key(element.id) {
       val offX = (element.x * scale).roundToInt()
       val offY = (element.y * scale).roundToInt()
       val rightPx = ((element.x + element.width) * scale).roundToInt()
@@ -187,7 +200,7 @@ fun ArtboardElementsLayer(
       val elH = with(density) { (bottomPx - offY).coerceAtLeast(1).toDp() }
 
       val blendMod =
-        if (element.blendMode == ElementBlendMode.NORMAL) {
+        if (element.blendMode == ElementBlendMode.NORMAL || isInteracting) {
           Modifier
         } else {
           val composeBlend = element.blendMode.toComposeBlendMode()
@@ -210,9 +223,9 @@ fun ArtboardElementsLayer(
               rotationZ = element.rotationDeg
               scaleX = if (element.flipX) -1f else 1f
               scaleY = if (element.flipY) -1f else 1f
+              alpha = element.opacity
             }
             .then(blendMod)
-            .alpha(element.opacity)
             .testTag("artboard_element_${element.id}")
       ) {
         when (element) {
@@ -240,31 +253,16 @@ fun ArtboardElementsLayer(
                     Modifier.fillMaxSize().drawWithCache {
                       val w = size.width
                       val h = size.height
-                      val fillColor =
-                        if (element.isFrame) Color(0xFFDBEAFE)
-                        else parseHexColor(element.fillColorHex, Color(0xFFCBD5E1))
-                      val gradColors =
-                        if (element.isFrame) listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD))
-                        else resolveGradientColors(element.fillColorHex, element.gradientHexEnd, element.gradientStopsHex, fillColor)
-                      val fillBrush =
-                        gradColors?.let { buildElementGradientBrush(it, element.gradientAngleDeg, element.isRadialGradient, w, h) }
-                      val strokeColor = parseHexColor(element.strokeColorHex, Color(0xFF0F172A))
-                      val strokePx = element.strokeWidthDp * 2f * scale
-                      val hasStroke = element.strokeWidthDp > 0f
-                      val effectiveStrokeStyle =
-                        when (element.shapeKind) {
-                          ShapeKind.DASHED_LINE -> StrokeStyle.DASHED
-                          ShapeKind.DOTTED_LINE -> StrokeStyle.DOTTED
-                          else -> element.strokeStyle
-                        }
-                      val pathEffect =
-                        when (effectiveStrokeStyle) {
-                          StrokeStyle.SOLID -> null
-                          StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(18f * scale.coerceAtLeast(0.4f), 12f * scale.coerceAtLeast(0.4f)))
-                          StrokeStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(4f * scale.coerceAtLeast(0.4f), 10f * scale.coerceAtLeast(0.4f)))
-                        }
-                      val strokeStyle = Stroke(width = strokePx, pathEffect = pathEffect)
-                      val builtPath =
+                      val builtAndroidPath =
+                        ShapeGeometry.buildAndroidPath(
+                          kind = element.shapeKind,
+                          w = w,
+                          h = h,
+                          cornerRadiusDp = element.cornerRadiusDp,
+                          sides = element.sides,
+                          scale = scale,
+                        )
+                      val builtComposePath =
                         buildComposeShapePath(
                           kind = element.shapeKind,
                           w = w,
@@ -273,86 +271,40 @@ fun ArtboardElementsLayer(
                           sides = element.sides,
                           scale = scale,
                         )
-                      val glowStroke =
-                        if (element.effect == ElementEffect.GLOW) Stroke(width = (14f * scale).coerceAtLeast(4f))
-                        else null
-                      val lineStroke =
-                        if (builtPath == null) (element.strokeWidthDp.coerceAtLeast(4f)) * 2f * scale
-                        else 0f
-                      val hillPath =
-                        if (element.isFrame && element.frameImagePath.isNullOrBlank()) {
-                          Path().apply {
-                            moveTo(w * 0.12f, h * 0.78f)
-                            lineTo(w * 0.38f, h * 0.48f)
-                            lineTo(w * 0.56f, h * 0.68f)
-                            lineTo(w * 0.72f, h * 0.52f)
-                            lineTo(w * 0.88f, h * 0.78f)
-                            close()
-                          }
-                        } else null
-
                       onDrawBehind {
-                        if (builtPath == null) {
-                          drawLine(
-                            color = fillColor,
-                            start = Offset(0f, h / 2f),
-                            end = Offset(w, h / 2f),
-                            strokeWidth = lineStroke,
-                            cap = StrokeCap.Round,
-                            pathEffect = pathEffect,
-                          )
-                          return@onDrawBehind
-                        }
-
-                        when (element.effect) {
-                          ElementEffect.DROP_SHADOW ->
-                            translate(left = 8f * scale, top = 10f * scale) {
-                              drawPath(path = builtPath, color = Color.Black.copy(alpha = 0.22f))
-                            }
-                          ElementEffect.GLOW ->
-                            glowStroke?.let {
-                              drawPath(
-                                path = builtPath,
-                                color = fillColor.copy(alpha = 0.28f),
-                                style = it,
-                              )
-                            }
-                          ElementEffect.ECHO ->
-                            translate(left = 14f * scale, top = 14f * scale) {
-                              drawPath(path = builtPath, color = fillColor.copy(alpha = 0.35f))
-                            }
-                          else -> Unit
-                        }
-
-                        if (fillBrush != null) {
-                          drawPath(path = builtPath, brush = fillBrush)
-                        } else {
-                          drawPath(path = builtPath, color = fillColor)
-                        }
-                        if (hasStroke) {
-                          drawPath(path = builtPath, color = strokeColor, style = strokeStyle)
-                        }
-                        if (hillPath != null) {
-                          drawPath(path = hillPath, color = Color(0xFF4ADE80).copy(alpha = 0.85f))
-                          drawCircle(
-                            color = Color(0xFFFBBF24),
-                            radius = min(w, h) * 0.09f,
-                            center = Offset(w * 0.72f, h * 0.30f),
-                          )
-                        }
+                        drawVectorShapeWithPaths(
+                          shape = element,
+                          scale = scale,
+                          builtAndroidPath = builtAndroidPath,
+                          builtPath = builtComposePath,
+                          draftMode = isInteracting,
+                        )
                       }
                     }
                 )
               }
 
               if (element.labelText.isNotBlank()) {
-                val fontOpt = remember { StudioFonts.find("plus_jakarta_sans") }
+                val renderCtx = androidx.compose.ui.platform.LocalContext.current
+                val labelFamily = remember(element.labelFontFamilyKey) {
+                  StudioFonts.resolveComposeFontFamily(renderCtx, element.labelFontFamilyKey)
+                }
+                val textDec =
+                  when {
+                    element.labelIsUnderline && element.labelIsStrikethrough ->
+                      TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+                    element.labelIsUnderline -> TextDecoration.Underline
+                    element.labelIsStrikethrough -> TextDecoration.LineThrough
+                    else -> TextDecoration.None
+                  }
                 Text(
                   text = element.labelText,
                   color = parseHexColor(element.labelColorHex, Color(0xFF0F172A)),
-                  fontFamily = fontOpt.fontFamily,
+                  fontFamily = labelFamily,
                   fontSize = with(density) { (element.labelFontSizeSp * scale).toSp() },
-                  fontWeight = FontWeight.SemiBold,
+                  fontWeight = if (element.labelIsBold) FontWeight.Bold else FontWeight.Normal,
+                  fontStyle = if (element.labelIsItalic) FontStyle.Italic else FontStyle.Normal,
+                  textDecoration = textDec,
                   textAlign = TextAlign.Center,
                   modifier = Modifier.padding((10f * scale).coerceAtLeast(2f).dp),
                 )
@@ -476,7 +428,8 @@ fun ArtboardElementsLayer(
                   val pathEffect =
                     when (element.strokeStyle) {
                       StrokeStyle.SOLID -> null
-                      StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(18f * scale.coerceAtLeast(0.4f), 12f * scale.coerceAtLeast(0.4f)))
+                      StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(22f * scale.coerceAtLeast(0.4f), 12f * scale.coerceAtLeast(0.4f)))
+                      StrokeStyle.SHORT_DASHED -> PathEffect.dashPathEffect(floatArrayOf(10f * scale.coerceAtLeast(0.4f), 9f * scale.coerceAtLeast(0.4f)))
                       StrokeStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(4f * scale.coerceAtLeast(0.4f), 10f * scale.coerceAtLeast(0.4f)))
                     }
                   val strokeStyle = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = pathEffect)
@@ -525,147 +478,330 @@ fun ArtboardElementsLayer(
             }
           }
           is TextElement -> {
+            val renderContext = androidx.compose.ui.platform.LocalContext.current
             val boxAlignment =
-              when (element.textAlign) {
-                CanvasTextAlign.LEFT -> Alignment.TopStart
-                CanvasTextAlign.CENTER -> Alignment.TopCenter
-                CanvasTextAlign.RIGHT -> Alignment.TopEnd
+              when (element.verticalAnchor) {
+                TextVerticalAnchor.TOP ->
+                  when (element.textAlign) {
+                    CanvasTextAlign.CENTER -> Alignment.TopCenter
+                    CanvasTextAlign.RIGHT -> Alignment.TopEnd
+                    else -> Alignment.TopStart
+                  }
+                TextVerticalAnchor.MIDDLE ->
+                  when (element.textAlign) {
+                    CanvasTextAlign.CENTER -> Alignment.Center
+                    CanvasTextAlign.RIGHT -> Alignment.CenterEnd
+                    else -> Alignment.CenterStart
+                  }
+                TextVerticalAnchor.BOTTOM ->
+                  when (element.textAlign) {
+                    CanvasTextAlign.CENTER -> Alignment.BottomCenter
+                    CanvasTextAlign.RIGHT -> Alignment.BottomEnd
+                    else -> Alignment.BottomStart
+                  }
               }
             val boxW = (rightPx - offX).toFloat().coerceAtLeast(16f)
             val boxH = (bottomPx - offY).toFloat().coerceAtLeast(16f)
-            val (styled, outlineStyle) =
-              remember(element, scale, density, boxW, boxH) {
-                val fontOpt = StudioFonts.find(element.fontFamilyKey)
-                val fontSizeSp = with(density) { (element.fontSizeSp * scale).toSp() }
-                val lineHeightSp =
-                  with(density) { (element.fontSizeSp * element.lineHeightMultiplier * scale).toSp() }
-                val letterSpacingSp =
-                  with(density) { (element.fontSizeSp * element.letterSpacingEm * scale).toSp() }
-                val textDecoration =
-                  when {
-                    element.isUnderline && element.isStrikethrough ->
-                      TextDecoration.combine(
-                        listOf(TextDecoration.Underline, TextDecoration.LineThrough)
-                      )
-                    element.isUnderline -> TextDecoration.Underline
-                    element.isStrikethrough -> TextDecoration.LineThrough
-                    else -> TextDecoration.None
-                  }
-                val align =
-                  when (element.textAlign) {
-                    CanvasTextAlign.LEFT -> TextAlign.Start
-                    CanvasTextAlign.CENTER -> TextAlign.Center
-                    CanvasTextAlign.RIGHT -> TextAlign.End
-                  }
-                val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
-                val gradColors =
-                  resolveGradientColors(
-                    baseHex = element.colorHex,
-                    endHex = element.gradientHexEnd,
-                    stopsHex = element.gradientStopsHex,
-                    fallback = baseColor,
-                  )
-                val shadow =
-                  when (element.effect) {
-                    ElementEffect.DROP_SHADOW ->
-                      Shadow(
-                        color = Color.Black.copy(alpha = 0.34f),
-                        offset = Offset(4f * scale, 6f * scale),
-                        blurRadius = 10f * scale,
-                      )
-                    ElementEffect.GLOW ->
-                      Shadow(
-                        color = baseColor.copy(alpha = 0.65f),
-                        offset = Offset.Zero,
-                        blurRadius = 18f * scale,
-                      )
-                    ElementEffect.ECHO ->
-                      Shadow(
-                        color = baseColor.copy(alpha = 0.38f),
-                        offset = Offset(7f * scale, 7f * scale),
-                        blurRadius = 0f,
-                      )
-                    else -> null
-                  }
-                val baseStyle =
-                  TextStyle(
-                    fontFamily = fontOpt.fontFamily,
-                    fontSize = fontSizeSp,
-                    lineHeight = lineHeightSp,
-                    letterSpacing = letterSpacingSp,
-                    fontWeight = if (element.isBold) FontWeight.Bold else FontWeight.Normal,
-                    fontStyle = if (element.isItalic) FontStyle.Italic else FontStyle.Normal,
-                    textDecoration = textDecoration,
-                    textAlign = align,
-                    shadow = shadow,
-                  )
-                val fillStyle =
-                  when {
-                    element.effect == ElementEffect.HOLLOW ->
-                      baseStyle.copy(
-                        color = baseColor,
-                        drawStyle = Stroke(width = (2.2f * scale).coerceAtLeast(1f)),
-                      )
-                    gradColors != null ->
-                      baseStyle.copy(
-                        brush =
-                          buildElementGradientBrush(
-                            colors = gradColors,
-                            angleDeg = element.gradientAngleDeg,
-                            isRadial = element.isRadialGradient,
-                            w = boxW,
-                            h = boxH,
-                          )
-                      )
-                    else -> baseStyle.copy(color = baseColor)
-                  }
-                val strokeStyle =
-                  if (!element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f && element.effect != ElementEffect.HOLLOW) {
-                    baseStyle.copy(
-                      color = parseHexColor(element.strokeColorHex, Color(0xFF0F172A)),
-                      shadow = null,
-                      drawStyle =
-                        Stroke(
-                          width = (element.strokeWidthDp * 2.4f * scale).coerceAtLeast(1.5f),
-                          join = StrokeJoin.Round,
-                        ),
-                    )
-                  } else null
-                fillStyle to strokeStyle
+            val displayText =
+              remember(element.text, element.isUppercase, element.isBulletList, element.isNumberedList, element.bulletGlyph) {
+                element.formattedDisplayText()
               }
-            val displayText = remember(element.text, element.isUppercase, element.isBulletList, element.isNumberedList) {
-              element.formattedDisplayText()
-            }
-            val bgColor =
-              remember(element.backgroundColorHex) {
-                element.backgroundColorHex?.let { parseHexColor(it, Color.Transparent) }
+
+            val autoBgColor =
+              remember(element.backgroundColorHex, element.effect) {
+                when {
+                  element.backgroundColorHex != null -> parseHexColor(element.backgroundColorHex, Color.Transparent)
+                  element.effect == ElementEffect.BACKGROUND -> Color(0xFFEEF2FF)
+                  else -> null
+                }
               }
             val bgCorner = (element.backgroundCornerRadiusDp * scale).coerceAtLeast(0f).dp
             val bgModifier =
-              if (bgColor != null) {
+              if (autoBgColor != null) {
                 Modifier
-                  .background(bgColor, RoundedCornerShape(bgCorner))
+                  .background(autoBgColor, RoundedCornerShape(bgCorner))
                   .padding(horizontal = (12f * scale).coerceAtLeast(2f).dp, vertical = (6f * scale).coerceAtLeast(1f).dp)
               } else {
                 Modifier
               }
 
-            Box(modifier = Modifier.fillMaxSize().then(bgModifier), contentAlignment = boxAlignment) {
-              if (outlineStyle != null) {
+            if (abs(element.curveDegrees) >= 1f) {
+              // Curved vector text rendered cleanly on arc path
+              Box(modifier = Modifier.fillMaxSize().then(bgModifier)) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                  val baseColorInt = parseHexColor(element.colorHex, Color(0xFF0F172A)).hashCode()
+                  val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
+                  val androidColor =
+                    android.graphics.Color.argb(
+                      (baseColor.alpha * 255).roundToInt(),
+                      (baseColor.red * 255).roundToInt(),
+                      (baseColor.green * 255).roundToInt(),
+                      (baseColor.blue * 255).roundToInt(),
+                    )
+                  val baseTypeface = StudioFonts.resolveAndroidTypeface(renderContext, element.fontFamilyKey)
+                  val tfStyle =
+                    when {
+                      element.isBold && element.isItalic -> android.graphics.Typeface.BOLD_ITALIC
+                      element.isBold -> android.graphics.Typeface.BOLD
+                      element.isItalic -> android.graphics.Typeface.ITALIC
+                      else -> android.graphics.Typeface.NORMAL
+                    }
+                  val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.72f
+                  val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(8f) * density.density
+                  val singleLine = displayText.replace("\n", " ")
+                  val chordHalf = (size.width * 0.44f).coerceAtLeast(24f)
+                  val halfAngleRad = Math.toRadians((abs(element.curveDegrees).coerceIn(2f, 100f) / 100f * 130f).coerceIn(4f, 145f).toDouble())
+                  val r = (chordHalf / sin(halfAngleRad)).toFloat().coerceIn(28f, size.width * 14f)
+                  val sweepDeg = Math.toDegrees(halfAngleRad * 2.0).toFloat()
+                  val cx = size.width / 2f
+                  val cy =
+                    if (element.curveDegrees > 0f) {
+                      size.height / 2f + textPx * 0.28f + r * (1f + cos(halfAngleRad).toFloat()) / 2f
+                    } else {
+                      size.height / 2f + textPx * 0.28f - r * (1f + cos(halfAngleRad).toFloat()) / 2f
+                    }
+                  val arcRect = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+                  val arcPath = android.graphics.Path().apply {
+                    if (element.curveDegrees > 0f) {
+                      addArc(arcRect, 270f - sweepDeg / 2f, sweepDeg)
+                    } else {
+                      addArc(arcRect, 90f + sweepDeg / 2f, -sweepDeg)
+                    }
+                  }
+                  val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = androidColor
+                    textSize = textPx
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.create(baseTypeface, tfStyle)
+                    letterSpacing = element.letterSpacingEm
+                    if (element.effect == ElementEffect.HOLLOW || element.effect == ElementEffect.SPLICE) {
+                      style = android.graphics.Paint.Style.STROKE
+                      strokeWidth = (2.5f * scale * density.density).coerceAtLeast(1.5f)
+                    }
+                  }
+                  drawIntoCanvas { canvas ->
+                    if (element.effect == ElementEffect.DROP_SHADOW || element.effect == ElementEffect.SPLICE) {
+                      val shPaint = android.graphics.Paint(paint).apply {
+                        style = android.graphics.Paint.Style.FILL
+                        color = android.graphics.Color.argb(95, 15, 23, 42)
+                      }
+                      canvas.nativeCanvas.save()
+                      canvas.nativeCanvas.translate(4f * scale * density.density, 5f * scale * density.density)
+                      canvas.nativeCanvas.drawTextOnPath(singleLine, arcPath, 0f, 0f, shPaint)
+                      canvas.nativeCanvas.restore()
+                    }
+                    canvas.nativeCanvas.drawTextOnPath(singleLine, arcPath, 0f, 0f, paint)
+                  }
+                }
+              }
+            } else {
+              val (styled, outlineStyle, backLayerStyle) =
+                remember(element, scale, density, boxW, boxH) {
+                  val resolvedFamily = StudioFonts.resolveComposeFontFamily(renderContext, element.fontFamilyKey)
+                  val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
+                  val fontSizeSp = with(density) { (element.fontSizeSp * scale * posScale).toSp() }
+                  val lineHeightSp =
+                    with(density) { (element.fontSizeSp * element.lineHeightMultiplier * scale).toSp() }
+                  val letterSpacingSp =
+                    with(density) { (element.fontSizeSp * element.letterSpacingEm * scale).toSp() }
+                  val textDecoration =
+                    when {
+                      element.isUnderline && element.isStrikethrough ->
+                        TextDecoration.combine(
+                          listOf(TextDecoration.Underline, TextDecoration.LineThrough)
+                        )
+                      element.isUnderline -> TextDecoration.Underline
+                      element.isStrikethrough -> TextDecoration.LineThrough
+                      else -> TextDecoration.None
+                    }
+                  val align =
+                    when (element.textAlign) {
+                      CanvasTextAlign.LEFT -> TextAlign.Start
+                      CanvasTextAlign.CENTER -> TextAlign.Center
+                      CanvasTextAlign.RIGHT -> TextAlign.End
+                      CanvasTextAlign.JUSTIFY -> TextAlign.Justify
+                    }
+                  val baselineShift =
+                    when (element.textPosition) {
+                      TextPositionMode.SUPERSCRIPT -> BaselineShift.Superscript
+                      TextPositionMode.SUBSCRIPT -> BaselineShift.Subscript
+                      TextPositionMode.NORMAL -> BaselineShift.None
+                    }
+                  val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
+                  val gradColors =
+                    resolveGradientColors(
+                      baseHex = element.colorHex,
+                      endHex = element.gradientHexEnd,
+                      stopsHex = element.gradientStopsHex,
+                      fallback = baseColor,
+                    )
+                  val shadow =
+                    when (element.effect) {
+                      ElementEffect.DROP_SHADOW, ElementEffect.RETRO_70S ->
+                        Shadow(
+                          color = if (element.effect == ElementEffect.RETRO_70S) Color(0xFFF59E0B).copy(alpha = 0.75f) else Color.Black.copy(alpha = 0.34f),
+                          offset = Offset(4f * scale, 6f * scale),
+                          blurRadius = if (element.effect == ElementEffect.RETRO_70S) 0f else 10f * scale,
+                        )
+                      ElementEffect.GLOW, ElementEffect.SCI_FI ->
+                        Shadow(
+                          color = (if (element.effect == ElementEffect.SCI_FI) Color(0xFF06B6D4) else baseColor).copy(alpha = 0.65f),
+                          offset = Offset.Zero,
+                          blurRadius = 18f * scale,
+                        )
+                      ElementEffect.NEON, ElementEffect.NEON_LIGHTS ->
+                        Shadow(
+                          color = (if (element.effect == ElementEffect.NEON_LIGHTS) Color(0xFFEC4899) else baseColor).copy(alpha = 0.90f),
+                          offset = Offset.Zero,
+                          blurRadius = 24f * scale,
+                        )
+                      ElementEffect.ECHO, ElementEffect.PIXEL, ElementEffect.SCREENPRINT ->
+                        Shadow(
+                          color = baseColor.copy(alpha = 0.42f),
+                          offset = Offset(7f * scale, 7f * scale),
+                          blurRadius = 0f,
+                        )
+                      ElementEffect.GLITCH, ElementEffect.TV_STATIC ->
+                        Shadow(
+                          color = Color(0xFF06B6D4).copy(alpha = 0.85f),
+                          offset = Offset(-4f * scale, 0f),
+                          blurRadius = 0f,
+                        )
+                      ElementEffect.WESTERN, ElementEffect.GRAFFITI ->
+                        Shadow(
+                          color = Color(0xFF1E1B4B).copy(alpha = 0.72f),
+                          offset = Offset(5f * scale, 5f * scale),
+                          blurRadius = 2f * scale,
+                        )
+                      else -> null
+                    }
+                  val baseStyle =
+                    TextStyle(
+                      fontFamily = resolvedFamily,
+                      fontSize = fontSizeSp,
+                      lineHeight = lineHeightSp,
+                      letterSpacing = letterSpacingSp,
+                      fontWeight = if (element.isBold) FontWeight.Bold else FontWeight.Normal,
+                      fontStyle = if (element.isItalic) FontStyle.Italic else FontStyle.Normal,
+                      textDecoration = textDecoration,
+                      textAlign = align,
+                      baselineShift = baselineShift,
+                      shadow = shadow,
+                    )
+                  val fillStyle =
+                    when {
+                      element.effect == ElementEffect.HOLLOW ->
+                        baseStyle.copy(
+                          color = baseColor,
+                          drawStyle = Stroke(width = (2.2f * scale).coerceAtLeast(1f)),
+                        )
+                      element.effect == ElementEffect.NEON_LIGHTS ->
+                        baseStyle.copy(
+                          color = Color.White,
+                          drawStyle = Stroke(width = (2.4f * scale).coerceAtLeast(1.2f)),
+                        )
+                      element.effect == ElementEffect.SPLICE ->
+                        baseStyle.copy(
+                          color = baseColor,
+                          drawStyle = Stroke(width = (2.2f * scale).coerceAtLeast(1.1f)),
+                        )
+                      gradColors != null ->
+                        baseStyle.copy(
+                          brush =
+                            buildElementGradientBrush(
+                              colors = gradColors,
+                              angleDeg = element.gradientAngleDeg,
+                              isRadial = element.isRadialGradient,
+                              w = boxW,
+                              h = boxH,
+                            )
+                        )
+                      else -> baseStyle.copy(color = baseColor)
+                    }
+                  val autoOutlineColor =
+                    when {
+                      !element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f ->
+                        parseHexColor(element.strokeColorHex, Color(0xFF0F172A))
+                      element.effect == ElementEffect.GRAFFITI -> Color(0xFF0F172A)
+                      element.effect == ElementEffect.BUBBLE -> Color(0xFF4F46E5)
+                      element.effect == ElementEffect.WESTERN -> Color(0xFF78350F)
+                      element.effect == ElementEffect.OUTLINE -> Color(0xFF0F172A)
+                      else -> null
+                    }
+                  val autoOutlineWidthDp =
+                    when {
+                      !element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f -> element.strokeWidthDp
+                      element.effect == ElementEffect.GRAFFITI -> 3.6f
+                      element.effect == ElementEffect.BUBBLE -> 3.2f
+                      element.effect == ElementEffect.WESTERN -> 2.4f
+                      element.effect == ElementEffect.OUTLINE -> 2.2f
+                      else -> 0f
+                    }
+                  val strokeStyle =
+                    if (autoOutlineColor != null && autoOutlineWidthDp > 0f && element.effect != ElementEffect.HOLLOW) {
+                      baseStyle.copy(
+                        color = autoOutlineColor,
+                        shadow = null,
+                        drawStyle =
+                          Stroke(
+                            width = (autoOutlineWidthDp * 2.4f * scale).coerceAtLeast(1.5f),
+                            join = StrokeJoin.Round,
+                          ),
+                      )
+                    } else null
+                  val extraBackLayer =
+                    when (element.effect) {
+                      ElementEffect.GLITCH, ElementEffect.TV_STATIC ->
+                        baseStyle.copy(color = Color(0xFFEC4899).copy(alpha = 0.85f), shadow = null)
+                      ElementEffect.SPLICE ->
+                        baseStyle.copy(color = baseColor.copy(alpha = 0.35f), shadow = null)
+                      else -> null
+                    }
+                  Triple(fillStyle, strokeStyle, extraBackLayer)
+                }
+
+              val isFixedTextBox = element.isTextBox
+              val textAlignMod =
+                if (isFixedTextBox) Modifier.fillMaxWidth()
+                else {
+                  val hAlign =
+                    when (element.textAlign) {
+                      CanvasTextAlign.CENTER -> Alignment.CenterHorizontally
+                      CanvasTextAlign.RIGHT -> Alignment.End
+                      else -> Alignment.Start
+                    }
+                  Modifier.wrapContentWidth(align = hAlign, unbounded = true)
+                }
+              Box(modifier = Modifier.fillMaxSize().then(bgModifier), contentAlignment = boxAlignment) {
+                if (backLayerStyle != null) {
+                  val dx = (5f * scale).dp
+                  val dy = (if (element.effect == ElementEffect.SPLICE) 5f else 0f * scale).dp
+                  Text(
+                    text = displayText,
+                    style = backLayerStyle,
+                    softWrap = isFixedTextBox,
+                    modifier = textAlignMod.offset(x = dx, y = dy),
+                  )
+                }
+                if (outlineStyle != null) {
+                  Text(
+                    text = displayText,
+                    style = outlineStyle,
+                    softWrap = isFixedTextBox,
+                    modifier = textAlignMod,
+                  )
+                }
                 Text(
                   text = displayText,
-                  style = outlineStyle,
-                  modifier = Modifier.fillMaxSize(),
+                  style = styled,
+                  softWrap = isFixedTextBox,
+                  modifier = textAlignMod,
                 )
               }
-              Text(
-                text = displayText,
-                style = styled,
-                modifier = Modifier.fillMaxSize(),
-              )
             }
           }
         }
+      }
       }
     }
   }
@@ -800,171 +936,52 @@ fun buildComposeShapePath(
   cornerRadiusDp: Float,
   sides: Int,
   scale: Float,
-): Path? {
-  return when (kind) {
-    ShapeKind.LINE,
-    ShapeKind.DASHED_LINE,
-    ShapeKind.DOTTED_LINE -> null
-
-    ShapeKind.RECTANGLE -> Path().apply {
-      val r = (cornerRadiusDp * 2f * scale).coerceAtMost(min(w, h) / 2f)
-      addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r, r)))
-    }
-    ShapeKind.ROUNDED_RECT -> Path().apply {
-      val r = max(min(w, h) * 0.22f, cornerRadiusDp * 2f * scale).coerceAtMost(min(w, h) / 2f)
-      addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r, r)))
-    }
-    ShapeKind.PILL -> Path().apply {
-      val r = min(w, h) / 2f
-      addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(r, r)))
-    }
-    ShapeKind.CIRCLE -> Path().apply {
-      val d = min(w, h)
-      val ox = (w - d) / 2f
-      val oy = (h - d) / 2f
-      addOval(Rect(ox, oy, ox + d, oy + d))
-    }
-    ShapeKind.OVAL -> Path().apply { addOval(Rect(0f, 0f, w, h)) }
-    ShapeKind.TRIANGLE -> Path().apply {
-      moveTo(w / 2f, 0f)
-      lineTo(w, h)
-      lineTo(0f, h)
-      close()
-    }
-    ShapeKind.DIAMOND -> Path().apply {
-      moveTo(w / 2f, 0f)
-      lineTo(w, h / 2f)
-      lineTo(w / 2f, h)
-      lineTo(0f, h / 2f)
-      close()
-    }
-    ShapeKind.PARALLELOGRAM -> Path().apply {
-      moveTo(w * 0.18f, 0f)
-      lineTo(w, 0f)
-      lineTo(w * 0.82f, h)
-      lineTo(0f, h)
-      close()
-    }
-    ShapeKind.TRAPEZOID -> Path().apply {
-      moveTo(w * 0.2f, 0f)
-      lineTo(w * 0.8f, 0f)
-      lineTo(w, h)
-      lineTo(0f, h)
-      close()
-    }
-    ShapeKind.PENTAGON -> buildComposePolygonPath(w, h, 5)
-    ShapeKind.HEXAGON -> buildComposePolygonPath(w, h, 6)
-    ShapeKind.OCTAGON -> buildComposePolygonPath(w, h, 8)
-    ShapeKind.POLYGON -> buildComposePolygonPath(w, h, sides.coerceIn(3, 12))
-    ShapeKind.STAR -> buildComposeStarPath(w, h, sides.coerceIn(4, 12), 0.42f)
-    ShapeKind.STAR_4 -> buildComposeStarPath(w, h, 4, 0.36f)
-    ShapeKind.STAR_8 -> buildComposeStarPath(w, h, 8, 0.46f)
-    ShapeKind.BURST -> buildComposeStarPath(w, h, 14, 0.68f)
-    ShapeKind.HEART -> Path().apply {
-      moveTo(w * 0.5f, h * 0.26f)
-      cubicTo(w * 0.5f, h * 0.04f, w * 0.1f, h * 0.02f, w * 0.06f, h * 0.36f)
-      cubicTo(w * 0.02f, h * 0.62f, w * 0.32f, h * 0.82f, w * 0.5f, h * 0.96f)
-      cubicTo(w * 0.68f, h * 0.82f, w * 0.98f, h * 0.62f, w * 0.94f, h * 0.36f)
-      cubicTo(w * 0.9f, h * 0.02f, w * 0.5f, h * 0.04f, w * 0.5f, h * 0.26f)
-      close()
-    }
-    ShapeKind.CLOUD -> Path().apply {
-      addOval(Rect(w * 0.05f, h * 0.42f, w * 0.46f, h * 0.86f))
-      addOval(Rect(w * 0.22f, h * 0.16f, w * 0.68f, h * 0.68f))
-      addOval(Rect(w * 0.52f, h * 0.32f, w * 0.95f, h * 0.84f))
-      addRoundRect(RoundRect(w * 0.16f, h * 0.56f, w * 0.86f, h * 0.86f, CornerRadius(h * 0.15f, h * 0.15f)))
-    }
-    ShapeKind.CROSS -> Path().apply {
-      moveTo(w * 0.34f, 0f); lineTo(w * 0.66f, 0f)
-      lineTo(w * 0.66f, h * 0.34f); lineTo(w, h * 0.34f)
-      lineTo(w, h * 0.66f); lineTo(w * 0.66f, h * 0.66f)
-      lineTo(w * 0.66f, h); lineTo(w * 0.34f, h)
-      lineTo(w * 0.34f, h * 0.66f); lineTo(0f, h * 0.66f)
-      lineTo(0f, h * 0.34f); lineTo(w * 0.34f, h * 0.34f)
-      close()
-    }
-    ShapeKind.SHIELD -> Path().apply {
-      moveTo(w * 0.5f, 0f)
-      lineTo(w * 0.94f, h * 0.16f)
-      cubicTo(w * 0.94f, h * 0.58f, w * 0.74f, h * 0.84f, w * 0.5f, h)
-      cubicTo(w * 0.26f, h * 0.84f, w * 0.06f, h * 0.58f, w * 0.06f, h * 0.16f)
-      close()
-    }
-    ShapeKind.CRESCENT -> {
-      val outer = Path().apply { addOval(Rect(0f, 0f, w, h)) }
-      val inner = Path().apply { addOval(Rect(w * 0.28f, -h * 0.06f, w * 1.12f, h * 0.94f)) }
-      Path().apply { op(outer, inner, PathOperation.Difference) }
-    }
-    ShapeKind.RING -> Path().apply {
-      fillType = PathFillType.EvenOdd
-      addOval(Rect(0f, 0f, w, h))
-      addOval(Rect(w * 0.22f, h * 0.22f, w * 0.78f, h * 0.78f))
-    }
-    ShapeKind.ARCH -> Path().apply {
-      moveTo(0f, h)
-      lineTo(0f, h * 0.45f)
-      arcTo(Rect(0f, 0f, w, h * 0.9f), 180f, 180f, forceMoveTo = false)
-      lineTo(w, h)
-      close()
-    }
-    ShapeKind.SEMICIRCLE -> Path().apply {
-      moveTo(0f, h)
-      arcTo(Rect(0f, h * 0.08f, w, h * 1.92f), 180f, 180f, forceMoveTo = false)
-      close()
-    }
-    ShapeKind.WAVE -> Path().apply {
-      moveTo(0f, h * 0.45f)
-      cubicTo(w * 0.28f, 0f, w * 0.65f, h * 0.85f, w, h * 0.35f)
-      lineTo(w, h)
-      lineTo(0f, h)
-      close()
-    }
-    ShapeKind.ARROW -> Path().apply {
-      val st = h * 0.34f; val sb = h * 0.66f; val hs = w * 0.62f
-      moveTo(0f, st); lineTo(hs, st); lineTo(hs, 0f); lineTo(w, h / 2f)
-      lineTo(hs, h); lineTo(hs, sb); lineTo(0f, sb); close()
-    }
-    ShapeKind.LEFT_ARROW -> Path().apply {
-      val st = h * 0.34f; val sb = h * 0.66f; val hs = w * 0.38f
-      moveTo(0f, h / 2f); lineTo(hs, 0f); lineTo(hs, st); lineTo(w, st)
-      lineTo(w, sb); lineTo(hs, sb); lineTo(hs, h); close()
-    }
-    ShapeKind.UP_ARROW -> Path().apply {
-      val sl = w * 0.34f; val sr = w * 0.66f; val hs = h * 0.38f
-      moveTo(w / 2f, 0f); lineTo(w, hs); lineTo(sr, hs); lineTo(sr, h)
-      lineTo(sl, h); lineTo(sl, hs); lineTo(0f, hs); close()
-    }
-    ShapeKind.DOWN_ARROW -> Path().apply {
-      val sl = w * 0.34f; val sr = w * 0.66f; val hs = h * 0.62f
-      moveTo(sl, 0f); lineTo(sr, 0f); lineTo(sr, hs); lineTo(w, hs)
-      lineTo(w / 2f, h); lineTo(0f, hs); lineTo(sl, hs); close()
-    }
-    ShapeKind.DOUBLE_ARROW -> Path().apply {
-      val st = h * 0.34f; val sb = h * 0.66f
-      moveTo(0f, h / 2f); lineTo(w * 0.25f, h * 0.1f); lineTo(w * 0.25f, st)
-      lineTo(w * 0.75f, st); lineTo(w * 0.75f, h * 0.1f); lineTo(w, h / 2f)
-      lineTo(w * 0.75f, h * 0.9f); lineTo(w * 0.75f, sb); lineTo(w * 0.25f, sb)
-      lineTo(w * 0.25f, h * 0.9f); close()
-    }
-    ShapeKind.CHEVRON -> Path().apply {
-      moveTo(0f, h * 0.15f); lineTo(w * 0.62f, h * 0.15f); lineTo(w, h / 2f)
-      lineTo(w * 0.62f, h * 0.85f); lineTo(0f, h * 0.85f); lineTo(w * 0.38f, h / 2f); close()
-    }
-    ShapeKind.SPEECH_BUBBLE -> Path().apply {
-      val bodyH = h * 0.78f
-      val r = max(min(w, bodyH) * 0.16f, cornerRadiusDp * 2f * scale).coerceAtMost(min(w, bodyH) / 2f)
-      addRoundRect(RoundRect(0f, 0f, w, bodyH, CornerRadius(r, r)))
-      moveTo(w * 0.22f, bodyH - 1f)
-      lineTo(w * 0.14f, h)
-      lineTo(w * 0.38f, bodyH - 1f)
-      close()
-    }
-  }
-}
+): Path? =
+  ShapeGeometry.buildComposePath(
+    kind = kind,
+    w = w,
+    h = h,
+    cornerRadiusDp = cornerRadiusDp,
+    sides = sides,
+    scale = scale,
+  )
 
 fun DrawScope.drawVectorShape(shape: ShapeElement, scale: Float) {
   val w = size.width
   val h = size.height
+  val aPath =
+    ShapeGeometry.buildAndroidPath(
+      kind = shape.shapeKind,
+      w = w,
+      h = h,
+      cornerRadiusDp = shape.cornerRadiusDp,
+      sides = shape.sides,
+      scale = scale,
+    )
+  val cPath =
+    aPath?.let {
+      ShapeGeometry.buildComposePath(
+        kind = shape.shapeKind,
+        w = w,
+        h = h,
+        cornerRadiusDp = shape.cornerRadiusDp,
+        sides = shape.sides,
+        scale = scale,
+      )
+    }
+  drawVectorShapeWithPaths(shape = shape, scale = scale, builtAndroidPath = aPath, builtPath = cPath)
+}
+
+private fun DrawScope.drawVectorShapeWithPaths(
+  shape: ShapeElement,
+  scale: Float,
+  builtAndroidPath: android.graphics.Path?,
+  builtPath: Path?,
+  draftMode: Boolean = false,
+) {
+  val w = size.width
+  val h = size.height
+  val minDim = min(w, h).coerceAtLeast(1f)
   val fillColor =
     if (shape.isFrame) Color(0xFFDBEAFE)
     else parseHexColor(shape.fillColorHex, Color(0xFFCBD5E1))
@@ -982,28 +999,25 @@ fun DrawScope.drawVectorShape(shape: ShapeElement, scale: Float) {
       ShapeKind.DOTTED_LINE -> StrokeStyle.DOTTED
       else -> shape.strokeStyle
     }
+  val dashScale = scale.coerceAtLeast(0.4f)
   val pathEffect =
     when (effectiveStrokeStyle) {
       StrokeStyle.SOLID -> null
-      StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(18f * scale.coerceAtLeast(0.4f), 12f * scale.coerceAtLeast(0.4f)))
-      StrokeStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(4f * scale.coerceAtLeast(0.4f), 10f * scale.coerceAtLeast(0.4f)))
+      StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(22f * dashScale, 12f * dashScale))
+      StrokeStyle.SHORT_DASHED -> PathEffect.dashPathEffect(floatArrayOf(10f * dashScale, 8f * dashScale))
+      StrokeStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(4f * dashScale, 10f * dashScale))
     }
-  val strokeStyle = Stroke(width = strokePx, pathEffect = pathEffect)
+  val strokeStyle = Stroke(
+    width = strokePx,
+    cap = if (effectiveStrokeStyle == StrokeStyle.DOTTED) StrokeCap.Round else StrokeCap.Butt,
+    join = StrokeJoin.Round,
+    pathEffect = pathEffect,
+  )
 
-  val builtPath =
-    buildComposeShapePath(
-      kind = shape.shapeKind,
-      w = w,
-      h = h,
-      cornerRadiusDp = shape.cornerRadiusDp,
-      sides = shape.sides,
-      scale = scale,
-    )
-
-  if (builtPath == null) {
+  if (builtPath == null || builtAndroidPath == null) {
     val lineStroke = (shape.strokeWidthDp.coerceAtLeast(4f)) * 2f * scale
     drawLine(
-      color = fillColor,
+      color = if (!shape.fillColorHex.equals("#00000000", true)) fillColor else strokeColor,
       start = Offset(0f, h / 2f),
       end = Offset(w, h / 2f),
       strokeWidth = lineStroke,
@@ -1013,29 +1027,50 @@ fun DrawScope.drawVectorShape(shape: ShapeElement, scale: Float) {
     return
   }
 
-  when (shape.effect) {
-    ElementEffect.DROP_SHADOW ->
-      translate(left = 8f * scale, top = 10f * scale) {
-        drawPath(path = builtPath, color = Color.Black.copy(alpha = 0.22f))
-      }
-    ElementEffect.GLOW ->
-      drawPath(
-        path = builtPath,
-        color = fillColor.copy(alpha = 0.28f),
-        style = Stroke(width = (14f * scale).coerceAtLeast(4f)),
-      )
-    ElementEffect.ECHO ->
-      translate(left = 14f * scale, top = 14f * scale) {
-        drawPath(path = builtPath, color = fillColor.copy(alpha = 0.35f))
-      }
-    else -> Unit
+  if (shape.shapeKind.isStrokeOnlyLineTool) {
+    val lineStroke = (shape.strokeWidthDp.coerceAtLeast(4f)) * 2f * scale
+    val lineColor = if (!shape.fillColorHex.equals("#00000000", true)) fillColor else strokeColor
+    drawPath(
+      path = builtPath,
+      color = lineColor,
+      style = Stroke(
+        width = lineStroke,
+        cap = StrokeCap.Round,
+        join = StrokeJoin.Round,
+        pathEffect = pathEffect,
+      ),
+    )
+    return
   }
 
+  // Shadows & Advanced Effects behind shape (smart draft mode skips heavy BlurMaskFilter during active gestures)
+  drawShapeEffectsBehind(
+    shape = shape,
+    aPath = builtAndroidPath,
+    cPath = builtPath,
+    fillColor = fillColor,
+    w = w,
+    h = h,
+    minDim = minDim,
+    draftMode = draftMode,
+  )
+
+  // Main Shape Fill
   if (fillBrush != null) {
     drawPath(path = builtPath, brush = fillBrush)
   } else {
     drawPath(path = builtPath, color = fillColor)
   }
+
+  // Front Effect Accents (e.g. Metallic sheen, VHS scan highlight, Laser crisp core)
+  drawShapeEffectsOverlay(
+    shape = shape,
+    cPath = builtPath,
+    w = w,
+    h = h,
+    minDim = minDim,
+  )
+
   if (hasStroke) {
     drawPath(path = builtPath, color = strokeColor, style = strokeStyle)
   }
@@ -1054,26 +1089,274 @@ fun DrawScope.drawVectorShape(shape: ShapeElement, scale: Float) {
     drawPath(path = hillPath, color = Color(0xFF4ADE80).copy(alpha = 0.85f))
     drawCircle(
       color = Color(0xFFFBBF24),
-      radius = min(w, h) * 0.09f,
+      radius = minDim * 0.09f,
       center = Offset(w * 0.72f, h * 0.30f),
     )
   }
 }
 
+private object EffectPaintPool {
+  val nativePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+  private val blurCache = android.util.LruCache<Int, android.graphics.BlurMaskFilter>(48)
+
+  fun blurFilterFor(blurPx: Float): android.graphics.BlurMaskFilter {
+    val qKey = blurPx.roundToInt().coerceIn(1, 200)
+    blurCache.get(qKey)?.let { return it }
+    val created = android.graphics.BlurMaskFilter(qKey.toFloat(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+    blurCache.put(qKey, created)
+    return created
+  }
+
+  fun clear() {
+    blurCache.evictAll()
+  }
+}
+
+fun clearRendererEffectCaches() {
+  EffectPaintPool.clear()
+}
+
+private fun DrawScope.drawShapeEffectsBehind(
+  shape: ShapeElement,
+  aPath: android.graphics.Path,
+  cPath: Path,
+  fillColor: Color,
+  w: Float,
+  h: Float,
+  minDim: Float,
+  draftMode: Boolean = false,
+) {
+  val rad = Math.toRadians((-shape.effectDirectionDeg).toDouble())
+  fun drawBlurredNative(color: Color, blurPx: Float, dx: Float = 0f, dy: Float = 0f, expandStrokePx: Float = 0f) {
+    if (draftMode) {
+      // Smart draft mode during active gestures: fast flat offset/glow stand-in (no BlurMaskFilter stall)
+      val draftColor = color.copy(alpha = (color.alpha * 0.45f).coerceIn(0.08f, 0.55f))
+      translate(left = dx, top = dy) {
+        if (expandStrokePx > 0.5f) {
+          drawPath(path = cPath, color = draftColor, style = Stroke(width = expandStrokePx, join = StrokeJoin.Round))
+        } else {
+          drawPath(path = cPath, color = draftColor)
+        }
+      }
+      return
+    }
+    drawIntoCanvas { canvas ->
+      val p = EffectPaintPool.nativePaint
+      p.color = color.toArgb()
+      if (expandStrokePx > 0.5f) {
+        p.style = android.graphics.Paint.Style.FILL_AND_STROKE
+        p.strokeWidth = expandStrokePx
+        p.strokeJoin = android.graphics.Paint.Join.ROUND
+      } else {
+        p.style = android.graphics.Paint.Style.FILL
+      }
+      p.maskFilter = if (blurPx >= 0.8f) EffectPaintPool.blurFilterFor(blurPx) else null
+      val nc = canvas.nativeCanvas
+      nc.save()
+      nc.translate(dx, dy)
+      nc.drawPath(aPath, p)
+      nc.restore()
+      p.maskFilter = null
+    }
+  }
+
+  when (shape.effect) {
+    ElementEffect.NONE -> Unit
+
+    ElementEffect.DROP_SHADOW -> {
+      val dist = (shape.effectOffset / 100f) * minDim * 0.28f
+      val dx = (cos(rad) * dist).toFloat()
+      val dy = (sin(rad) * dist).toFloat()
+      val blurPx = (shape.effectBlur / 100f) * minDim * 0.20f
+      val alpha = (shape.effectTransparency / 100f).coerceIn(0f, 1f)
+      val c = parseHexColor(shape.effectColorHex, Color.Black).copy(alpha = alpha)
+      drawBlurredNative(c, blurPx, dx, dy)
+    }
+
+    ElementEffect.GLOW -> {
+      val intensity = (shape.effectIntensity / 100f).coerceIn(0.05f, 1f)
+      val glowColor = parseHexColor(shape.effectColorHex, Color.Black)
+      val blurR = (intensity * minDim * 0.24f).coerceAtLeast(2f)
+      drawBlurredNative(glowColor.copy(alpha = (0.35f + intensity * 0.45f).coerceIn(0.15f, 0.9f)), blurR, expandStrokePx = intensity * minDim * 0.08f)
+    }
+
+    ElementEffect.ECHO -> {
+      val dist = (shape.effectOffset / 100f) * minDim * 0.30f
+      val dx = (cos(rad) * dist).toFloat()
+      val dy = (sin(rad) * dist).toFloat()
+      val echoColor = parseHexColor(shape.effectColorHex, fillColor)
+      translate(left = dx * 2f, top = dy * 2f) {
+        drawPath(path = cPath, color = echoColor.copy(alpha = 0.25f))
+      }
+      translate(left = dx, top = dy) {
+        drawPath(path = cPath, color = echoColor.copy(alpha = 0.55f))
+      }
+    }
+
+    ElementEffect.GLITCH -> {
+      val dist = (shape.effectOffset / 100f) * minDim * 0.26f
+      val dx = (cos(rad) * dist).toFloat()
+      val dy = (sin(rad) * dist).toFloat()
+      val colorA = parseHexColor(shape.effectColorHex, Color(0xFFFF00FF))
+      val colorB = parseHexColor(shape.effectSecondaryColorHex, Color(0xFF00FFFF))
+      translate(left = -dx, top = -dy) {
+        drawPath(path = cPath, color = colorB.copy(alpha = 0.88f))
+      }
+      translate(left = dx, top = dy) {
+        drawPath(path = cPath, color = colorA.copy(alpha = 0.88f))
+      }
+    }
+
+    ElementEffect.NEON -> {
+      val c = parseHexColor(shape.effectColorHex, Color(0xFFEC4899))
+      drawBlurredNative(c.copy(alpha = 0.72f), minDim * 0.16f, expandStrokePx = minDim * 0.06f)
+    }
+
+    ElementEffect.RADIOACTIVE -> {
+      val c = if (shape.effectColorHex != "#000000") parseHexColor(shape.effectColorHex, Color(0xFFA3E635)) else Color(0xFFA3E635)
+      drawBlurredNative(c.copy(alpha = 0.85f), minDim * 0.18f, expandStrokePx = minDim * 0.08f)
+      drawPath(path = cPath, color = Color(0xFFBEF264), style = Stroke(width = (minDim * 0.035f).coerceAtLeast(1.5f)))
+    }
+
+    ElementEffect.RETRO -> {
+      val step1 = minDim * 0.065f
+      val step2 = minDim * 0.13f
+      translate(left = step2, top = step2) {
+        drawPath(path = cPath, color = Color(0xFFEF4444).copy(alpha = 0.85f))
+      }
+      translate(left = step1, top = step1) {
+        drawPath(path = cPath, color = Color(0xFFF59E0B).copy(alpha = 0.90f))
+      }
+    }
+
+    ElementEffect.MIDNIGHT -> {
+      val c = if (shape.effectColorHex != "#000000") parseHexColor(shape.effectColorHex, Color(0xFF312E81)) else Color(0xFF312E81)
+      drawBlurredNative(c.copy(alpha = 0.82f), minDim * 0.16f, dx = minDim * 0.03f, dy = minDim * 0.05f, expandStrokePx = minDim * 0.04f)
+      drawPath(path = cPath, color = Color(0xFF6366F1).copy(alpha = 0.65f), style = Stroke(width = (minDim * 0.03f).coerceAtLeast(1.5f)))
+    }
+
+    ElementEffect.MALIBU -> {
+      val shift = minDim * 0.055f
+      drawBlurredNative(Color(0xFF2DD4BF).copy(alpha = 0.72f), minDim * 0.08f, dx = -shift, dy = -shift)
+      drawBlurredNative(Color(0xFFFB7185).copy(alpha = 0.72f), minDim * 0.08f, dx = shift, dy = shift)
+    }
+
+    ElementEffect.CHROMA -> {
+      val s = minDim * 0.055f
+      translate(left = -s, top = -s * 0.4f) { drawPath(path = cPath, color = Color(0xFF06B6D4).copy(alpha = 0.82f)) }
+      translate(left = 0f, top = s * 0.7f) { drawPath(path = cPath, color = Color(0xFFFACC15).copy(alpha = 0.78f)) }
+      translate(left = s, top = -s * 0.4f) { drawPath(path = cPath, color = Color(0xFFEC4899).copy(alpha = 0.82f)) }
+    }
+
+    ElementEffect.DIGITAL -> {
+      val s = minDim * 0.06f
+      translate(left = -s, top = 0f) { drawPath(path = cPath, color = Color(0xFF22D3EE).copy(alpha = 0.88f)) }
+      translate(left = s, top = s * 0.6f) { drawPath(path = cPath, color = Color(0xFF8B5CF6).copy(alpha = 0.88f)) }
+    }
+
+    ElementEffect.AURA -> {
+      drawBlurredNative(Color(0xFFA855F7).copy(alpha = 0.55f), minDim * 0.22f, dx = -minDim * 0.03f, dy = -minDim * 0.03f, expandStrokePx = minDim * 0.07f)
+      drawBlurredNative(Color(0xFF38BDF8).copy(alpha = 0.52f), minDim * 0.18f, dx = minDim * 0.03f, dy = minDim * 0.03f, expandStrokePx = minDim * 0.05f)
+    }
+
+    ElementEffect.VHS -> {
+      val sx = minDim * 0.075f
+      val sy = minDim * 0.025f
+      translate(left = -sx, top = sy) { drawPath(path = cPath, color = Color(0xFFF43F5E).copy(alpha = 0.86f)) }
+      translate(left = sx, top = -sy) { drawPath(path = cPath, color = Color(0xFF22D3EE).copy(alpha = 0.86f)) }
+    }
+
+    ElementEffect.SUNSET -> {
+      drawBlurredNative(Color(0xFF9333EA).copy(alpha = 0.55f), minDim * 0.18f, dx = minDim * 0.04f, dy = minDim * 0.07f)
+      drawBlurredNative(Color(0xFFF43F5E).copy(alpha = 0.65f), minDim * 0.12f, dx = minDim * 0.02f, dy = minDim * 0.03f)
+      drawBlurredNative(Color(0xFFF59E0B).copy(alpha = 0.72f), minDim * 0.08f, dx = -minDim * 0.02f, dy = -minDim * 0.02f)
+    }
+
+    ElementEffect.METALLIC -> {
+      drawBlurredNative(Color.Black.copy(alpha = 0.32f), minDim * 0.10f, dx = minDim * 0.03f, dy = minDim * 0.05f)
+    }
+
+    ElementEffect.LASER -> {
+      val c = if (shape.effectColorHex != "#000000") parseHexColor(shape.effectColorHex, Color(0xFFEC4899)) else Color(0xFFEC4899)
+      drawBlurredNative(c.copy(alpha = 0.90f), minDim * 0.20f, expandStrokePx = minDim * 0.08f)
+    }
+
+    else -> {
+      drawBlurredNative(Color.Black.copy(alpha = 0.22f), minDim * 0.08f, dx = minDim * 0.03f, dy = minDim * 0.04f)
+    }
+  }
+}
+
+private fun DrawScope.drawShapeEffectsOverlay(
+  shape: ShapeElement,
+  cPath: Path,
+  w: Float,
+  h: Float,
+  minDim: Float,
+) {
+  when (shape.effect) {
+    ElementEffect.METALLIC -> {
+      val sheenBrush = Brush.linearGradient(
+        colors = listOf(
+          Color.White.copy(alpha = 0.52f),
+          Color.Transparent,
+          Color(0xFF94A3B8).copy(alpha = 0.30f),
+          Color.White.copy(alpha = 0.38f),
+        ),
+        start = Offset(0f, 0f),
+        end = Offset(w, h),
+      )
+      drawPath(path = cPath, brush = sheenBrush)
+      drawPath(path = cPath, color = Color.White.copy(alpha = 0.65f), style = Stroke(width = (minDim * 0.025f).coerceAtLeast(1.2f)))
+    }
+    ElementEffect.LASER -> {
+      drawPath(path = cPath, color = Color.White.copy(alpha = 0.92f), style = Stroke(width = (minDim * 0.032f).coerceAtLeast(1.5f)))
+    }
+    ElementEffect.DIGITAL, ElementEffect.VHS -> {
+      drawPath(path = cPath, color = Color.White.copy(alpha = 0.24f), style = Stroke(width = (minDim * 0.02f).coerceAtLeast(1f)))
+    }
+    else -> Unit
+  }
+}
+
+private fun normalizeComposePathToBox(path: Path, w: Float, h: Float) {
+  val aPath = path.asAndroidPath()
+  val pm = android.graphics.PathMeasure(aPath, false)
+  var minX = Float.POSITIVE_INFINITY
+  var minY = Float.POSITIVE_INFINITY
+  var maxX = Float.NEGATIVE_INFINITY
+  var maxY = Float.NEGATIVE_INFINITY
+  val pos = FloatArray(2)
+  do {
+    val len = pm.length
+    if (len > 0.5f) {
+      for (i in 0..48) {
+        if (pm.getPosTan(len * i / 48f, pos, null)) {
+          if (pos[0] < minX) minX = pos[0]
+          if (pos[0] > maxX) maxX = pos[0]
+          if (pos[1] < minY) minY = pos[1]
+          if (pos[1] > maxY) maxY = pos[1]
+        }
+      }
+    }
+  } while (pm.nextContour())
+  val bw = maxX - minX
+  val bh = maxY - minY
+  if (bw > 0.5f && bh > 0.5f) {
+    val matrix = android.graphics.Matrix().apply {
+      setTranslate(-minX, -minY)
+      postScale(w / bw, h / bh)
+    }
+    aPath.transform(matrix)
+  }
+}
+
 private fun buildComposeStarPath(w: Float, h: Float, points: Int, innerRatio: Float = 0.42f): Path {
-  val cx = w / 2f
-  val cy = h / 2f
-  val outerRx = w / 2f
-  val outerRy = h / 2f
-  val innerRx = outerRx * innerRatio
-  val innerRy = outerRy * innerRatio
+  val pts = TightShapeGeometry.starFractions(points, innerRatio)
   return Path().apply {
-    for (i in 0 until points * 2) {
-      val angle = -PI / 2.0 + i * PI / points
-      val rx = if (i % 2 == 0) outerRx else innerRx
-      val ry = if (i % 2 == 0) outerRy else innerRy
-      val px = cx + (rx * cos(angle)).toFloat()
-      val py = cy + (ry * sin(angle)).toFloat()
+    pts.forEachIndexed { i, (fx, fy) ->
+      val px = fx * w
+      val py = fy * h
       if (i == 0) moveTo(px, py) else lineTo(px, py)
     }
     close()
@@ -1081,15 +1364,11 @@ private fun buildComposeStarPath(w: Float, h: Float, points: Int, innerRatio: Fl
 }
 
 private fun buildComposePolygonPath(w: Float, h: Float, sides: Int): Path {
-  val cx = w / 2f
-  val cy = h / 2f
-  val rx = w / 2f
-  val ry = h / 2f
+  val pts = TightShapeGeometry.polygonFractions(sides)
   return Path().apply {
-    for (i in 0 until sides) {
-      val angle = -PI / 2.0 + i * 2.0 * PI / sides
-      val px = cx + (rx * cos(angle)).toFloat()
-      val py = cy + (ry * sin(angle)).toFloat()
+    pts.forEachIndexed { i, (fx, fy) ->
+      val px = fx * w
+      val py = fy * h
       if (i == 0) moveTo(px, py) else lineTo(px, py)
     }
     close()
@@ -1209,7 +1488,8 @@ fun DrawScope.drawVectorPath(pathEl: VectorPathElement, scale: Float) {
   val pathEffect =
     when (pathEl.strokeStyle) {
       StrokeStyle.SOLID -> null
-      StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(18f * scale.coerceAtLeast(0.4f), 12f * scale.coerceAtLeast(0.4f)))
+      StrokeStyle.DASHED -> PathEffect.dashPathEffect(floatArrayOf(22f * scale.coerceAtLeast(0.4f), 12f * scale.coerceAtLeast(0.4f)))
+      StrokeStyle.SHORT_DASHED -> PathEffect.dashPathEffect(floatArrayOf(10f * scale.coerceAtLeast(0.4f), 8f * scale.coerceAtLeast(0.4f)))
       StrokeStyle.DOTTED -> PathEffect.dashPathEffect(floatArrayOf(4f * scale.coerceAtLeast(0.4f), 10f * scale.coerceAtLeast(0.4f)))
     }
   val strokeStyle = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = pathEffect)

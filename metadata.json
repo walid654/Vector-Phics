@@ -1,5 +1,5 @@
 {
-  "name": "Vector Phics",
+  "name": "Vectorphic",
   "description": "A native Android graphic design studio with an interactive vector and text canvas, cloud autosave, and PNG export.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

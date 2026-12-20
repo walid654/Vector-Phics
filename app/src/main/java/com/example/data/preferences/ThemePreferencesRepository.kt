@@ -16,7 +16,7 @@ class ThemePreferencesRepository(private val context: Context) {
   private val darkModeKey = booleanPreferencesKey("is_dark_mode")
 
   val isDarkMode: Flow<Boolean> =
-    context.studioDataStore.data.map { prefs -> prefs[darkModeKey] ?: false }
+    context.studioDataStore.data.map { prefs -> prefs[darkModeKey] ?: true }
 
   suspend fun setDarkMode(enabled: Boolean) {
     context.studioDataStore.edit { prefs -> prefs[darkModeKey] = enabled }

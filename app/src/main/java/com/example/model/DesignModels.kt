@@ -8,43 +8,178 @@ import androidx.compose.ui.text.font.FontFamily
 import com.example.R
 import java.util.UUID
 
-enum class ShapeKind(val label: String) {
-  RECTANGLE("Rectangle"),
-  ROUNDED_RECT("Rounded"),
-  PILL("Pill"),
-  CIRCLE("Circle"),
-  OVAL("Oval"),
-  TRIANGLE("Triangle"),
-  DIAMOND("Diamond"),
-  PENTAGON("Pentagon"),
-  HEXAGON("Hexagon"),
-  OCTAGON("Octagon"),
-  STAR("Star"),
-  STAR_4("4-Pt Star"),
-  STAR_8("8-Pt Star"),
-  BURST("Burst"),
-  POLYGON("Polygon"),
-  HEART("Heart"),
-  CLOUD("Cloud"),
-  CROSS("Plus"),
-  SHIELD("Shield"),
-  CRESCENT("Crescent"),
-  RING("Ring"),
-  ARCH("Arch"),
-  SEMICIRCLE("Half Circle"),
-  PARALLELOGRAM("Slanted"),
-  TRAPEZOID("Trapezoid"),
-  WAVE("Wave"),
-  LINE("Line"),
-  DASHED_LINE("Dashed"),
-  DOTTED_LINE("Dotted"),
-  ARROW("Right Arrow"),
-  LEFT_ARROW("Left Arrow"),
-  UP_ARROW("Up Arrow"),
-  DOWN_ARROW("Down Arrow"),
-  DOUBLE_ARROW("2-Way Arrow"),
-  CHEVRON("Chevron"),
-  SPEECH_BUBBLE("Bubble"),
+enum class ShapeCategory(val title: String) {
+  BASIC_SHAPES("Basic shapes"),
+  POLYGONS("Polygons"),
+  STARS("Stars"),
+  ARROWS("Arrows"),
+  FLOWCHART("Flowchart shapes"),
+  SPEECH_BUBBLES("Speech bubbles"),
+  CLOUDS("Clouds"),
+  HEARTS("Hearts"),
+  BANNERS("Banners"),
+  TEARDROPS("Teardrops"),
+  COGS("Cogs"),
+  SQUARE_STARS("Square stars"),
+  ORGANIC("Organic shapes"),
+  ABSTRACT("Abstract shapes"),
+}
+
+enum class ShapeKind(
+  val label: String,
+  val category: ShapeCategory = ShapeCategory.BASIC_SHAPES,
+) {
+  // Basic shapes
+  RECTANGLE("Square", ShapeCategory.BASIC_SHAPES),
+  ROUNDED_RECT("Rounded", ShapeCategory.BASIC_SHAPES),
+  CIRCLE("Circle", ShapeCategory.BASIC_SHAPES),
+  TRIANGLE("Triangle", ShapeCategory.BASIC_SHAPES),
+  INVERTED_TRIANGLE("Inv Triangle", ShapeCategory.BASIC_SHAPES),
+  DIAMOND("Diamond", ShapeCategory.BASIC_SHAPES),
+  CROSS("Plus", ShapeCategory.BASIC_SHAPES),
+  HOME_PLATE("Badge", ShapeCategory.BASIC_SHAPES),
+  TICKET("Ticket", ShapeCategory.BASIC_SHAPES),
+  INVERTED_TRAPEZOID("Bowl Trap", ShapeCategory.BASIC_SHAPES),
+  U_ARCH("U-Arch", ShapeCategory.BASIC_SHAPES),
+  ARCH("Arch", ShapeCategory.BASIC_SHAPES),
+  RIGHT_TRIANGLE("Right Tri", ShapeCategory.BASIC_SHAPES),
+  SEMICIRCLE("Half Circle", ShapeCategory.BASIC_SHAPES),
+  QUARTER_CIRCLE("Quarter", ShapeCategory.BASIC_SHAPES),
+  RAINBOW_ARC("Rainbow", ShapeCategory.BASIC_SHAPES),
+  PILL("Pill", ShapeCategory.BASIC_SHAPES),
+  OVAL("Oval", ShapeCategory.BASIC_SHAPES),
+  PARALLELOGRAM("Slanted", ShapeCategory.BASIC_SHAPES),
+  TRAPEZOID("Trapezoid", ShapeCategory.BASIC_SHAPES),
+  SHIELD("Shield", ShapeCategory.BASIC_SHAPES),
+  CRESCENT("Crescent", ShapeCategory.BASIC_SHAPES),
+  RING("Ring", ShapeCategory.BASIC_SHAPES),
+  WAVE("Wave", ShapeCategory.BASIC_SHAPES),
+  LINE("Line", ShapeCategory.BASIC_SHAPES),
+  DASHED_LINE("Dashed", ShapeCategory.BASIC_SHAPES),
+  DOTTED_LINE("Dotted", ShapeCategory.BASIC_SHAPES),
+
+  // Polygons
+  PENTAGON("Pentagon", ShapeCategory.POLYGONS),
+  HEXAGON("Hexagon", ShapeCategory.POLYGONS),
+  HEPTAGON("Heptagon", ShapeCategory.POLYGONS),
+  OCTAGON("Octagon", ShapeCategory.POLYGONS),
+  DECAGON("Decagon", ShapeCategory.POLYGONS),
+  DODECAGON("Dodecagon", ShapeCategory.POLYGONS),
+  POLYGON("Polygon", ShapeCategory.POLYGONS),
+
+  // Stars
+  STAR_4("4-Pt Star", ShapeCategory.STARS),
+  STAR("5-Pt Star", ShapeCategory.STARS),
+  STAR_6("6-Pt Star", ShapeCategory.STARS),
+  STAR_7("7-Pt Star", ShapeCategory.STARS),
+  STAR_8("8-Pt Star", ShapeCategory.STARS),
+  STAR_10("10-Pt Star", ShapeCategory.STARS),
+  BURST("12-Pt Burst", ShapeCategory.STARS),
+
+  // Arrows
+  ARROW("Right Arrow", ShapeCategory.ARROWS),
+  LEFT_ARROW("Left Arrow", ShapeCategory.ARROWS),
+  UP_ARROW("Up Arrow", ShapeCategory.ARROWS),
+  DOWN_ARROW("Down Arrow", ShapeCategory.ARROWS),
+  DOUBLE_ARROW("2-Way H", ShapeCategory.ARROWS),
+  DOUBLE_VERTICAL_ARROW("2-Way V", ShapeCategory.ARROWS),
+  PENTAGON_ARROW("Block Arrow", ShapeCategory.ARROWS),
+  NOTCHED_ARROW("Notched Arrow", ShapeCategory.ARROWS),
+  CHEVRON("Chevron", ShapeCategory.ARROWS),
+  CONCAVE_CHEVRON("Sharp Chevron", ShapeCategory.ARROWS),
+
+  // Flowchart shapes
+  PREP_HEXAGON("Flow Hex", ShapeCategory.FLOWCHART),
+  RECT_TERMINATOR("Terminator", ShapeCategory.FLOWCHART),
+  TALL_ROUNDED_RECT("Soft Box", ShapeCategory.FLOWCHART),
+  DECISION_DIAMOND("Decision", ShapeCategory.FLOWCHART),
+  DOCUMENT("Document", ShapeCategory.FLOWCHART),
+  FLOW_PARALLELOGRAM("Data Input", ShapeCategory.FLOWCHART),
+
+  // Speech bubbles
+  SPEECH_BUBBLE_SQUARE("Square Bubble", ShapeCategory.SPEECH_BUBBLES),
+  SPEECH_BUBBLE("Round Bubble", ShapeCategory.SPEECH_BUBBLES),
+  THOUGHT_CLOUD("Thought Cloud", ShapeCategory.SPEECH_BUBBLES),
+  SPEECH_BUBBLE_RIGHT("Right Tail", ShapeCategory.SPEECH_BUBBLES),
+  SPEECH_BUBBLE_LEFT("Left Tail", ShapeCategory.SPEECH_BUBBLES),
+
+  // Clouds
+  CLOUD("Puffy Cloud", ShapeCategory.CLOUDS),
+  CLOUD_PUFFY("Twin Cloud", ShapeCategory.CLOUDS),
+  CLOUD_SCALLOP("Scallop Cloud", ShapeCategory.CLOUDS),
+  CLOUD_SOFT("Soft Cloud", ShapeCategory.CLOUDS),
+  CLOUD_CLASSIC("Sky Cloud", ShapeCategory.CLOUDS),
+
+  // Hearts
+  HEART("Classic Heart", ShapeCategory.HEARTS),
+  HEART_PLUMP("Plump Heart", ShapeCategory.HEARTS),
+  HEART_TALL("Tall Heart", ShapeCategory.HEARTS),
+  HEART_TILTED("Tilted Heart", ShapeCategory.HEARTS),
+  HEART_SOFT("Soft Heart", ShapeCategory.HEARTS),
+
+  // Banners
+  BANNER_SWALLOWTAIL("Swallowtail", ShapeCategory.BANNERS),
+  BANNER_BOOKMARK("Bookmark", ShapeCategory.BANNERS),
+  BANNER_POINTED("Pointed Flag", ShapeCategory.BANNERS),
+  BANNER_RIBBON("Ribbon", ShapeCategory.BANNERS),
+  BANNER_NOTCHED("Double Notch", ShapeCategory.BANNERS),
+
+  // Teardrops
+  TEARDROP("Teardrop", ShapeCategory.TEARDROPS),
+  TEARDROP_LEFT("Left Drop", ShapeCategory.TEARDROPS),
+  TEARDROP_INVERTED("Pin Drop", ShapeCategory.TEARDROPS),
+  LEAF_DROP("Leaf", ShapeCategory.TEARDROPS),
+  TEARDROP_TILTED("Rain Drop", ShapeCategory.TEARDROPS),
+
+  // Cogs
+  COG_8("8-Tooth Cog", ShapeCategory.COGS),
+  COG_10_SOLID("Solid Gear", ShapeCategory.COGS),
+  COG_10("10-Tooth Cog", ShapeCategory.COGS),
+  COG_12("12-Tooth Cog", ShapeCategory.COGS),
+  COG_14("14-Tooth Cog", ShapeCategory.COGS),
+  COG_POINTED("Saw Gear", ShapeCategory.COGS),
+
+  // Square stars
+  SQUARE_STAR_8("8-Pt Block", ShapeCategory.SQUARE_STARS),
+  SQUARE_STAR_6("6-Pt Block", ShapeCategory.SQUARE_STARS),
+  SQUARE_CROSS("Block Cross", ShapeCategory.SQUARE_STARS),
+  SQUARE_STAR_5("5-Pt Block", ShapeCategory.SQUARE_STARS),
+  SQUARE_ASTERISK("Asterisk", ShapeCategory.SQUARE_STARS),
+
+  // Organic shapes
+  FLOWER_6("6-Petal", ShapeCategory.ORGANIC),
+  FLOWER_5("5-Petal", ShapeCategory.ORGANIC),
+  FLOWER_8("8-Petal", ShapeCategory.ORGANIC),
+  CLOVER_4("4-Leaf Clover", ShapeCategory.ORGANIC),
+  COMPASS_FLOWER("Bloom", ShapeCategory.ORGANIC),
+
+  // Abstract shapes
+  PINWHEEL_4("Pinwheel", ShapeCategory.ABSTRACT),
+  ASTROID_4("Spark Diamond", ShapeCategory.ABSTRACT),
+  SPLIT_CAPSULE("Split Pill", ShapeCategory.ABSTRACT),
+  ANGLE_CAPSULE("Angle Pill", ShapeCategory.ABSTRACT),
+  PARALLELOGRAM_PILL("Twin Slant", ShapeCategory.ABSTRACT),
+  PINCHED_STAR_8("Curved Star", ShapeCategory.ABSTRACT),
+
+  // Illustrator Line Tools
+  ARC_LINE("Arc", ShapeCategory.BASIC_SHAPES),
+  SPIRAL_LINE("Spiral", ShapeCategory.BASIC_SHAPES),
+  RECT_GRID("Rectangular Grid", ShapeCategory.BASIC_SHAPES),
+  POLAR_GRID("Polar Grid", ShapeCategory.BASIC_SHAPES);
+
+  val isLine: Boolean
+    get() = this == LINE || this == DASHED_LINE || this == DOTTED_LINE
+
+  val isStrokeOnlyLineTool: Boolean
+    get() =
+      isLine ||
+        this == ARC_LINE ||
+        this == SPIRAL_LINE ||
+        this == RECT_GRID ||
+        this == POLAR_GRID
+
+  val isCornerRoundable: Boolean
+    get() = !isStrokeOnlyLineTool && this != CIRCLE && this != OVAL && this != PILL && this != RING
 }
 
 enum class ElementBlendMode(val label: String, val group: String) {
@@ -70,11 +205,25 @@ enum class CanvasTextAlign(val label: String) {
   LEFT("Left"),
   CENTER("Center"),
   RIGHT("Right"),
+  JUSTIFY("Justify"),
+}
+
+enum class TextVerticalAnchor(val label: String) {
+  TOP("Top"),
+  MIDDLE("Middle"),
+  BOTTOM("Bottom"),
+}
+
+enum class TextPositionMode(val label: String) {
+  NORMAL("A2"),
+  SUPERSCRIPT("A²"),
+  SUBSCRIPT("A₂"),
 }
 
 enum class StrokeStyle(val label: String) {
   SOLID("Solid"),
   DASHED("Dashed"),
+  SHORT_DASHED("Short Dashed"),
   DOTTED("Dotted"),
 }
 
@@ -83,7 +232,55 @@ enum class ElementEffect(val label: String) {
   DROP_SHADOW("Drop"),
   GLOW("Glow"),
   ECHO("Echo"),
+  OUTLINE("Outline"),
+  BACKGROUND("Background"),
+  SPLICE("Splice"),
   HOLLOW("Hollow"),
+  NEON("Neon"),
+  GLITCH("Glitch"),
+  NEON_LIGHTS("Neon Lights"),
+  TV_STATIC("TV Static"),
+  RETRO_70S("70s"),
+  SCI_FI("Sci-Fi"),
+  SCREENPRINT("Screenprint"),
+  WESTERN("Western"),
+  GRAFFITI("Graffiti"),
+  BUBBLE("Bubble"),
+  PIXEL("Pixel"),
+  // Shape Advanced Effects
+  RADIOACTIVE("Radioactive"),
+  RETRO("Retro"),
+  MIDNIGHT("Midnight"),
+  MALIBU("Malibu"),
+  CHROMA("Chroma"),
+  DIGITAL("Digital"),
+  AURA("Aura"),
+  VHS("VHS"),
+  SUNSET("Sunset"),
+  METALLIC("Metallic"),
+  LASER("Laser");
+
+  val isShapeShadowEffect: Boolean
+    get() =
+      this == NONE ||
+        this == DROP_SHADOW ||
+        this == GLOW ||
+        this == ECHO ||
+        this == GLITCH
+
+  val isShapeAdvancedEffect: Boolean
+    get() =
+      this == RADIOACTIVE ||
+        this == RETRO ||
+        this == MIDNIGHT ||
+        this == MALIBU ||
+        this == CHROMA ||
+        this == DIGITAL ||
+        this == AURA ||
+        this == VHS ||
+        this == SUNSET ||
+        this == METALLIC ||
+        this == LASER
 }
 
 enum class ElementAnimation(val label: String) {
@@ -105,20 +302,77 @@ enum class StudioToolMode(val label: String) {
   SELECT("Select"),
   DIRECT_SELECT("Direct"),
   PEN("Pen"),
+  ADD_ANCHOR_POINT("Add Anchor Point"),
+  DELETE_ANCHOR_POINT("Delete Anchor Point"),
+  ANCHOR_POINT("Anchor Point"),
   CURVATURE("Curvature"),
-  TEXT_TOOL("Text"),
+  TEXT_TOOL("Type"),
+  AREA_TYPE_TOOL("Area Type"),
+  TYPE_ON_PATH_TOOL("Type on a Path"),
+  VERTICAL_TYPE_TOOL("Vertical Type"),
+  VERTICAL_AREA_TYPE_TOOL("Vertical Area Type"),
+  VERTICAL_TYPE_ON_PATH_TOOL("Vertical Type on Path"),
+  TOUCH_TYPE_TOOL("Touch Type"),
   LINE_TOOL("Line"),
   SHAPE_TOOL("Shape"),
   PAINT_BRUSH("Paint"),
   PENCIL("Pencil"),
   ERASER("Eraser"),
   ROTATE_TOOL("Rotate"),
+  REFLECT_TOOL("Reflect"),
   STICKY_NOTE("Note"),
   GRADIENT_TOOL("Gradient"),
   FILL_TOOL("Fill"),
   RULER_TOOL("Rulers"),
   HAND_PAN("Hand"),
   TABLE_TOOL("Table"),
+  MAGIC_WAND("Magic Wand"),
+  WIDTH_TOOL("Width"),
+  WARP_TOOL("Warp"),
+  TWIRL_TOOL("Twirl"),
+  PUCKER_TOOL("Pucker"),
+  BLOAT_TOOL("Bloat"),
+  SCALLOP_TOOL("Scallop"),
+  CRYSTALLIZE_TOOL("Crystallize"),
+  WRINKLE_TOOL("Wrinkle"),
+  SHAPE_BUILDER("Shape Builder"),
+  EYEDROPPER("Eyedropper");
+
+  val isLiquifyTool: Boolean
+    get() =
+      this == WARP_TOOL ||
+        this == TWIRL_TOOL ||
+        this == PUCKER_TOOL ||
+        this == BLOAT_TOOL ||
+        this == SCALLOP_TOOL ||
+        this == CRYSTALLIZE_TOOL ||
+        this == WRINKLE_TOOL
+
+  val isPenFamilyTool: Boolean
+    get() =
+      this == PEN ||
+        this == ADD_ANCHOR_POINT ||
+        this == DELETE_ANCHOR_POINT ||
+        this == ANCHOR_POINT
+
+  val isAnchorEditTool: Boolean
+    get() =
+      this == ADD_ANCHOR_POINT ||
+        this == DELETE_ANCHOR_POINT ||
+        this == ANCHOR_POINT
+
+  val isTypeFamilyTool: Boolean
+    get() =
+      this == TEXT_TOOL ||
+        this == AREA_TYPE_TOOL ||
+        this == TYPE_ON_PATH_TOOL ||
+        this == VERTICAL_TYPE_TOOL ||
+        this == VERTICAL_AREA_TYPE_TOOL ||
+        this == VERTICAL_TYPE_ON_PATH_TOOL ||
+        this == TOUCH_TYPE_TOOL
+
+  val isWarpFamilyTool: Boolean
+    get() = this == WIDTH_TOOL || isLiquifyTool
 }
 
 enum class ExportFormat(
@@ -128,25 +382,17 @@ enum class ExportFormat(
   val subtitle: String,
   val isSuggested: Boolean = false,
 ) {
-  JPG("jpg", "image/jpeg", "JPG", "Best for sharing"),
-  PNG("png", "image/png", "PNG", "Best for complex images, illustrations", isSuggested = true),
-  PDF("pdf", "application/pdf", "PDF", "Best for documents and printing"),
-  SVG("svg", "image/svg+xml", "SVG", "Best for web design and animations"),
-  MP4("mp4", "video/mp4", "MP4 Video", "High quality video"),
-  GIF("gif", "image/gif", "GIF", "Short clip, no sound"),
-  PPTX(
-    "pptx",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "PPTX",
-    "Microsoft PowerPoint document",
-  ),
-  WEBP("webp", "image/webp", "WebP", "Smaller file size for web"),
+  PNG("png", "image/png", "PNG", "Lossless high-resolution image", isSuggested = true),
+  JPG("jpg", "image/jpeg", "JPG", "Max quality photo & print image"),
+  PDF("pdf", "application/pdf", "PDF", "Crisp vector document for printing"),
+  SVG("svg", "image/svg+xml", "SVG", "Editable vector (Adobe Illustrator ready)"),
+  EPS("eps", "application/postscript", "EPS", "Editable PostScript vector (Illustrator ready)"),
 }
 
 enum class ExportQualityOption(val label: String, val qualityPercent: Int) {
-  COMPRESS("Compress", 65),
-  HIGH("High", 96),
-  LIMIT_SIZE("Limit size", 80),
+  COMPRESS("Compress", 78),
+  HIGH("High", 100),
+  LIMIT_SIZE("Limit size", 88),
 }
 
 @Immutable
@@ -176,7 +422,19 @@ data class FontOption(
   val fontFamily: FontFamily by lazy { FontFamily(Font(resId)) }
 }
 
+@Immutable
+data class CustomFontEntry(
+  val key: String,
+  val displayName: String,
+  val filePath: String,
+  val isBangla: Boolean = false,
+)
+
 object StudioFonts {
+  const val CUSTOM_FONT_PREFIX = "custom_file:"
+  private val customComposeCache = java.util.concurrent.ConcurrentHashMap<String, FontFamily>()
+  private val customTypefaceCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Typeface>()
+
   val all: List<FontOption> =
     listOf(
       FontOption("plus_jakarta_sans", "Plus Jakarta Sans", R.font.plus_jakarta_sans),
@@ -208,9 +466,146 @@ object StudioFonts {
       FontOption("atma", "Atma (বাংলা)", R.font.atma, isBangla = true),
       FontOption("galada", "Galada (বাংলা)", R.font.galada, isBangla = true),
       FontOption("mina", "Mina (বাংলা)", R.font.mina, isBangla = true),
+      FontOption("solaiman_lipi", "Solaiman Lipi (বাংলা)", R.font.solaiman_lipi, isBangla = true),
+      FontOption("kalpurush", "Kalpurush (বাংলা)", R.font.kalpurush, isBangla = true),
+      FontOption("siyam_rupali", "Siyam Rupali (বাংলা)", R.font.siyam_rupali, isBangla = true),
+      FontOption("lohit_bengali", "Lohit Bengali (বাংলা)", R.font.lohit_bengali, isBangla = true),
+      FontOption("bornomala", "Bornomala (বাংলা)", R.font.bornomala, isBangla = true),
+      FontOption("bornomala_vintage", "Bornomala Vintage (বাংলা)", R.font.bornomala_vintage, isBangla = true),
+      FontOption("ekushey_lal_sabuj", "Ekushey Lal Sabuj (বাংলা)", R.font.ekushey_lal_sabuj, isBangla = true),
+      FontOption("adorsho_lipi", "Adorsho Lipi (বাংলা)", R.font.adorsho_lipi, isBangla = true),
+      FontOption("charukola", "Charukola (বাংলা)", R.font.charukola, isBangla = true),
+      FontOption("ab_shapla", "AB Shapla (বাংলা)", R.font.ab_shapla, isBangla = true),
+      FontOption("ekushey_mukto", "Ekushey Mukto (বাংলা)", R.font.ekushey_mukto, isBangla = true),
+      FontOption("bensen", "Bensen (বাংলা)", R.font.bensen, isBangla = true),
+      FontOption("bensen_handwriting", "Bensen Handwriting (বাংলা)", R.font.bensen_handwriting, isBangla = true),
+      FontOption("ekushey_saraswatii", "Ekushey Saraswatii (বাংলা)", R.font.ekushey_saraswatii, isBangla = true),
+      FontOption("charu_chandan", "Charu Chandan (বাংলা)", R.font.charu_chandan, isBangla = true),
+      FontOption("ekushey_azad", "Ekushey Azad (বাংলা)", R.font.ekushey_azad, isBangla = true),
+      FontOption("google_sans", "Google Sans (বাংলা)", R.font.google_sans, isBangla = true),
+      FontOption("anek_bangla", "Anek Bangla (বাংলা)", R.font.anek_bangla, isBangla = true),
+      FontOption("hoogli", "Hoogli (বাংলা)", R.font.hoogli, isBangla = true),
+      FontOption("bornoporichay", "Bornoporichay (বাংলা)", R.font.bornoporichay, isBangla = true),
+      FontOption("aikya", "Aikya (বাংলা)", R.font.aikya, isBangla = true),
+      FontOption("kalaa", "Kalaa (বাংলা)", R.font.kalaa, isBangla = true),
+      FontOption("mukti", "Mukti (বাংলা)", R.font.mukti, isBangla = true),
+      FontOption("un_bangla", "UN Bangla (বাংলা)", R.font.un_bangla, isBangla = true),
+      FontOption("tuli", "Tuli (বাংলা)", R.font.tuli, isBangla = true),
+      FontOption("alkatra", "Alkatra (বাংলা)", R.font.alkatra, isBangla = true),
+      FontOption("sapa", "Sapa (বাংলা)", R.font.sapa, isBangla = true),
+      FontOption("somoyer_srot", "Somoyer Srot (বাংলা)", R.font.somoyer_srot, isBangla = true),
+      FontOption("abu_sayed", "Abu Sayed (বাংলা)", R.font.abu_sayed, isBangla = true),
+      FontOption("hadi", "Hadi (বাংলা)", R.font.hadi, isBangla = true),
+      FontOption("hadi_rounded", "Hadi Rounded (বাংলা)", R.font.hadi_rounded, isBangla = true),
+      FontOption("nilima", "Nilima (বাংলা)", R.font.nilima, isBangla = true),
+      FontOption("ekush", "Ekush (বাংলা)", R.font.ekush, isBangla = true),
+      FontOption("ekushey_aloucik", "Ekushey Aloucik (বাংলা)", R.font.ekushey_aloucik, isBangla = true),
     )
 
   fun find(key: String): FontOption = all.firstOrNull { it.key == key } ?: all.first()
+
+  fun customFontsDir(context: android.content.Context): java.io.File =
+    java.io.File(context.filesDir, "custom_fonts").apply { mkdirs() }
+
+  fun customFontKeyForFile(fileName: String): String = "$CUSTOM_FONT_PREFIX$fileName"
+
+  fun listCustomFonts(context: android.content.Context): List<CustomFontEntry> {
+    val dir = customFontsDir(context)
+    return dir.listFiles()
+      ?.filter { file ->
+        file.isFile && (file.extension.equals("ttf", true) || file.extension.equals("otf", true))
+      }
+      ?.sortedByDescending { it.lastModified() }
+      ?.map { file ->
+        val isBangla = file.name.startsWith("bn__")
+        val rawTitle =
+          file.nameWithoutExtension
+            .replace(Regex("^(bn__|en__)"), "")
+            .replace(Regex("_[0-9]{10,}$"), "")
+            .replace('_', ' ')
+            .replace('-', ' ')
+            .trim()
+            .ifBlank { "Custom Font" }
+        CustomFontEntry(
+          key = customFontKeyForFile(file.name),
+          displayName = rawTitle,
+          filePath = file.absolutePath,
+          isBangla = isBangla,
+        )
+      }
+      .orEmpty()
+  }
+
+  fun displayNameForKey(context: android.content.Context, key: String): String {
+    if (key.startsWith(CUSTOM_FONT_PREFIX)) {
+      val name = key.removePrefix(CUSTOM_FONT_PREFIX).substringBeforeLast('.')
+        .replace(Regex("^(bn__|en__)"), "")
+        .replace(Regex("_[0-9]{10,}$"), "")
+        .replace('_', ' ')
+        .replace('-', ' ')
+        .trim()
+      if (name.isNotBlank()) return name
+    }
+    return find(key).displayName
+  }
+
+  fun resolveComposeFontFamily(context: android.content.Context, key: String): FontFamily {
+    if (key.startsWith(CUSTOM_FONT_PREFIX)) {
+      customComposeCache[key]?.let { return it }
+      val fileName = key.removePrefix(CUSTOM_FONT_PREFIX)
+      val file = java.io.File(customFontsDir(context), fileName)
+      if (file.exists() && file.length() > 0L) {
+        val loaded =
+          try {
+            FontFamily(Font(file))
+          } catch (_: Exception) {
+            null
+          }
+        if (loaded != null) {
+          customComposeCache[key] = loaded
+          return loaded
+        }
+      }
+    }
+    return find(key).fontFamily
+  }
+
+  private val bundledTypefaceCache = android.util.LruCache<Int, android.graphics.Typeface>(64)
+
+  fun trimCaches() {
+    bundledTypefaceCache.evictAll()
+    customTypefaceCache.clear()
+  }
+
+  fun resolveAndroidTypeface(context: android.content.Context, key: String): android.graphics.Typeface {
+    if (key.startsWith(CUSTOM_FONT_PREFIX)) {
+      customTypefaceCache[key]?.let { return it }
+      val fileName = key.removePrefix(CUSTOM_FONT_PREFIX)
+      val file = java.io.File(customFontsDir(context), fileName)
+      if (file.exists() && file.length() > 0L) {
+        val loaded =
+          try {
+            android.graphics.Typeface.createFromFile(file)
+          } catch (_: Exception) {
+            null
+          }
+        if (loaded != null) {
+          customTypefaceCache[key] = loaded
+          return loaded
+        }
+      }
+    }
+    val opt = find(key)
+    bundledTypefaceCache.get(opt.resId)?.let { return it }
+    val resolved =
+      try {
+        androidx.core.content.res.ResourcesCompat.getFont(context, opt.resId) ?: android.graphics.Typeface.DEFAULT
+      } catch (_: Exception) {
+        android.graphics.Typeface.DEFAULT
+      }
+    bundledTypefaceCache.put(opt.resId, resolved)
+    return resolved
+  }
 }
 
 @Immutable
@@ -310,6 +705,12 @@ data class TextElement(
   val backgroundCornerRadiusDp: Float = 14f,
   val strokeColorHex: String? = null,
   val strokeWidthDp: Float = 0f,
+  val bulletGlyph: String = "•",
+  val verticalAnchor: TextVerticalAnchor = TextVerticalAnchor.TOP,
+  val textPosition: TextPositionMode = TextPositionMode.NORMAL,
+  val curveDegrees: Float = 0f,
+  val isTextBox: Boolean = false,
+  val isVertical: Boolean = false,
 ) : CanvasElement {
   override fun withBounds(
     x: Float,
@@ -321,8 +722,8 @@ data class TextElement(
     copy(
       x = x,
       y = y,
-      width = width.coerceAtLeast(48f),
-      height = height.coerceAtLeast(36f),
+      width = width.coerceAtLeast(24f),
+      height = height.coerceAtLeast(20f),
       rotationDeg = rotationDeg,
     )
 
@@ -367,17 +768,34 @@ data class TextElement(
 
   fun formattedDisplayText(): String {
     val base = if (isUppercase) text.uppercase() else text
-    return when {
-      isBulletList ->
-        base.lines().joinToString("\n") { line ->
-          if (line.isBlank()) line else "• $line"
-        }
-      isNumberedList ->
-        base.lines().mapIndexed { idx, line ->
-          if (line.isBlank()) line else "${idx + 1}. $line"
-        }.joinToString("\n")
-      else -> base
+    val marker = bulletGlyph.ifBlank { "•" }
+    val withList =
+      when {
+        isBulletList ->
+          base.lines().joinToString("\n") { line ->
+            if (line.isBlank()) line else "$marker $line"
+          }
+        isNumberedList ->
+          base.lines().mapIndexed { idx, line ->
+            if (line.isBlank()) line else "${idx + 1}. $line"
+          }.joinToString("\n")
+        else -> base
+      }
+    if (!isVertical) return withList
+    val clusters = mutableListOf<String>()
+    val iter = java.text.BreakIterator.getCharacterInstance()
+    iter.setText(withList)
+    var start = iter.first()
+    var end = iter.next()
+    while (end != java.text.BreakIterator.DONE) {
+      val g = withList.substring(start, end)
+      if (g != "\n" && g != "\r") {
+        clusters += g
+      }
+      start = end
+      end = iter.next()
     }
+    return clusters.joinToString("\n")
   }
 }
 
@@ -403,7 +821,7 @@ data class ShapeElement(
   override val flipX: Boolean = false,
   override val flipY: Boolean = false,
   val shapeKind: ShapeKind = ShapeKind.RECTANGLE,
-  val fillColorHex: String = "#CBD5E1",
+  val fillColorHex: String = "#B4B4B4",
   val gradientHexEnd: String? = null,
   val gradientStopsHex: List<String> = emptyList(),
   val gradientAngleDeg: Float = 45f,
@@ -414,9 +832,21 @@ data class ShapeElement(
   val cornerRadiusDp: Float = 0f,
   val sides: Int = 6,
   val effect: ElementEffect = ElementEffect.NONE,
+  val effectDirectionDeg: Float = -45f,
+  val effectOffset: Float = 20f,
+  val effectBlur: Float = 10f,
+  val effectTransparency: Float = 30f,
+  val effectIntensity: Float = 40f,
+  val effectColorHex: String = "#000000",
+  val effectSecondaryColorHex: String = "#00FFFF",
   val labelText: String = "",
   val labelColorHex: String = "#0F172A",
   val labelFontSizeSp: Float = 36f,
+  val labelFontFamilyKey: String = "plus_jakarta_sans",
+  val labelIsBold: Boolean = true,
+  val labelIsItalic: Boolean = false,
+  val labelIsUnderline: Boolean = false,
+  val labelIsStrikethrough: Boolean = false,
   val isFrame: Boolean = false,
   val frameImagePath: String? = null,
   val frameOriginalImagePath: String? = null,
@@ -424,6 +854,22 @@ data class ShapeElement(
   val framePreAiEditImagePath: String? = null,
   val frameEnhancedScale: Int = 1,
 ) : CanvasElement {
+  fun supportsEffectPrimaryColor(): Boolean =
+    effect in
+      setOf(
+        ElementEffect.DROP_SHADOW,
+        ElementEffect.GLOW,
+        ElementEffect.ECHO,
+        ElementEffect.GLITCH,
+        ElementEffect.NEON,
+        ElementEffect.RADIOACTIVE,
+        ElementEffect.MIDNIGHT,
+        ElementEffect.LASER,
+        ElementEffect.AURA,
+        ElementEffect.SUNSET,
+      )
+
+  fun supportsEffectSecondaryColor(): Boolean = effect == ElementEffect.GLITCH
   val hasRemovedFrameBackground: Boolean
     get() = isFrame && !frameOriginalImagePath.isNullOrBlank() && frameOriginalImagePath != frameImagePath
 
@@ -490,43 +936,46 @@ data class ShapeElement(
       ShapeKind.HEXAGON -> polygonNodes(6)
       ShapeKind.OCTAGON -> polygonNodes(8)
       ShapeKind.POLYGON -> polygonNodes(sides.coerceIn(3, 12))
-      ShapeKind.STAR -> starNodes(sides.coerceIn(4, 12), 0.21f)
-      ShapeKind.STAR_4 -> starNodes(4, 0.20f)
-      ShapeKind.STAR_8 -> starNodes(8, 0.24f)
-      ShapeKind.BURST -> starNodes(12, 0.34f)
+      ShapeKind.STAR -> TightShapeGeometry.starNodes(sides.coerceIn(4, 12), 0.42f)
+      ShapeKind.STAR_4 -> TightShapeGeometry.starNodes(4, 0.36f)
+      ShapeKind.STAR_8 -> TightShapeGeometry.starNodes(8, 0.46f)
+      ShapeKind.BURST -> TightShapeGeometry.starNodes(14, 0.68f)
       ShapeKind.CROSS -> listOf(
-        VectorAnchorNode(0.35f, 0f), VectorAnchorNode(0.65f, 0f),
-        VectorAnchorNode(0.65f, 0.35f), VectorAnchorNode(1f, 0.35f),
-        VectorAnchorNode(1f, 0.65f), VectorAnchorNode(0.65f, 0.65f),
-        VectorAnchorNode(0.65f, 1f), VectorAnchorNode(0.35f, 1f),
-        VectorAnchorNode(0.35f, 0.65f), VectorAnchorNode(0f, 0.65f),
-        VectorAnchorNode(0f, 0.35f), VectorAnchorNode(0.35f, 0.35f),
+        VectorAnchorNode(0.34f, 0f), VectorAnchorNode(0.66f, 0f),
+        VectorAnchorNode(0.66f, 0.34f), VectorAnchorNode(1f, 0.34f),
+        VectorAnchorNode(1f, 0.66f), VectorAnchorNode(0.66f, 0.66f),
+        VectorAnchorNode(0.66f, 1f), VectorAnchorNode(0.34f, 1f),
+        VectorAnchorNode(0.34f, 0.66f), VectorAnchorNode(0f, 0.66f),
+        VectorAnchorNode(0f, 0.34f), VectorAnchorNode(0.34f, 0.34f),
       )
       ShapeKind.SHIELD -> listOf(
-        VectorAnchorNode(0.1f, 0f),
-        VectorAnchorNode(0.9f, 0f),
-        VectorAnchorNode(0.92f, 0.52f),
-        VectorAnchorNode(0.5f, 1f),
-        VectorAnchorNode(0.08f, 0.52f),
+        VectorAnchorNode(0.5f, 0f),
+        VectorAnchorNode(1f, 0.16f),
+        VectorAnchorNode(0.5f, 1f, handleInDx = 0.26f, handleInDy = -0.16f, handleOutDx = -0.26f, handleOutDy = -0.16f),
+        VectorAnchorNode(0f, 0.16f, handleOutDx = 0f, handleOutDy = 0.42f),
       )
-      ShapeKind.HEART -> listOf(
-        VectorAnchorNode(0.5f, 0.24f, isSmooth = true),
-        VectorAnchorNode(0.86f, 0.1f, isSmooth = true),
-        VectorAnchorNode(0.96f, 0.44f, isSmooth = true),
-        VectorAnchorNode(0.5f, 0.96f),
-        VectorAnchorNode(0.04f, 0.44f, isSmooth = true),
-        VectorAnchorNode(0.14f, 0.1f, isSmooth = true),
+      ShapeKind.HEART -> TightShapeGeometry.heartNodes
+      ShapeKind.WAVE -> TightShapeGeometry.waveNodes
+      ShapeKind.ARCH -> listOf(
+        VectorAnchorNode(0f, 1f),
+        VectorAnchorNode(0f, 0.45f, handleOutDx = 0f, handleOutDy = -0.25f, isSmooth = true),
+        VectorAnchorNode(0.5f, 0f, handleInDx = -0.28f, handleInDy = 0f, handleOutDx = 0.28f, handleOutDy = 0f, isSmooth = true),
+        VectorAnchorNode(1f, 0.45f, handleInDx = 0f, handleInDy = -0.25f, isSmooth = true),
+        VectorAnchorNode(1f, 1f),
       )
-      ShapeKind.CLOUD,
-      ShapeKind.ARCH,
-      ShapeKind.SEMICIRCLE,
-      ShapeKind.WAVE -> listOf(
-        VectorAnchorNode(0f, 0.65f, isSmooth = true),
-        VectorAnchorNode(0.28f, 0.18f, isSmooth = true),
-        VectorAnchorNode(0.68f, 0.22f, isSmooth = true),
-        VectorAnchorNode(1f, 0.65f, isSmooth = true),
-        VectorAnchorNode(0.9f, 0.95f),
-        VectorAnchorNode(0.1f, 0.95f),
+      ShapeKind.SEMICIRCLE -> listOf(
+        VectorAnchorNode(0f, 1f, handleOutDx = 0f, handleOutDy = -0.55f, isSmooth = true),
+        VectorAnchorNode(0.5f, 0f, handleInDx = -0.28f, handleInDy = 0f, handleOutDx = 0.28f, handleOutDy = 0f, isSmooth = true),
+        VectorAnchorNode(1f, 1f, handleInDx = 0f, handleInDy = -0.55f, isSmooth = true),
+      )
+      ShapeKind.CLOUD -> listOf(
+        VectorAnchorNode(0f, 0.66f, isSmooth = true),
+        VectorAnchorNode(0.22f, 0.32f, isSmooth = true),
+        VectorAnchorNode(0.46f, 0f, isSmooth = true),
+        VectorAnchorNode(0.77f, 0.24f, isSmooth = true),
+        VectorAnchorNode(1f, 0.62f, isSmooth = true),
+        VectorAnchorNode(0.82f, 1f),
+        VectorAnchorNode(0.18f, 1f),
       )
       ShapeKind.LINE,
       ShapeKind.DASHED_LINE,
@@ -534,6 +983,20 @@ data class ShapeElement(
         VectorAnchorNode(0f, 0.5f),
         VectorAnchorNode(1f, 0.5f),
       )
+      ShapeKind.ARC_LINE -> listOf(
+        VectorAnchorNode(0.04f, 0.96f, handleOutDx = 0f, handleOutDy = -0.52f, isSmooth = true),
+        VectorAnchorNode(0.96f, 0.04f, handleInDx = -0.52f, handleInDy = 0f, isSmooth = true),
+      )
+      ShapeKind.SPIRAL_LINE -> List(36) { i ->
+        val t = i / 35f
+        val angle = -kotlin.math.PI / 2.0 + t * 3.0 * 2.0 * kotlin.math.PI
+        val r = 0.48 * t
+        VectorAnchorNode(
+          xFraction = 0.5f + (r * kotlin.math.cos(angle)).toFloat(),
+          yFraction = 0.5f + (r * kotlin.math.sin(angle)).toFloat(),
+          isSmooth = true,
+        )
+      }
       ShapeKind.ARROW -> listOf(
         VectorAnchorNode(0f, 0.34f),
         VectorAnchorNode(0.62f, 0.34f),
@@ -572,45 +1035,29 @@ data class ShapeElement(
       )
       ShapeKind.DOUBLE_ARROW -> listOf(
         VectorAnchorNode(0f, 0.5f),
-        VectorAnchorNode(0.26f, 0.1f),
-        VectorAnchorNode(0.26f, 0.34f),
-        VectorAnchorNode(0.74f, 0.34f),
-        VectorAnchorNode(0.74f, 0.1f),
+        VectorAnchorNode(0.25f, 0f),
+        VectorAnchorNode(0.25f, 0.32f),
+        VectorAnchorNode(0.75f, 0.32f),
+        VectorAnchorNode(0.75f, 0f),
         VectorAnchorNode(1f, 0.5f),
-        VectorAnchorNode(0.74f, 0.9f),
-        VectorAnchorNode(0.74f, 0.66f),
-        VectorAnchorNode(0.26f, 0.66f),
-        VectorAnchorNode(0.26f, 0.9f),
+        VectorAnchorNode(0.75f, 1f),
+        VectorAnchorNode(0.75f, 0.68f),
+        VectorAnchorNode(0.25f, 0.68f),
+        VectorAnchorNode(0.25f, 1f),
       )
       ShapeKind.CHEVRON -> listOf(
-        VectorAnchorNode(0f, 0.15f),
-        VectorAnchorNode(0.6f, 0.15f),
+        VectorAnchorNode(0f, 0f),
+        VectorAnchorNode(0.62f, 0f),
         VectorAnchorNode(1f, 0.5f),
-        VectorAnchorNode(0.6f, 0.85f),
-        VectorAnchorNode(0f, 0.85f),
+        VectorAnchorNode(0.62f, 1f),
+        VectorAnchorNode(0f, 1f),
         VectorAnchorNode(0.38f, 0.5f),
       )
+      else -> ShapeGeometry.vectorNodesFor(shapeKind, sides)
     }
   }
 
-  private fun polygonNodes(n: Int): List<VectorAnchorNode> =
-    (0 until n).map { i ->
-      val angle = -kotlin.math.PI / 2.0 + i * 2.0 * kotlin.math.PI / n
-      VectorAnchorNode(
-        xFraction = 0.5f + (0.5f * kotlin.math.cos(angle)).toFloat(),
-        yFraction = 0.5f + (0.5f * kotlin.math.sin(angle)).toFloat(),
-      )
-    }
-
-  private fun starNodes(pts: Int, innerRadius: Float): List<VectorAnchorNode> =
-    (0 until pts * 2).map { i ->
-      val angle = -kotlin.math.PI / 2.0 + i * kotlin.math.PI / pts
-      val r = if (i % 2 == 0) 0.5f else innerRadius
-      VectorAnchorNode(
-        xFraction = 0.5f + (r * kotlin.math.cos(angle)).toFloat(),
-        yFraction = 0.5f + (r * kotlin.math.sin(angle)).toFloat(),
-      )
-    }
+  private fun polygonNodes(n: Int): List<VectorAnchorNode> = TightShapeGeometry.polygonNodes(n)
   override fun withBounds(
     x: Float,
     y: Float,
@@ -1278,5 +1725,199 @@ fun parseHexColor(hex: String, fallback: Color = Color(0xFF4F46E5)): Color {
     parsed
   } catch (_: Exception) {
     fallback
+  }
+}
+
+object TightShapeGeometry {
+
+  fun polygonFractions(sides: Int): List<Pair<Float, Float>> {
+    val n = sides.coerceAtLeast(3)
+    val raw =
+      (0 until n).map { i ->
+        val angle = -kotlin.math.PI / 2.0 + i * 2.0 * kotlin.math.PI / n
+        kotlin.math.cos(angle).toFloat() to kotlin.math.sin(angle).toFloat()
+      }
+    return normalizePairs(raw)
+  }
+
+  fun starFractions(points: Int, innerRatio: Float): List<Pair<Float, Float>> {
+    val p = points.coerceAtLeast(3)
+    val raw =
+      (0 until p * 2).map { i ->
+        val angle = -kotlin.math.PI / 2.0 + i * kotlin.math.PI / p
+        val r = if (i % 2 == 0) 1f else innerRatio
+        (r * kotlin.math.cos(angle)).toFloat() to (r * kotlin.math.sin(angle)).toFloat()
+      }
+    return normalizePairs(raw)
+  }
+
+  private fun normalizePairs(raw: List<Pair<Float, Float>>): List<Pair<Float, Float>> {
+    if (raw.isEmpty()) return raw
+    val minX = raw.minOf { it.first }
+    val maxX = raw.maxOf { it.first }
+    val minY = raw.minOf { it.second }
+    val maxY = raw.maxOf { it.second }
+    val spanX = (maxX - minX).takeIf { it > 1e-5f } ?: 1f
+    val spanY = (maxY - minY).takeIf { it > 1e-5f } ?: 1f
+    return raw.map { (x, y) -> ((x - minX) / spanX) to ((y - minY) / spanY) }
+  }
+
+  fun polygonNodes(sides: Int): List<VectorAnchorNode> =
+    polygonFractions(sides).map { (fx, fy) -> VectorAnchorNode(xFraction = fx, yFraction = fy) }
+
+  fun starNodes(points: Int, innerRatio: Float): List<VectorAnchorNode> =
+    starFractions(points, innerRatio).map { (fx, fy) -> VectorAnchorNode(xFraction = fx, yFraction = fy) }
+
+  val heartNodes: List<VectorAnchorNode> by lazy {
+    val raw =
+      listOf(
+        VectorAnchorNode(
+          xFraction = 0.5f,
+          yFraction = 0.26f,
+          handleInDx = 0f,
+          handleInDy = -0.22f,
+          handleOutDx = 0f,
+          handleOutDy = -0.22f,
+          isSmooth = false,
+        ),
+        VectorAnchorNode(
+          xFraction = 0.06f,
+          yFraction = 0.36f,
+          handleInDx = 0.04f,
+          handleInDy = -0.34f,
+          handleOutDx = -0.04f,
+          handleOutDy = 0.26f,
+          isSmooth = true,
+        ),
+        VectorAnchorNode(
+          xFraction = 0.5f,
+          yFraction = 0.96f,
+          handleInDx = -0.18f,
+          handleInDy = -0.14f,
+          handleOutDx = 0.18f,
+          handleOutDy = -0.14f,
+          isSmooth = false,
+        ),
+        VectorAnchorNode(
+          xFraction = 0.94f,
+          yFraction = 0.36f,
+          handleInDx = 0.04f,
+          handleInDy = 0.26f,
+          handleOutDx = -0.04f,
+          handleOutDy = -0.34f,
+          isSmooth = true,
+        ),
+      )
+    normalizeNodesTightly(raw, isClosed = true)
+  }
+
+  val waveNodes: List<VectorAnchorNode> by lazy {
+    val raw =
+      listOf(
+        VectorAnchorNode(
+          xFraction = 0f,
+          yFraction = 0.45f,
+          handleOutDx = 0.28f,
+          handleOutDy = -0.45f,
+        ),
+        VectorAnchorNode(
+          xFraction = 1f,
+          yFraction = 0.35f,
+          handleInDx = -0.35f,
+          handleInDy = 0.50f,
+        ),
+        VectorAnchorNode(xFraction = 1f, yFraction = 1f),
+        VectorAnchorNode(xFraction = 0f, yFraction = 1f),
+      )
+    normalizeNodesTightly(raw, isClosed = true)
+  }
+
+  /**
+   * Computes exact tight [minX, minY, maxX, maxY] for arbitrary anchor nodes + cubic Bezier handles
+   * using analytical cubic derivative extrema plus quartile fallback samples.
+   */
+  fun computeTightAnchorBounds(nodes: List<VectorAnchorNode>, isClosed: Boolean): FloatArray {
+    if (nodes.isEmpty()) return floatArrayOf(0f, 0f, 0f, 0f)
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+
+    fun include(x: Float, y: Float) {
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
+
+    nodes.forEach { include(it.xFraction, it.yFraction) }
+    val segCount = if (isClosed && nodes.size >= 2) nodes.size else nodes.size - 1
+    for (i in 0 until segCount) {
+      val p0 = nodes[i]
+      val p1 = nodes[(i + 1) % nodes.size]
+      val hasHandles =
+        p0.handleOutDx != 0f || p0.handleOutDy != 0f || p1.handleInDx != 0f || p1.handleInDy != 0f
+      if (!hasHandles) continue
+
+      val x0 = p0.xFraction
+      val y0 = p0.yFraction
+      val x1 = p0.xFraction + p0.handleOutDx
+      val y1 = p0.yFraction + p0.handleOutDy
+      val x2 = p1.xFraction + p1.handleInDx
+      val y2 = p1.yFraction + p1.handleInDy
+      val x3 = p1.xFraction
+      val y3 = p1.yFraction
+
+      val ts = mutableListOf(0.25f, 0.5f, 0.75f)
+      addCubicExtremaT(x0, x1, x2, x3, ts)
+      addCubicExtremaT(y0, y1, y2, y3, ts)
+      for (t in ts) {
+        if (t > 0f && t < 1f) {
+          include(evalCubic(x0, x1, x2, x3, t), evalCubic(y0, y1, y2, y3, t))
+        }
+      }
+    }
+    return floatArrayOf(minX, minY, maxX, maxY)
+  }
+
+  fun normalizeNodesTightly(nodes: List<VectorAnchorNode>, isClosed: Boolean): List<VectorAnchorNode> {
+    val b = computeTightAnchorBounds(nodes, isClosed)
+    val spanX = (b[2] - b[0]).takeIf { it > 1e-5f } ?: 1f
+    val spanY = (b[3] - b[1]).takeIf { it > 1e-5f } ?: 1f
+    return nodes.map { n ->
+      n.copy(
+        xFraction = (n.xFraction - b[0]) / spanX,
+        yFraction = (n.yFraction - b[1]) / spanY,
+        handleInDx = n.handleInDx / spanX,
+        handleInDy = n.handleInDy / spanY,
+        handleOutDx = n.handleOutDx / spanX,
+        handleOutDy = n.handleOutDy / spanY,
+      )
+    }
+  }
+
+  private fun evalCubic(v0: Float, v1: Float, v2: Float, v3: Float, t: Float): Float {
+    val u = 1f - t
+    return u * u * u * v0 + 3f * u * u * t * v1 + 3f * u * t * t * v2 + t * t * t * v3
+  }
+
+  private fun addCubicExtremaT(v0: Float, v1: Float, v2: Float, v3: Float, out: MutableList<Float>) {
+    val a = -v0 + 3f * v1 - 3f * v2 + v3
+    val b = 2f * (v0 - 2f * v1 + v2)
+    val c = v1 - v0
+    if (kotlin.math.abs(a) < 1e-6f) {
+      if (kotlin.math.abs(b) > 1e-6f) {
+        val t = -c / b
+        if (t > 0f && t < 1f) out.add(t)
+      }
+      return
+    }
+    val disc = b * b - 4f * a * c
+    if (disc < 0f) return
+    val sqrtD = kotlin.math.sqrt(disc)
+    val t1 = (-b + sqrtD) / (2f * a)
+    val t2 = (-b - sqrtD) / (2f * a)
+    if (t1 > 0f && t1 < 1f) out.add(t1)
+    if (t2 > 0f && t2 < 1f) out.add(t2)
   }
 }

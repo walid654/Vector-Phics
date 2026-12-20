@@ -1,6 +1,5 @@
 package com.example
 
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -10,9 +9,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -20,21 +22,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.firebase.configureAppCheck
+import com.example.data.preferences.ThemePreferencesRepository
 import com.example.data.repository.DesignRepository
-import com.example.image.BackgroundRemovalEngine
 import com.example.ui.editor.EditorScreen
 import com.example.ui.editor.EditorViewModel
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
-import com.example.ui.photoeditor.PhotoEditorScreen
 import com.example.ui.theme.VectorPhicsTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 const val ROUTE_HOME = "home"
 const val ROUTE_EDITOR = "editor/{designId}"
-const val ROUTE_PHOTO_EDITOR = "photo_editor?path={path}&tool={tool}"
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,23 +71,38 @@ class MainActivity : ComponentActivity() {
     )
 
     setContent { VectorPhicsRoot() }
-
-    lifecycleScope.launch(Dispatchers.IO) {
-      delay(800L)
-      BackgroundRemovalEngine.prefetchSubjectModel(applicationContext)
-    }
   }
 }
 
 @Composable
 fun VectorPhicsRoot() {
-  VectorPhicsTheme(darkTheme = true) {
-    StudioNav()
+  val context = LocalContext.current
+  val themeRepo = remember(context) { ThemePreferencesRepository(context.applicationContext) }
+  val isDarkMode by themeRepo.isDarkMode.collectAsStateWithLifecycle(initialValue = false)
+  val scope = rememberCoroutineScope()
+
+  DisposableEffect(context) {
+    val activity = context as? ComponentActivity
+    activity?.enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+    )
+    onDispose {}
+  }
+
+  VectorPhicsTheme(darkTheme = isDarkMode) {
+    StudioNav(
+      isDarkMode = isDarkMode,
+      onToggleTheme = { scope.launch { themeRepo.setDarkMode(!isDarkMode) } },
+    )
   }
 }
 
 @Composable
-private fun StudioNav() {
+private fun StudioNav(
+  isDarkMode: Boolean,
+  onToggleTheme: () -> Unit,
+) {
   val context = LocalContext.current
   val navController = rememberNavController()
   val repository = remember(context) { DesignRepository(context.applicationContext) }
@@ -111,12 +124,9 @@ private fun StudioNav() {
     composable(ROUTE_HOME) {
       HomeScreen(
         viewModel = homeViewModel,
+        isDarkMode = isDarkMode,
+        onToggleTheme = onToggleTheme,
         onOpenDesign = { designId -> navController.navigate("editor/$designId") },
-        onOpenPhotoEditor = { path, toolHint ->
-          val encPath = Uri.encode(path)
-          val encTool = Uri.encode(toolHint.orEmpty())
-          navController.navigate("photo_editor?path=$encPath&tool=$encTool")
-        },
       )
     }
 
@@ -141,40 +151,6 @@ private fun StudioNav() {
           }
         },
       )
-    }
-
-    composable(
-      route = ROUTE_PHOTO_EDITOR,
-      arguments =
-        listOf(
-          navArgument("path") {
-            type = NavType.StringType
-            defaultValue = ""
-          },
-          navArgument("tool") {
-            type = NavType.StringType
-            defaultValue = ""
-          },
-        ),
-    ) { backStackEntry ->
-      val path = Uri.decode(backStackEntry.arguments?.getString("path").orEmpty())
-      val tool = Uri.decode(backStackEntry.arguments?.getString("tool").orEmpty()).takeIf { it.isNotBlank() }
-      if (path.isBlank()) {
-        navController.popBackStack()
-      } else {
-        PhotoEditorScreen(
-          sourceImagePath = path,
-          initialToolHint = tool,
-          onClose = { navController.popBackStack() },
-          onOpenInDesign = { finalPath ->
-            homeViewModel.createDesignFromImageFile(finalPath, "Edited Photo") { designId ->
-              navController.navigate("editor/$designId") {
-                popUpTo(ROUTE_HOME) { inclusive = false }
-              }
-            }
-          },
-        )
-      }
     }
   }
 }

@@ -39,6 +39,7 @@ enum class ElementsCategory(
   CHARTS("charts", "Charts", "#06B6D4", "#6366F1"),
   TABLES("tables", "Tables", "#F97316", "#EA580C"),
   PHOTOS("photos", "Photos", "#3B82F6", "#2563EB"),
+  MOCKUPS("mockups", "Mockups", "#8B5CF6", "#06B6D4"),
 }
 
 @Immutable
@@ -371,6 +372,16 @@ object ElementsCatalog {
       graphic("cht_metric", "KPI Stat Card", ElementsCategory.CHARTS, "cht_metric", "#4F46E5", "#22C55E", false, "chart", "metric", "stat", "revenue"),
     )
 
+  val mockupItems: List<CatalogItem.GraphicPresetItem> =
+    listOf(
+      graphic("mk_phone", "Phone Screen", ElementsCategory.MOCKUPS, "mk_phone", "#1E293B", "#38BDF8", false, "mockup", "phone", "mobile", "iphone", "device"),
+      graphic("mk_laptop", "Laptop Display", ElementsCategory.MOCKUPS, "mk_laptop", "#334155", "#818CF8", false, "mockup", "laptop", "macbook", "screen", "web"),
+      graphic("mk_tablet", "Tablet Frame", ElementsCategory.MOCKUPS, "mk_tablet", "#1E293B", "#14B8A6", false, "mockup", "tablet", "ipad", "device"),
+      graphic("mk_poster", "Poster Frame", ElementsCategory.MOCKUPS, "mk_poster", "#0F172A", "#E2E8F0", false, "mockup", "poster", "frame", "wall", "print"),
+      graphic("mk_bottle", "Product Bottle", ElementsCategory.MOCKUPS, "mk_bottle", "#0D9488", "#2DD4BF", true, "mockup", "product", "bottle", "packaging"),
+      graphic("mk_card", "Business Card", ElementsCategory.MOCKUPS, "mk_card", "#4F46E5", "#06B6D4", true, "mockup", "card", "brand", "stationery"),
+    )
+
   val allItems: List<CatalogItem> =
     shapeItems +
       graphicItems +
@@ -381,7 +392,8 @@ object ElementsCatalog {
       gridItems +
       stickerItems +
       chartItems +
-      tableItems
+      tableItems +
+      mockupItems
 
   fun itemsForCategory(category: ElementsCategory): List<CatalogItem> =
     when (category) {
@@ -396,6 +408,7 @@ object ElementsCatalog {
       ElementsCategory.CHARTS -> chartItems
       ElementsCategory.TABLES -> tableItems
       ElementsCategory.PHOTOS -> emptyList()
+      ElementsCategory.MOCKUPS -> mockupItems
     }
 
   private val WHITESPACE_REGEX = Regex("\\s+")
@@ -1001,6 +1014,39 @@ object ElementsCatalog {
       "ico_download" -> {
         drawSvgPath("M50 14 V62 M30 44 L50 64 L70 44", stroke)
         drawSvgPath("M18 70 V82 H82 V70", stroke)
+      }
+
+      // --- MOCKUPS ---
+      "mk_phone" -> {
+        canvas.drawRoundRect(RectF(26f * s, 8f * s, 74f * s, 92f * s), 10f * s, 10f * s, fill)
+        canvas.drawRoundRect(RectF(31f * s, 15f * s, 69f * s, 85f * s), 6f * s, 6f * s, fill2)
+        canvas.drawRoundRect(RectF(42f * s, 11f * s, 58f * s, 13.5f * s), 2f * s, 2f * s, fill)
+      }
+      "mk_laptop" -> {
+        canvas.drawRoundRect(RectF(16f * s, 20f * s, 84f * s, 68f * s), 6f * s, 6f * s, fill)
+        canvas.drawRoundRect(RectF(21f * s, 25f * s, 79f * s, 63f * s), 3f * s, 3f * s, fill2)
+        canvas.drawRoundRect(RectF(8f * s, 70f * s, 92f * s, 78f * s), 4f * s, 4f * s, fill)
+      }
+      "mk_tablet" -> {
+        canvas.drawRoundRect(RectF(18f * s, 12f * s, 82f * s, 88f * s), 8f * s, 8f * s, fill)
+        canvas.drawRoundRect(RectF(24f * s, 18f * s, 76f * s, 80f * s), 4f * s, 4f * s, fill2)
+        canvas.drawCircle(50f * s, 84f * s, 2.2f * s, whiteFill)
+      }
+      "mk_poster" -> {
+        canvas.drawRoundRect(RectF(20f * s, 10f * s, 80f * s, 90f * s), 4f * s, 4f * s, fill)
+        canvas.drawRect(RectF(27f * s, 17f * s, 73f * s, 83f * s), fill2)
+        canvas.drawCircle(50f * s, 44f * s, 12f * s, fill)
+      }
+      "mk_bottle" -> {
+        canvas.drawRoundRect(RectF(41f * s, 12f * s, 59f * s, 26f * s), 3f * s, 3f * s, fill2)
+        canvas.drawRoundRect(RectF(32f * s, 26f * s, 68f * s, 88f * s), 10f * s, 10f * s, fill)
+        canvas.drawRoundRect(RectF(37f * s, 42f * s, 63f * s, 68f * s), 4f * s, 4f * s, whiteFill)
+      }
+      "mk_card" -> {
+        canvas.drawRoundRect(RectF(10f * s, 26f * s, 90f * s, 74f * s), 8f * s, 8f * s, fill)
+        canvas.drawCircle(30f * s, 48f * s, 9f * s, fill2)
+        canvas.drawRoundRect(RectF(46f * s, 41f * s, 80f * s, 47f * s), 2f * s, 2f * s, whiteFill)
+        canvas.drawRoundRect(RectF(46f * s, 53f * s, 72f * s, 58f * s), 2f * s, 2f * s, whiteFill)
       }
       else -> canvas.drawCircle(50f * s, 50f * s, 36f * s, fill)
     }

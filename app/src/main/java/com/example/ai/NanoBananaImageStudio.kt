@@ -3,11 +3,17 @@ package com.example.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.media.ExifInterface
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.example.data.firebase.isFirebaseConfigured
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -250,6 +256,17 @@ object NanoBananaImageStudio {
         )
       }
 
+      if (!isFirebaseConfigured(context)) {
+        return@withContext Result.success(
+          createPlaceholderResult(
+            context = context,
+            prompt = cleanPrompt,
+            aspectOption = aspectOption,
+            isEdit = false,
+          )
+        )
+      }
+
       val finalPrompt =
         buildAdCreativePrompt(
           userPrompt = cleanPrompt,
@@ -331,6 +348,17 @@ object NanoBananaImageStudio {
           instruction = cleanInstruction,
           preset = preset,
           onStatusUpdate = onStatusUpdate,
+        )
+      }
+
+      if (!isFirebaseConfigured(context)) {
+        return@withContext Result.success(
+          createPlaceholderResult(
+            context = context,
+            prompt = cleanInstruction,
+            aspectOption = ImageAspectOption.SQUARE_1_1,
+            isEdit = true,
+          )
         )
       }
 
@@ -560,6 +588,60 @@ object NanoBananaImageStudio {
         .trim()
         .take(220)
     return sanitized.ifBlank { "Image request failed. Please try again." }
+  }
+
+  private fun createPlaceholderResult(
+    context: Context,
+    prompt: String,
+    aspectOption: ImageAspectOption,
+    isEdit: Boolean,
+  ): AiCreatedImageResult {
+    val w = aspectOption.widthPx.coerceIn(720, 1280)
+    val h = aspectOption.heightPx.coerceIn(720, 1280)
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val bgPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader =
+          LinearGradient(
+            0f,
+            0f,
+            w.toFloat(),
+            h.toFloat(),
+            intArrayOf(Color.parseColor("#0F172A"), Color.parseColor("#1E1B4B"), Color.parseColor("#0D9488")),
+            null,
+            Shader.TileMode.CLAMP,
+          )
+      }
+    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+
+    val titlePaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = w * 0.055f
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+      }
+    val subPaint =
+      Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CBD5E1")
+        textSize = w * 0.032f
+        textAlign = Paint.Align.CENTER
+      }
+    canvas.drawText("Sample AI Preview", w / 2f, h * 0.44f, titlePaint)
+    canvas.drawText("Enable Firebase for Gemini AI generation", w / 2f, h * 0.52f, subPaint)
+    canvas.drawText(prompt.take(36), w / 2f, h * 0.59f, subPaint)
+
+    val outFile = saveStudioBitmap(context, bmp, prefix = "sample_placeholder")
+    bmp.recycle()
+    return AiCreatedImageResult(
+      filePath = outFile.absolutePath,
+      width = w,
+      height = h,
+      promptUsed = prompt,
+      isEdit = isEdit,
+      engineLabel = "Sample Placeholder (Firebase Required)",
+    )
   }
 
   private fun isNetworkAvailable(context: Context): Boolean {

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import com.example.data.firebase.isFirebaseConfigured
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.content
@@ -335,7 +336,7 @@ object FreeAiImageClient {
       val failureReasons = mutableListOf<String>()
       try {
         onStatusUpdate("Optimizing prompt & connecting to Free Fast Cloud…")
-        val enrichedPrompt = buildFreeStudioPrompt(cleanPrompt, preset, aspectOption, leaveCopySafeSpace)
+        val enrichedPrompt = buildFreeStudioPrompt(context, cleanPrompt, preset, aspectOption, leaveCopySafeSpace)
         val (gradioW, gradioH) = gradioDimensionsForAspect(aspectOption)
 
         // Order Hugging Face Spaces putting non-cooled-down servers first
@@ -501,7 +502,7 @@ object FreeAiImageClient {
           }
 
         val presetHint = preset?.takeIf { it != AdCreativePreset.FREEFORM }?.promptDirective.orEmpty()
-        val optimizedInstruction = translateOrPolishEditInstruction(cleanInstruction)
+        val optimizedInstruction = translateOrPolishEditInstruction(context, cleanInstruction)
         val fullPrompt =
           buildString {
             append(optimizedInstruction)
@@ -628,19 +629,24 @@ object FreeAiImageClient {
     }
 
   private suspend fun buildFreeStudioPrompt(
+    context: Context,
     userPrompt: String,
     preset: AdCreativePreset,
     aspectOption: ImageAspectOption,
     leaveCopySafeSpace: Boolean,
   ): String {
     val enhancedBase =
-      try {
-        withTimeout(4_500L) {
-          val raw = promptOptimizerModel.generateContent(userPrompt).text?.trim().orEmpty()
-          raw.takeIf { it.length in 10..400 }
-        }
-      } catch (_: Exception) {
+      if (!isFirebaseConfigured(context)) {
         null
+      } else {
+        try {
+          withTimeout(4_500L) {
+            val raw = promptOptimizerModel.generateContent(userPrompt).text?.trim().orEmpty()
+            raw.takeIf { it.length in 10..400 }
+          }
+        } catch (_: Exception) {
+          null
+        }
       } ?: userPrompt
 
     return NanoBananaImageStudio.buildAdCreativePrompt(
@@ -651,7 +657,11 @@ object FreeAiImageClient {
     )
   }
 
-  private suspend fun translateOrPolishEditInstruction(instruction: String): String {
+  private suspend fun translateOrPolishEditInstruction(
+    context: Context,
+    instruction: String,
+  ): String {
+    if (!isFirebaseConfigured(context)) return instruction
     return try {
       withTimeout(4_000L) {
         val raw =

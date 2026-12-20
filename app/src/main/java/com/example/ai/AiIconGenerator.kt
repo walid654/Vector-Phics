@@ -13,6 +13,7 @@ import android.graphics.Shader
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
+import com.example.data.firebase.isFirebaseConfigured
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -246,6 +247,41 @@ object AiIconGenerator {
     }
 
     val keyword = normalizeIconKeyword(cleanRaw)
+
+    if (!isFirebaseConfigured(context)) {
+      onStatusUpdate("Firebase not enabled — creating sample placeholder icon…")
+      val sampleSpec =
+        AiIconVectorSpec(
+          title = "${keyword.toDisplayTitle()} (Sample)",
+          paths =
+            listOf(
+              AiIconPathSpec(
+                d = "M 50 12 C 71 12 88 29 88 50 C 88 71 71 88 50 88 C 29 88 12 71 12 50 C 12 29 29 12 50 12 Z",
+                fillHex = "#4F46E5",
+                gradientEndHex = "#06B6D4",
+                gradientAngleDeg = 135f,
+              ),
+              AiIconPathSpec(
+                d = "M 50 25 L 57 42 L 75 44 L 61 56 L 65 74 L 50 64 L 35 74 L 39 56 L 25 44 L 43 42 Z",
+                fillHex = "#FFFFFF",
+                opacity = 0.94f,
+              ),
+            ),
+        )
+      val outFile =
+        withContext(Dispatchers.IO) {
+          val dir = File(context.filesDir, "ai_icons").apply { mkdirs() }
+          val target = File(dir, "sample_icon_${System.currentTimeMillis()}.png")
+          renderVectorSpecToFile(target, sampleSpec, OUTPUT_SIZE_PX)
+          target
+        }
+      return Result.success(
+        AiGeneratedIconResult(
+          title = sampleSpec.title,
+          filePath = outFile.absolutePath,
+        )
+      )
+    }
 
     // 1. Try native Gemini Image Studio models first (Blaze tier / image endpoint)
     val studioBitmap =

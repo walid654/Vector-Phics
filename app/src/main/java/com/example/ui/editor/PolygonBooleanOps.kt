@@ -4,7 +4,10 @@ import android.graphics.Matrix
 import android.graphics.PointF
 import com.example.model.CanvasElement
 import com.example.model.ShapeElement
+import com.example.model.ShapeGeometry
 import com.example.model.ShapeKind
+import com.example.model.TightShapeGeometry
+import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorIconPrimitiveKind
 import com.example.model.VectorPathElement
@@ -419,12 +422,7 @@ internal object PolygonBooleanOps {
         listOf(roundRectPoly(0f, 0f, w, h, r))
       }
       ShapeKind.PILL -> listOf(roundRectPoly(0f, 0f, w, h, min(w, h) / 2f))
-      ShapeKind.CIRCLE -> {
-        val d = min(w, h)
-        val ox = (w - d) / 2f
-        val oy = (h - d) / 2f
-        listOf(ovalPoly(ox, oy, ox + d, oy + d, 48))
-      }
+      ShapeKind.CIRCLE -> listOf(ovalPoly(0f, 0f, w, h, 48))
       ShapeKind.OVAL -> listOf(ovalPoly(0f, 0f, w, h, 48))
       ShapeKind.TRIANGLE -> listOf(listOf(PointF(w / 2f, 0f), PointF(w, h), PointF(0f, h)))
       ShapeKind.DIAMOND ->
@@ -441,21 +439,13 @@ internal object PolygonBooleanOps {
       ShapeKind.STAR_4 -> listOf(starPoly(w, h, 4, 0.36f))
       ShapeKind.STAR_8 -> listOf(starPoly(w, h, 8, 0.46f))
       ShapeKind.BURST -> listOf(starPoly(w, h, 14, 0.68f))
-      ShapeKind.HEART -> {
-        val pts = mutableListOf<PointF>()
-        pts.add(PointF(w * 0.5f, h * 0.26f))
-        sampleCubic(w * 0.5f, h * 0.26f, w * 0.5f, h * 0.04f, w * 0.1f, h * 0.02f, w * 0.06f, h * 0.36f, 14, pts)
-        sampleCubic(w * 0.06f, h * 0.36f, w * 0.02f, h * 0.62f, w * 0.32f, h * 0.82f, w * 0.5f, h * 0.96f, 14, pts)
-        sampleCubic(w * 0.5f, h * 0.96f, w * 0.68f, h * 0.82f, w * 0.98f, h * 0.62f, w * 0.94f, h * 0.36f, 14, pts)
-        sampleCubic(w * 0.94f, h * 0.36f, w * 0.9f, h * 0.02f, w * 0.5f, h * 0.04f, w * 0.5f, h * 0.26f, 14, pts)
-        listOf(pts)
-      }
+      ShapeKind.HEART -> sampleNodesToPolygons(TightShapeGeometry.heartNodes, w, h)
       ShapeKind.CLOUD -> {
         val parts = listOf(
-          listOf(ovalPoly(w * 0.05f, h * 0.42f, w * 0.46f, h * 0.86f, 24)),
-          listOf(ovalPoly(w * 0.22f, h * 0.16f, w * 0.68f, h * 0.68f, 24)),
-          listOf(ovalPoly(w * 0.52f, h * 0.32f, w * 0.95f, h * 0.84f, 24)),
-          listOf(roundRectPoly(w * 0.16f, h * 0.56f, w * 0.86f, h * 0.86f, h * 0.15f)),
+          listOf(ovalPoly(0f, h * 0.32f, w * 0.44f, h, 24)),
+          listOf(ovalPoly(w * 0.20f, 0f, w * 0.72f, h * 0.64f, 24)),
+          listOf(ovalPoly(w * 0.54f, h * 0.24f, w, h, 24)),
+          listOf(roundRectPoly(w * 0.18f, h * 0.52f, w * 0.82f, h, h * 0.24f)),
         )
         combinePolygons(parts, PathfinderOp.UNITE)
       }
@@ -470,15 +460,15 @@ internal object PolygonBooleanOps {
         )
       )
       ShapeKind.SHIELD -> {
-        val pts = mutableListOf(PointF(w * 0.5f, 0f), PointF(w * 0.94f, h * 0.16f))
-        sampleCubic(w * 0.94f, h * 0.16f, w * 0.94f, h * 0.58f, w * 0.74f, h * 0.84f, w * 0.5f, h, 14, pts)
-        sampleCubic(w * 0.5f, h, w * 0.26f, h * 0.84f, w * 0.06f, h * 0.58f, w * 0.06f, h * 0.16f, 14, pts)
+        val pts = mutableListOf(PointF(w * 0.5f, 0f), PointF(w, h * 0.16f))
+        sampleCubic(w, h * 0.16f, w, h * 0.58f, w * 0.76f, h * 0.84f, w * 0.5f, h, 14, pts)
+        sampleCubic(w * 0.5f, h, w * 0.24f, h * 0.84f, 0f, h * 0.58f, 0f, h * 0.16f, 14, pts)
         listOf(pts)
       }
       ShapeKind.CRESCENT -> {
         val outer = listOf(ovalPoly(0f, 0f, w, h, 40))
         val inner = listOf(ovalPoly(w * 0.28f, -h * 0.06f, w * 1.12f, h * 0.94f, 40))
-        combinePolygons(listOf(outer, inner), PathfinderOp.SUBTRACT)
+        normalizeRingsToBox(combinePolygons(listOf(outer, inner), PathfinderOp.SUBTRACT), w, h)
       }
       ShapeKind.RING -> {
         val outer = ovalPoly(0f, 0f, w, h, 40)
@@ -493,16 +483,10 @@ internal object PolygonBooleanOps {
       }
       ShapeKind.SEMICIRCLE -> {
         val pts = mutableListOf(PointF(0f, h))
-        sampleArc(w / 2f, h, w / 2f, h * 0.92f, 180f, 180f, 24, pts)
+        sampleArc(w / 2f, h, w / 2f, h, 180f, 180f, 24, pts)
         listOf(pts)
       }
-      ShapeKind.WAVE -> {
-        val pts = mutableListOf(PointF(0f, h * 0.45f))
-        sampleCubic(0f, h * 0.45f, w * 0.28f, 0f, w * 0.65f, h * 0.85f, w, h * 0.35f, 18, pts)
-        pts.add(PointF(w, h))
-        pts.add(PointF(0f, h))
-        listOf(pts)
-      }
+      ShapeKind.WAVE -> sampleNodesToPolygons(TightShapeGeometry.waveNodes, w, h)
       ShapeKind.ARROW -> {
         val st = h * 0.34f; val sb = h * 0.66f; val hs = w * 0.62f
         listOf(listOf(PointF(0f, st), PointF(hs, st), PointF(hs, 0f), PointF(w, h / 2f), PointF(hs, h), PointF(hs, sb), PointF(0f, sb)))
@@ -520,24 +504,48 @@ internal object PolygonBooleanOps {
         listOf(listOf(PointF(sl, 0f), PointF(sr, 0f), PointF(sr, hs), PointF(w, hs), PointF(w / 2f, h), PointF(0f, hs), PointF(sl, hs)))
       }
       ShapeKind.DOUBLE_ARROW -> {
-        val st = h * 0.34f; val sb = h * 0.66f
+        val st = h * 0.32f; val sb = h * 0.68f
         listOf(
           listOf(
-            PointF(0f, h / 2f), PointF(w * 0.25f, h * 0.1f), PointF(w * 0.25f, st),
-            PointF(w * 0.75f, st), PointF(w * 0.75f, h * 0.1f), PointF(w, h / 2f),
-            PointF(w * 0.75f, h * 0.9f), PointF(w * 0.75f, sb), PointF(w * 0.25f, sb),
-            PointF(w * 0.25f, h * 0.9f),
+            PointF(0f, h / 2f), PointF(w * 0.25f, 0f), PointF(w * 0.25f, st),
+            PointF(w * 0.75f, st), PointF(w * 0.75f, 0f), PointF(w, h / 2f),
+            PointF(w * 0.75f, h), PointF(w * 0.75f, sb), PointF(w * 0.25f, sb),
+            PointF(w * 0.25f, h),
           )
         )
       }
       ShapeKind.CHEVRON ->
-        listOf(listOf(PointF(0f, h * 0.15f), PointF(w * 0.62f, h * 0.15f), PointF(w, h / 2f), PointF(w * 0.62f, h * 0.85f), PointF(0f, h * 0.85f), PointF(w * 0.38f, h / 2f)))
+        listOf(listOf(PointF(0f, 0f), PointF(w * 0.62f, 0f), PointF(w, h / 2f), PointF(w * 0.62f, h), PointF(0f, h), PointF(w * 0.38f, h / 2f)))
       ShapeKind.SPEECH_BUBBLE -> {
         val bodyH = h * 0.78f
         val r = max(min(w, bodyH) * 0.16f, shape.cornerRadiusDp * 2f).coerceAtMost(min(w, bodyH) / 2f)
         val body = listOf(roundRectPoly(0f, 0f, w, bodyH, r))
         val tail = listOf(listOf(PointF(w * 0.22f, bodyH - 2f), PointF(w * 0.14f, h), PointF(w * 0.38f, bodyH - 2f)))
         combinePolygons(listOf(body, tail), PathfinderOp.UNITE)
+      }
+      else -> {
+        val aPath =
+          ShapeGeometry.buildAndroidPath(
+            kind = shape.shapeKind,
+            w = w,
+            h = h,
+            cornerRadiusDp = shape.cornerRadiusDp,
+            sides = shape.sides,
+            scale = 1f,
+          ) ?: return emptyList()
+        val pm = android.graphics.PathMeasure(aPath, false)
+        val rings = mutableListOf<List<PointF>>()
+        val pos = FloatArray(2)
+        do {
+          val len = pm.length
+          if (len > 2f) {
+            val pts = (0..48).mapNotNull { i ->
+              if (pm.getPosTan(len * i / 48f, pos, null)) PointF(pos[0], pos[1]) else null
+            }
+            if (pts.size >= 3) rings.add(pts)
+          }
+        } while (pm.nextContour())
+        rings
       }
     }
   }
@@ -632,24 +640,50 @@ internal object PolygonBooleanOps {
     }
   }
 
-  private fun regularPolygonPoly(w: Float, h: Float, sides: Int): List<PointF> {
-    val cx = w / 2f
-    val cy = h / 2f
-    return (0 until sides).map { i ->
-      val a = -PI / 2.0 + i * 2.0 * PI / sides
-      PointF(cx + (cx * cos(a)).toFloat(), cy + (cy * sin(a)).toFloat())
+  private fun sampleNodesToPolygons(nodes: List<VectorAnchorNode>, w: Float, h: Float): List<List<PointF>> {
+    if (nodes.isEmpty()) return emptyList()
+    val pts = mutableListOf(PointF(nodes.first().xFraction * w, nodes.first().yFraction * h))
+    for (i in nodes.indices) {
+      val p0 = nodes[i]
+      val p1 = nodes[(i + 1) % nodes.size]
+      val x1 = p1.xFraction * w
+      val y1 = p1.yFraction * h
+      val hasHandles = p0.handleOutDx != 0f || p0.handleOutDy != 0f || p1.handleInDx != 0f || p1.handleInDy != 0f
+      if (hasHandles) {
+        sampleCubic(
+          p0.xFraction * w, p0.yFraction * h,
+          (p0.xFraction + p0.handleOutDx) * w, (p0.yFraction + p0.handleOutDy) * h,
+          (p1.xFraction + p1.handleInDx) * w, (p1.yFraction + p1.handleInDy) * h,
+          x1, y1,
+          14,
+          pts,
+        )
+      } else if (i < nodes.size - 1) {
+        pts.add(PointF(x1, y1))
+      }
+    }
+    return listOf(pts)
+  }
+
+  private fun normalizeRingsToBox(rings: List<List<PointF>>, w: Float, h: Float): List<List<PointF>> {
+    val all = rings.flatten()
+    if (all.isEmpty()) return rings
+    val minX = all.minOf { it.x }
+    val maxX = all.maxOf { it.x }
+    val minY = all.minOf { it.y }
+    val maxY = all.maxOf { it.y }
+    val bw = (maxX - minX).takeIf { it > 0.5f } ?: return rings
+    val bh = (maxY - minY).takeIf { it > 0.5f } ?: return rings
+    return rings.map { ring ->
+      ring.map { pt -> PointF((pt.x - minX) / bw * w, (pt.y - minY) / bh * h) }
     }
   }
 
-  private fun starPoly(w: Float, h: Float, points: Int, innerRatio: Float): List<PointF> {
-    val cx = w / 2f
-    val cy = h / 2f
-    return (0 until points * 2).map { i ->
-      val a = -PI / 2.0 + i * PI / points
-      val rScale = if (i % 2 == 0) 1f else innerRatio
-      PointF(cx + (cx * rScale * cos(a)).toFloat(), cy + (cy * rScale * sin(a)).toFloat())
-    }
-  }
+  private fun regularPolygonPoly(w: Float, h: Float, sides: Int): List<PointF> =
+    TightShapeGeometry.polygonFractions(sides).map { (fx, fy) -> PointF(fx * w, fy * h) }
+
+  private fun starPoly(w: Float, h: Float, points: Int, innerRatio: Float): List<PointF> =
+    TightShapeGeometry.starFractions(points, innerRatio).map { (fx, fy) -> PointF(fx * w, fy * h) }
 
   private fun sampleArc(
     cx: Float,

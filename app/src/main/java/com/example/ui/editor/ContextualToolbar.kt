@@ -1,6 +1,17 @@
 package com.example.ui.editor
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -53,6 +65,7 @@ import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.FlipToBack
 import androidx.compose.material.icons.rounded.FlipToFront
 import androidx.compose.material.icons.rounded.FormatAlignCenter
+import androidx.compose.material.icons.rounded.FormatAlignJustify
 import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.FormatItalic
@@ -78,12 +91,16 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RoundedCorner
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Timeline
 import androidx.compose.material.icons.rounded.Title
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignCenter
+import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Widgets
@@ -96,12 +113,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -118,17 +139,26 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -142,22 +172,36 @@ import com.example.model.ElementAnimation
 import com.example.model.ElementBlendMode
 import com.example.model.ElementEffect
 import com.example.model.ImageElement
+import com.example.model.ShapeCategory
 import com.example.model.ShapeElement
 import com.example.model.ShapeKind
 import com.example.model.StrokeStyle
 import com.example.model.StudioFonts
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.model.TextElement
+import com.example.model.TextMetricsHelper
+import com.example.model.TextPositionMode
+import com.example.model.TextVerticalAnchor
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
 import com.example.model.parseHexColor
 import com.example.ui.components.drawVectorShape
+import com.example.ui.theme.ElectricIndigo
+import com.example.ui.theme.IndigoBorder
+import com.example.ui.theme.IndigoCard
+import com.example.ui.theme.IndigoDeep
+import com.example.ui.theme.IndigoTint
+import com.example.ui.theme.LocalStudioPalette
 import com.example.ui.theme.StudioSwatchHexes
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TealContainerLight
 import com.example.ui.theme.TealOnContainerLight
 import com.example.ui.theme.TealPrimary
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private data class GradientPreset(val startHex: String, val endHex: String)
@@ -178,6 +222,7 @@ fun BottomContextualDock(
   onOpenSheet: (ContextSheet?) -> Unit,
   onOpenMoreModal: () -> Unit,
   onEditText: (TextElement) -> Unit,
+  onEditShape: (ShapeElement) -> Unit = {},
   onPickFrameImage: (String) -> Unit,
   onSelectShapeEditTool: (StudioToolMode) -> Unit,
   onUpdateGradient: (String?, String?, Float?, List<String>, Boolean) -> Unit,
@@ -213,6 +258,8 @@ fun BottomContextualDock(
   onToggleElementLock: (String) -> Unit,
   onCopy: () -> Unit,
   onPaste: () -> Unit,
+  onCopyStyle: () -> Unit = {},
+  onPasteStyle: () -> Unit = {},
   onDuplicate: () -> Unit,
   onDelete: () -> Unit,
   onChangeToFrame: () -> Unit,
@@ -220,16 +267,12 @@ fun BottomContextualDock(
   onToggleMultiSelect: () -> Unit,
   onToggleGroup: () -> Unit,
   onToggleLock: () -> Unit,
-  onRemoveBackground: () -> Unit,
-  onRestoreOriginalBackground: () -> Unit,
-  onEnhanceImage: (Int, EnhancePreset) -> Unit,
-  onRestorePreEnhanceImage: () -> Unit,
-  onAiEditImage: (String, AdCreativePreset?) -> Unit = { _, _ -> },
-  onRestorePreAiEditImage: () -> Unit = {},
-  onClearAiImageError: () -> Unit = {},
   onApplyPathfinder: (PathfinderOp) -> Unit = {},
   onReflect: (ReflectDirection, Float) -> Unit = { _, _ -> },
   onFlipInPlace: (Boolean, Boolean) -> Unit = { _, _ -> },
+  onSelectStudioTool: (StudioToolMode) -> Unit = {},
+  onSetBrushColor: (String) -> Unit = {},
+  onSetBrushWidth: (Float) -> Unit = {},
   onClearSelection: () -> Unit,
 ) {
   val selected = uiState.selectedElements
@@ -247,6 +290,8 @@ fun BottomContextualDock(
       onDismiss = { onOpenSheet(null) },
       onCopy = onCopy,
       onPaste = onPaste,
+      onCopyStyle = onCopyStyle,
+      onPasteStyle = onPasteStyle,
       onDuplicate = onDuplicate,
       onDelete = onDelete,
       onChangeToFrame = onChangeToFrame,
@@ -257,421 +302,387 @@ fun BottomContextualDock(
       onAlign = onAlign,
       onUpdateMetadata = onUpdateMetadata,
       onToggleLock = onToggleLock,
-      onRemoveBackground = onRemoveBackground,
-      onRestoreOriginalBackground = onRestoreOriginalBackground,
-      onOpenEnhanceSheet = { onOpenSheet(ContextSheet.ENHANCE) },
-      onRestorePreEnhanceImage = onRestorePreEnhanceImage,
-      onOpenAiEditSheet = { onOpenSheet(ContextSheet.AI_EDIT) },
-      onRestorePreAiEditImage = onRestorePreAiEditImage,
       onOpenPathfinderSheet = { onOpenSheet(ContextSheet.PATHFINDER) },
       onOpenReflectSheet = { onOpenSheet(ContextSheet.REFLECT) },
     )
     return
   }
 
-  // Light Studio Inspector Dock matching reference mockup (image_4589d91f):
-  // Drag handle + outlined pill tabs at top, active inspector sub-panel directly below inside the same rounded-top white sheet.
-  Surface(
-    color = Color.White,
-    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-    shadowElevation = 12.dp,
-    tonalElevation = 0.dp,
-    modifier =
-      Modifier.fillMaxWidth()
-        .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
+  val palette = LocalStudioPalette.current
+  val isToolsStripOpen = selected.isNotEmpty() && !allLocked && sheet == ContextSheet.TOOLS
+  val hasOpenSubPanel =
+    selected.isNotEmpty() &&
+      sheet != null &&
+      sheet != ContextSheet.TOOLS &&
+      primary != null &&
+      (!allLocked || sheet == ContextSheet.LAYERS)
+
+  val prefersReducedMotion = rememberEditorPrefersReducedMotion()
+
+  // Neo-brutalist floating bottom toolbar + optional neo-brutalist SubPanel drawer below
+  Column(
+    modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-      horizontalAlignment = Alignment.CenterHorizontally,
+    // Neo-brutalist floating bar matching Tools tray & Bottom dock
+    Row(
+      modifier =
+        Modifier
+          .padding(horizontal = 12.dp, vertical = 10.dp)
+          .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
+          .background(NeoEdWhite, RoundedCornerShape(20.dp))
+          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp))
+          .horizontalScroll(rememberScrollState())
+          .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 9.dp)
+          .testTag("floating_bottom_context_pill"),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Top drag handle
-      Box(
-        modifier =
-          Modifier.padding(top = 10.dp, bottom = 6.dp)
-            .width(38.dp)
-            .height(4.dp)
-            .clip(RoundedCornerShape(99.dp))
-            .background(Color(0xFFCBD5E1))
-            .clickable { if (sheet != null) onOpenSheet(null) else onClearSelection() }
-      )
-
-      // Pill Tabs Row matching [ Color ] [ Stroke ] [ Layers ] [ Effects ] ...
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Row(
-          modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (allLocked) {
-            StripActionItem(
-              Icons.Rounded.Layers,
-              "Layers",
-              sheet == ContextSheet.LAYERS,
-            ) { onOpenSheet(ContextSheet.LAYERS) }
-          } else {
-            val isImageOrFrame =
-              selected.size == 1 &&
-                (primary is ImageElement || (primary is ShapeElement && primary.isFrame && !primary.frameImagePath.isNullOrBlank()))
-
-            // Primary Color / Border pill first (matching mockup!)
+        if (allLocked) {
+          PillTextButton(
+            label = "Layer",
+            selected = sheet == ContextSheet.LAYERS,
+            testTag = "ctx_layer_button",
+            onClick = { onOpenSheet(ContextSheet.LAYERS) },
+          )
+        } else if (selected.size == 1 && primary is TextElement) {
+          val textGradColors =
             when {
-              selected.size == 1 && primary is ShapeElement -> {
-                val shapeGradColors =
-                  when {
-                    primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-                    !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
-                    else -> emptyList()
-                  }
-                StripColorChip(
-                  hex = primary.fillColorHex,
-                  gradientStopsHex = shapeGradColors,
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              selected.size == 1 && primary is VectorPathElement -> {
-                val vecGradColors =
-                  when {
-                    primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-                    !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex ?: "#0D9488", primary.gradientHexEnd)
-                    else -> emptyList()
-                  }
-                StripColorChip(
-                  hex = primary.fillColorHex ?: primary.strokeColorHex,
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                  gradientStopsHex = vecGradColors,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              selected.size == 1 && primary is TextElement -> {
-                val textGradColors =
-                  when {
-                    primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-                    !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.colorHex, primary.gradientHexEnd)
-                    else -> emptyList()
-                  }
-                StripColorChip(
-                  hex = primary.colorHex,
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                  gradientStopsHex = textGradColors,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              selected.size == 1 && primary is ImageElement -> {
-                StripActionItem(
-                  Icons.Rounded.AutoFixHigh,
-                  if (uiState.isRemovingBackground) "Removing…" else "BG Remover",
-                  false,
-                  onRemoveBackground,
-                )
-                StripActionItem(
-                  Icons.Rounded.HighQuality,
-                  when {
-                    uiState.isEnhancingImage -> "Enhancing…"
-                    primary.hasEnhancedImage -> "Enhance ${primary.enhancedScale}×"
-                    else -> "Enhance"
-                  },
-                  sheet == ContextSheet.ENHANCE,
-                ) { onOpenSheet(ContextSheet.ENHANCE) }
-                StripActionItem(
-                  Icons.Rounded.AutoAwesome,
-                  if (uiState.isAiImageBusy) "Editing…" else "AI Edit",
-                  sheet == ContextSheet.AI_EDIT,
-                ) { onOpenSheet(ContextSheet.AI_EDIT) }
-                if (primary.hasRemovedBackground) {
-                  StripActionItem(Icons.Rounded.Refresh, "Restore", false, onRestoreOriginalBackground)
-                }
-                StripColorChip(
-                  hex = primary.borderColorHex,
-                  label = "Border",
-                  selected = sheet == ContextSheet.COLOR,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              selected.size == 1 && primary is TableElement -> {
-                StripColorChip(
-                  hex = primary.fillColorHex,
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              selected.size == 1 && primary is DrawStrokeElement -> {
-                StripColorChip(
-                  hex = primary.colorHex,
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              selected.size == 1 && primary is VectorIconElement -> {
-                val iconGradColors =
-                  when {
-                    primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-                    !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
-                    else -> emptyList()
-                  }
-                StripColorChip(
-                  hex = primary.fillColorHex,
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                  gradientStopsHex = iconGradColors,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
-              else -> {
-                StripColorChip(
-                  hex = "#0D9488",
-                  label = "Color",
-                  selected = sheet == ContextSheet.COLOR,
-                ) { onOpenSheet(ContextSheet.COLOR) }
-              }
+              primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+              !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.colorHex, primary.gradientHexEnd)
+              else -> emptyList()
             }
-
-            // Second core tab: Stroke / Style (matches mockup)
-            if (selected.size == 1 && (primary is ShapeElement || primary is VectorPathElement || primary is ImageElement || primary is TableElement || primary is DrawStrokeElement || primary is VectorIconElement)) {
-              StripActionItem(
-                Icons.Rounded.LineStyle,
-                if (primary is DrawStrokeElement || primary is VectorPathElement || primary is VectorIconElement) "Stroke" else "Style",
-                sheet == ContextSheet.STYLE,
-              ) { onOpenSheet(ContextSheet.STYLE) }
+          PillTextButton(
+            label = "Edit",
+            selected = false,
+            testTag = "ctx_edit_button",
+            onClick = { onEditText(primary) },
+          )
+          PillColorSwatchIconButton(
+            hex = primary.colorHex,
+            gradientStopsHex = textGradColors,
+            contentDescription = "Color",
+            selected = sheet == ContextSheet.COLOR,
+            testTag = "ctx_color_button",
+            onClick = { onOpenSheet(ContextSheet.COLOR) },
+          )
+          PillTextButton(
+            label = "Font",
+            selected = sheet == ContextSheet.FONT,
+            testTag = "ctx_font_button",
+            onClick = { onOpenSheet(ContextSheet.FONT) },
+          )
+          PillTextButton(
+            label = "Size",
+            selected = sheet == ContextSheet.FONT_SIZE,
+            testTag = "ctx_size_button",
+            onClick = { onOpenSheet(ContextSheet.FONT_SIZE) },
+          )
+          PillTextButton(
+            label = "Layer",
+            selected = sheet == ContextSheet.LAYERS,
+            testTag = "ctx_layer_button",
+            onClick = { onOpenSheet(ContextSheet.LAYERS) },
+          )
+          PillTextButton(
+            label = "Format",
+            selected = sheet == ContextSheet.FORMAT,
+            testTag = "ctx_format_button",
+            onClick = { onOpenSheet(ContextSheet.FORMAT) },
+          )
+          PillTextButton(
+            label = if (primary.blendMode != ElementBlendMode.NORMAL) primary.blendMode.label else "Blend",
+            selected = sheet == ContextSheet.BLEND || primary.blendMode != ElementBlendMode.NORMAL,
+            testTag = "ctx_blend_button",
+            onClick = { onOpenSheet(ContextSheet.BLEND) },
+          )
+          PillIconButton(
+            contentDescription = "Transparency",
+            selected = sheet == ContextSheet.TRANSPARENCY,
+            testTag = "ctx_transparency_button",
+            onClick = { onOpenSheet(ContextSheet.TRANSPARENCY) },
+          ) { tint ->
+            PillTransparencyCheckerIcon(tint = tint, modifier = Modifier.size(19.dp))
+          }
+          PillTextButton(
+            label = "Nudge",
+            selected = sheet == ContextSheet.NUDGE,
+            testTag = "ctx_tweak_button",
+            onClick = { onOpenSheet(ContextSheet.NUDGE) },
+          )
+          PillTextButton(
+            label = "More",
+            selected = sheet == ContextSheet.MORE,
+            testTag = "ctx_more_button",
+            onClick = onOpenMoreModal,
+          )
+        } else if (selected.size == 1 && primary is ShapeElement) {
+          val shapeGradStops =
+            when {
+              primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+              !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
+              else -> emptyList()
             }
-
-            // Third core tab: Layers (matches mockup)
-            StripActionItem(
-              Icons.Rounded.Layers,
-              "Layers",
-              sheet == ContextSheet.LAYERS,
-            ) { onOpenSheet(ContextSheet.LAYERS) }
-
-            // Fourth core tab: Effects (matches mockup)
-            if (selected.size == 1 && (primary is ShapeElement || primary is VectorPathElement || primary is TextElement || primary is VectorIconElement)) {
-              StripActionItem(
-                Icons.Rounded.AutoFixHigh,
-                "Effects",
-                sheet == ContextSheet.EFFECTS,
-              ) { onOpenSheet(ContextSheet.EFFECTS) }
+          PillTextButton(
+            label = "Shape",
+            selected = sheet == ContextSheet.SHAPE_SWAP,
+            testTag = "ctx_shape_swap_button",
+            onClick = { onOpenSheet(ContextSheet.SHAPE_SWAP) },
+          )
+          PillTextButton(
+            label = "Edit",
+            selected = false,
+            testTag = "ctx_shape_edit_label_button",
+            onClick = { onEditShape(primary) },
+          )
+          PillColorSwatchIconButton(
+            hex = primary.fillColorHex,
+            gradientStopsHex = shapeGradStops,
+            contentDescription = "Color",
+            selected = sheet == ContextSheet.COLOR,
+            testTag = "ctx_color_button",
+            onClick = { onOpenSheet(ContextSheet.COLOR) },
+          )
+          if (primary.strokeWidthDp > 0.1f) {
+            PillColorSwatchIconButton(
+              hex = primary.strokeColorHex,
+              contentDescription = "Stroke color",
+              selected = sheet == ContextSheet.STROKE_COLOR,
+              testTag = "ctx_stroke_color_button",
+              onClick = { onOpenSheet(ContextSheet.STROKE_COLOR) },
+            )
+          }
+          PillIconButton(
+            contentDescription = "Style",
+            selected = sheet == ContextSheet.STYLE,
+            testTag = "ctx_style_button",
+            onClick = { onOpenSheet(ContextSheet.STYLE) },
+          ) { tint ->
+            PillStyleLinesIcon(tint = tint, modifier = Modifier.size(19.dp))
+          }
+          PillIconButton(
+            contentDescription = "Corners",
+            selected = sheet == ContextSheet.CORNERS,
+            testTag = "ctx_corner_button",
+            onClick = { onOpenSheet(ContextSheet.CORNERS) },
+          ) { tint ->
+            PillCornerRadiusIcon(tint = tint, modifier = Modifier.size(19.dp))
+          }
+          if (primary.supportsEffectPrimaryColor()) {
+            PillColorSwatchIconButton(
+              hex = primary.effectColorHex,
+              contentDescription = "Effect color",
+              selected = sheet == ContextSheet.EFFECT_COLOR,
+              testTag = "ctx_effect_color_button",
+              onClick = { onOpenSheet(ContextSheet.EFFECT_COLOR) },
+            )
+          }
+          if (primary.supportsEffectSecondaryColor()) {
+            PillColorSwatchIconButton(
+              hex = primary.effectSecondaryColorHex,
+              contentDescription = "Effect color 2",
+              selected = sheet == ContextSheet.EFFECT_SECONDARY_COLOR,
+              testTag = "ctx_effect_secondary_color_button",
+              onClick = { onOpenSheet(ContextSheet.EFFECT_SECONDARY_COLOR) },
+            )
+          }
+          SelectionVectorToolButtons(
+            uiState = uiState,
+            sheet = sheet,
+            onSelectShapeEditTool = onSelectShapeEditTool,
+            onSelectStudioTool = onSelectStudioTool,
+          )
+          PillTextButton(
+            label = "Layer",
+            selected = sheet == ContextSheet.LAYERS,
+            testTag = "ctx_layer_button",
+            onClick = { onOpenSheet(ContextSheet.LAYERS) },
+          )
+          PillTextButton(
+            label = if (primary.blendMode != ElementBlendMode.NORMAL) primary.blendMode.label else "Blend",
+            selected = sheet == ContextSheet.BLEND || primary.blendMode != ElementBlendMode.NORMAL,
+            testTag = "ctx_blend_button",
+            onClick = { onOpenSheet(ContextSheet.BLEND) },
+          )
+          PillIconButton(
+            contentDescription = "Transparency",
+            selected = sheet == ContextSheet.TRANSPARENCY,
+            testTag = "ctx_transparency_button",
+            onClick = { onOpenSheet(ContextSheet.TRANSPARENCY) },
+          ) { tint ->
+            PillTransparencyCheckerIcon(tint = tint, modifier = Modifier.size(19.dp))
+          }
+          PillTextButton(
+            label = "Position",
+            selected = sheet == ContextSheet.POSITION,
+            testTag = "ctx_position_button",
+            onClick = { onOpenSheet(ContextSheet.POSITION) },
+          )
+          PillTextButton(
+            label = "Nudge",
+            selected = sheet == ContextSheet.NUDGE,
+            testTag = "ctx_tweak_button",
+            onClick = { onOpenSheet(ContextSheet.NUDGE) },
+          )
+          PillTextButton(
+            label = "More",
+            selected = sheet == ContextSheet.MORE,
+            testTag = "ctx_more_button",
+            onClick = onOpenMoreModal,
+          )
+        } else {
+          // Non-shape non-text single or multi-select elements:
+          val primaryHex =
+            when {
+              selected.size == 1 && primary is VectorPathElement -> primary.fillColorHex ?: primary.strokeColorHex
+              selected.size == 1 && primary is ImageElement -> primary.borderColorHex
+              selected.size == 1 && primary is TableElement -> primary.fillColorHex
+              selected.size == 1 && primary is DrawStrokeElement -> primary.colorHex
+              selected.size == 1 && primary is VectorIconElement -> primary.fillColorHex
+              else -> "#B4B4B4"
             }
-
-            // Frame photo tools if shape frame with image
-            if (selected.size == 1 && primary is ShapeElement && primary.isFrame && !primary.frameImagePath.isNullOrBlank()) {
-              StripActionItem(Icons.Rounded.AutoFixHigh, "BG Remover", false, onRemoveBackground)
-              StripActionItem(
-                Icons.Rounded.HighQuality,
+          val primaryGradStops =
+            when {
+              selected.size == 1 && primary is VectorPathElement ->
                 when {
-                  uiState.isEnhancingImage -> "Enhancing…"
-                  primary.hasEnhancedFrameImage -> "Enhance ${primary.frameEnhancedScale}×"
-                  else -> "Enhance"
-                },
-                sheet == ContextSheet.ENHANCE,
-              ) { onOpenSheet(ContextSheet.ENHANCE) }
-              StripActionItem(
-                Icons.Rounded.AutoAwesome,
-                if (uiState.isAiImageBusy) "Editing…" else "AI Edit",
-                sheet == ContextSheet.AI_EDIT,
-              ) { onOpenSheet(ContextSheet.AI_EDIT) }
-              if (primary.hasRemovedFrameBackground) {
-                StripActionItem(Icons.Rounded.Refresh, "Restore", false, onRestoreOriginalBackground)
-              }
-            }
-
-            // Text-specific quick pills
-            if (selected.size == 1 && primary is TextElement) {
-              StripActionItem(Icons.Rounded.Edit, "Edit", false) { onEditText(primary) }
-              StripActionItem(Icons.Rounded.Title, "Font", sheet == ContextSheet.FONT) {
-                onOpenSheet(ContextSheet.FONT)
-              }
-              StripActionItem(Icons.Rounded.TextFields, "Text styles", sheet == ContextSheet.TEXT_STYLES) {
-                onOpenSheet(ContextSheet.TEXT_STYLES)
-              }
-              StripActionItem(Icons.Rounded.FormatSize, "Font size", sheet == ContextSheet.FONT_SIZE) {
-                onOpenSheet(ContextSheet.FONT_SIZE)
-              }
-              StripActionItem(Icons.Rounded.FormatBold, "Format", sheet == ContextSheet.FORMAT) {
-                onOpenSheet(ContextSheet.FORMAT)
-              }
-              StripActionItem(Icons.Rounded.Tune, "Advanced", sheet == ContextSheet.ADVANCED) {
-                onOpenSheet(ContextSheet.ADVANCED)
-              }
-            }
-
-            // Shape & Path & Multi & Table specific tabs
-            if (selected.size == 1 && primary is ShapeElement) {
-              StripActionItem(Icons.Rounded.Category, "Shape", sheet == ContextSheet.SHAPE_SWAP) {
-                onOpenSheet(ContextSheet.SHAPE_SWAP)
-              }
-              StripActionItem(Icons.Rounded.Edit, "Edit", sheet == ContextSheet.SHAPE_EDIT) {
-                onOpenSheet(ContextSheet.SHAPE_EDIT)
-              }
-              StripActionItem(Icons.Rounded.RoundedCorner, "Corners", sheet == ContextSheet.CORNERS) {
-                onOpenSheet(ContextSheet.CORNERS)
-              }
-              StripActionItem(Icons.Rounded.FormatBold, "Format", sheet == ContextSheet.FORMAT) {
-                onOpenSheet(ContextSheet.FORMAT)
-              }
-              StripActionItem(Icons.Rounded.Tune, "Advanced", sheet == ContextSheet.ADVANCED) {
-                onOpenSheet(ContextSheet.ADVANCED)
-              }
-            } else if (selected.size == 1 && primary is VectorPathElement) {
-              StripActionItem(Icons.Rounded.Edit, "Edit", sheet == ContextSheet.SHAPE_EDIT) {
-                onOpenSheet(ContextSheet.SHAPE_EDIT)
-              }
-              StripActionItem(
-                Icons.Rounded.PanToolAlt,
-                if (uiState.isDirectNodeEditing) "Editing Pts" else "Points",
-                uiState.isDirectNodeEditing,
-              ) {
-                if (uiState.isDirectNodeEditing) onExitNodeEdit()
-                else onSelectShapeEditTool(StudioToolMode.DIRECT_SELECT)
-              }
-              StripActionItem(Icons.Rounded.Tune, "Advanced", sheet == ContextSheet.ADVANCED) {
-                onOpenSheet(ContextSheet.ADVANCED)
-              }
-            } else if (selected.size == 1 && primary is ImageElement) {
-              StripActionItem(Icons.Rounded.RoundedCorner, "Corners", sheet == ContextSheet.CORNERS) {
-                onOpenSheet(ContextSheet.CORNERS)
-              }
-            } else if (selected.size == 1 && primary is TableElement) {
-              StripActionItem(Icons.Rounded.TableChart, "Edit cells", sheet == ContextSheet.TABLE_EDIT) {
-                onOpenSheet(ContextSheet.TABLE_EDIT)
-              }
-            } else if (selected.size > 1) {
-              StripActionItem(
-                Icons.Rounded.GroupWork,
-                if (uiState.isGroupedSelection) "Ungroup" else "Group",
-                false,
-                onToggleGroup,
-              )
-              if (selected.count { !it.isLocked && VectorPathfinderEngine.supportsElement(it) } >= 2) {
-                StripCustomIconActionItem(
-                  label = "Pathfinder",
-                  selected = sheet == ContextSheet.PATHFINDER,
-                  modifier = Modifier.testTag("ctx_pathfinder_button"),
-                  onClick = { onOpenSheet(ContextSheet.PATHFINDER) },
-                ) { tint ->
-                  PathfinderOpGlyph(op = PathfinderOp.UNITE, tint = tint, modifier = Modifier.size(16.dp))
+                  primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+                  !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex ?: "#B4B4B4", primary.gradientHexEnd)
+                  else -> emptyList()
                 }
-              }
+              selected.size == 1 && primary is VectorIconElement ->
+                when {
+                  primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+                  !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
+                  else -> emptyList()
+                }
+              else -> emptyList()
             }
 
-            // Blend, Opacity, Reflect, Position, TWEAK, More (Animation removed as requested)
-            StripCustomIconActionItem(
-              label = if (primary?.blendMode != null && primary.blendMode != ElementBlendMode.NORMAL) primary.blendMode.label else "Blend",
-              selected = sheet == ContextSheet.BLEND || (primary?.blendMode != null && primary.blendMode != ElementBlendMode.NORMAL),
-              onClick = { onOpenSheet(ContextSheet.BLEND) },
-              modifier = Modifier.testTag("ctx_blend_button"),
-            ) { tint ->
-              BlendModeDockIcon(tint = tint, modifier = Modifier.size(16.dp))
-            }
-            StripActionItem(
-              Icons.Rounded.Opacity,
-              "Opacity",
-              sheet == ContextSheet.TRANSPARENCY,
-            ) { onOpenSheet(ContextSheet.TRANSPARENCY) }
-            StripCustomIconActionItem(
-              label = "Reflect",
-              selected = sheet == ContextSheet.REFLECT,
-              modifier = Modifier.testTag("ctx_reflect_button"),
-              onClick = { onOpenSheet(ContextSheet.REFLECT) },
-            ) { tint ->
-              Icon(
-                imageVector = Icons.Rounded.Flip,
-                contentDescription = "Reflect",
-                tint = tint,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-            StripActionItem(
-              Icons.Rounded.OpenWith,
-              "Position",
-              sheet == ContextSheet.POSITION,
-            ) { onOpenSheet(ContextSheet.POSITION) }
-            StripCustomIconActionItem(
-              label = "TWEAK",
-              selected = sheet == ContextSheet.NUDGE,
-              onClick = { onOpenSheet(ContextSheet.NUDGE) },
-              modifier = Modifier.testTag("ctx_tweak_button"),
-            ) { tint ->
-              TweakArrowKeysIcon(tint = tint, modifier = Modifier.size(16.dp))
-            }
-            StripActionItem(
-              Icons.Rounded.MoreHoriz,
-              "More",
-              sheet == ContextSheet.MORE,
-              onClick = onOpenMoreModal,
-            )
-            if (isImageOrFrame && uiState.isEnhancingImage) {
-              Spacer(modifier = Modifier.width(4.dp))
-            }
+          PillColorSwatchIconButton(
+            hex = primaryHex,
+            gradientStopsHex = primaryGradStops,
+            contentDescription = "Color",
+            selected = sheet == ContextSheet.COLOR,
+            testTag = "ctx_color_button",
+            onClick = { onOpenSheet(ContextSheet.COLOR) },
+          )
+          PillIconButton(
+            contentDescription = "Style",
+            selected = sheet == ContextSheet.STYLE,
+            testTag = "ctx_style_button",
+            onClick = { onOpenSheet(ContextSheet.STYLE) },
+          ) { tint ->
+            PillStyleLinesIcon(tint = tint, modifier = Modifier.size(19.dp))
           }
-        }
-
-        Spacer(modifier = Modifier.width(6.dp))
-
-        Surface(
-          onClick = { if (sheet != null) onOpenSheet(null) else onClearSelection() },
-          shape = CircleShape,
-          color = Color(0xFFF1F5F9),
-          modifier = Modifier.size(38.dp).testTag("ctx_done_check"),
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = Icons.Rounded.Check,
-              contentDescription = "Done",
-              tint = MaterialTheme.colorScheme.onSurface,
-              modifier = Modifier.size(18.dp),
-            )
+          PillIconButton(
+            contentDescription = "Corner",
+            selected = sheet == ContextSheet.CORNERS,
+            testTag = "ctx_corner_button",
+            onClick = { onOpenSheet(ContextSheet.CORNERS) },
+          ) { tint ->
+            PillCornerRadiusIcon(tint = tint, modifier = Modifier.size(19.dp))
           }
+          SelectionVectorToolButtons(
+            uiState = uiState,
+            sheet = sheet,
+            onSelectShapeEditTool = onSelectShapeEditTool,
+            onSelectStudioTool = onSelectStudioTool,
+          )
+          PillTextButton(
+            label = "Layer",
+            selected = sheet == ContextSheet.LAYERS,
+            testTag = "ctx_layer_button",
+            onClick = { onOpenSheet(ContextSheet.LAYERS) },
+          )
+          PillTextButton(
+            label = if (primary?.blendMode != null && primary.blendMode != ElementBlendMode.NORMAL) primary.blendMode.label else "Blend",
+            selected = sheet == ContextSheet.BLEND || (primary?.blendMode != null && primary.blendMode != ElementBlendMode.NORMAL),
+            testTag = "ctx_blend_button",
+            onClick = { onOpenSheet(ContextSheet.BLEND) },
+          )
+          PillIconButton(
+            contentDescription = "Transparency",
+            selected = sheet == ContextSheet.TRANSPARENCY,
+            testTag = "ctx_transparency_button",
+            onClick = { onOpenSheet(ContextSheet.TRANSPARENCY) },
+          ) { tint ->
+            PillTransparencyCheckerIcon(tint = tint, modifier = Modifier.size(19.dp))
+          }
+          PillTextButton(
+            label = "Nudge",
+            selected = sheet == ContextSheet.NUDGE,
+            testTag = "ctx_tweak_button",
+            onClick = { onOpenSheet(ContextSheet.NUDGE) },
+          )
+          PillTextButton(
+            label = "More",
+            selected = sheet == ContextSheet.MORE,
+            testTag = "ctx_more_button",
+            onClick = onOpenMoreModal,
+          )
         }
-      }
+    }
 
-      if (selected.isNotEmpty() && sheet != null && primary != null && (!allLocked || sheet == ContextSheet.LAYERS)) {
-        HorizontalDivider(thickness = 0.5.dp, color = Color(0xFFE2E8F0))
+    if (hasOpenSubPanel && primary != null) {
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .background(NeoEdWhite, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Box(
+          modifier =
+            Modifier.padding(top = 10.dp, bottom = 6.dp)
+              .width(42.dp)
+              .height(5.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(NeoEdBlack)
+              .clickable { onOpenSheet(null) },
+        )
+        Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(NeoEdBlack))
         ContextualSubPanel(
-          sheet = sheet,
-          uiState = uiState,
-          primary = primary,
-          onClose = { onOpenSheet(null) },
-          onPickFrameImage = onPickFrameImage,
-          onSelectShapeEditTool = onSelectShapeEditTool,
-          onUpdateGradient = onUpdateGradient,
-          onConvertShapeToPath = onConvertShapeToPath,
-          onToggleNodeSmooth = onToggleNodeSmooth,
-          onAddMidpoint = onAddMidpoint,
-          onDeleteNode = onDeleteNode,
-          onTogglePathClosed = onTogglePathClosed,
-          onExitNodeEdit = onExitNodeEdit,
-          onEnhanceImage = onEnhanceImage,
-          onRestorePreEnhanceImage = onRestorePreEnhanceImage,
-          onAiEditImage = onAiEditImage,
-          onRestorePreAiEditImage = onRestorePreAiEditImage,
-          onClearAiImageError = onClearAiImageError,
-          onUpdateText = onUpdateText,
-          onUpdateShape = onUpdateShape,
-          onUpdateVectorPath = onUpdateVectorPath,
-          onUpdateVectorIcon = onUpdateVectorIcon,
-          onUpdateImage = onUpdateImage,
-          onUpdateDraw = onUpdateDraw,
-          onUpdateTable = onUpdateTable,
-          onUpdateMetadata = onUpdateMetadata,
-          onUpdateOpacity = onUpdateOpacity,
-          onUpdateBlendMode = onUpdateBlendMode,
-          onUpdateElementPosition = onUpdateElementPosition,
-          onAlign = onAlign,
-          onNudge = onNudge,
-          onBeginTweakHold = onBeginTweakHold,
-          onTweakHoldStep = onTweakHoldStep,
-          onEndTweakHold = onEndTweakHold,
-          onBringForward = onBringForward,
-          onSendBackward = onSendBackward,
-          onBringToFront = onBringToFront,
-          onSendToBack = onSendToBack,
-          onSelectElement = onSelectElement,
-          onMoveLayer = onMoveLayer,
-          onToggleElementVisibility = onToggleElementVisibility,
-          onToggleElementLock = onToggleElementLock,
-          onApplyPathfinder = onApplyPathfinder,
-          onReflect = onReflect,
-          onFlipInPlace = onFlipInPlace,
+            sheet = sheet!!,
+            uiState = uiState,
+            primary = primary,
+            onOpenSheet = onOpenSheet,
+            onClose = { onOpenSheet(null) },
+            onPickFrameImage = onPickFrameImage,
+            onSelectShapeEditTool = onSelectShapeEditTool,
+            onUpdateGradient = onUpdateGradient,
+            onConvertShapeToPath = onConvertShapeToPath,
+            onToggleNodeSmooth = onToggleNodeSmooth,
+            onAddMidpoint = onAddMidpoint,
+            onDeleteNode = onDeleteNode,
+            onTogglePathClosed = onTogglePathClosed,
+            onExitNodeEdit = onExitNodeEdit,
+            onUpdateText = onUpdateText,
+            onUpdateShape = onUpdateShape,
+            onUpdateVectorPath = onUpdateVectorPath,
+            onUpdateVectorIcon = onUpdateVectorIcon,
+            onUpdateImage = onUpdateImage,
+            onUpdateDraw = onUpdateDraw,
+            onUpdateTable = onUpdateTable,
+            onUpdateMetadata = onUpdateMetadata,
+            onUpdateOpacity = onUpdateOpacity,
+            onUpdateBlendMode = onUpdateBlendMode,
+            onUpdateElementPosition = onUpdateElementPosition,
+            onAlign = onAlign,
+            onNudge = onNudge,
+            onBeginTweakHold = onBeginTweakHold,
+            onTweakHoldStep = onTweakHoldStep,
+            onEndTweakHold = onEndTweakHold,
+            onBringForward = onBringForward,
+            onSendBackward = onSendBackward,
+            onBringToFront = onBringToFront,
+            onSendToBack = onSendToBack,
+            onSelectElement = onSelectElement,
+            onMoveLayer = onMoveLayer,
+            onToggleElementVisibility = onToggleElementVisibility,
+            onToggleElementLock = onToggleElementLock,
+            onApplyPathfinder = onApplyPathfinder,
+            onReflect = onReflect,
+            onFlipInPlace = onFlipInPlace,
         )
       }
     }
@@ -685,6 +696,8 @@ private fun ElementMorePanel(
   onDismiss: () -> Unit,
   onCopy: () -> Unit,
   onPaste: () -> Unit,
+  onCopyStyle: () -> Unit = {},
+  onPasteStyle: () -> Unit = {},
   onDuplicate: () -> Unit,
   onDelete: () -> Unit,
   onChangeToFrame: () -> Unit,
@@ -695,12 +708,6 @@ private fun ElementMorePanel(
   onAlign: (AlignmentAction) -> Unit,
   onUpdateMetadata: (String?, String?, String?, ElementAnimation?, Int?) -> Unit,
   onToggleLock: () -> Unit,
-  onRemoveBackground: () -> Unit,
-  onRestoreOriginalBackground: () -> Unit,
-  onOpenEnhanceSheet: () -> Unit,
-  onRestorePreEnhanceImage: () -> Unit,
-  onOpenAiEditSheet: () -> Unit = {},
-  onRestorePreAiEditImage: () -> Unit = {},
   onOpenPathfinderSheet: () -> Unit = {},
   onOpenReflectSheet: () -> Unit = {},
 ) {
@@ -753,18 +760,28 @@ private fun ElementMorePanel(
         }
       }
 
-      // Top 4 Action Buttons: Copy, Paste, Duplicate, Delete
+      // Top Action Buttons: Copy, Copy style, Paste, Paste style, Duplicate, Delete
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         MoreTopActionButton(Icons.Rounded.ContentCopy, "Copy") {
           onCopy()
           onDismiss()
         }
+        MoreTopActionButton(Icons.Rounded.AutoFixHigh, "Copy style") {
+          onCopyStyle()
+          onDismiss()
+        }
         MoreTopActionButton(Icons.Rounded.ContentPaste, "Paste", enabled = uiState.canPaste) {
           onPaste()
           onDismiss()
+        }
+        if (uiState.canPasteStyle) {
+          MoreTopActionButton(Icons.Rounded.FormatColorText, "Paste style") {
+            onPasteStyle()
+            onDismiss()
+          }
         }
         MoreTopActionButton(Icons.Rounded.ContentCopy, "Duplicate") {
           onDuplicate()
@@ -780,106 +797,6 @@ private fun ElementMorePanel(
 
       // Bounded scrollable menu so the artboard moves upward and stays clearly visible above!
       LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 285.dp)) {
-        val canRemoveBg =
-          primary is ImageElement || (primary is ShapeElement && primary.isFrame && !primary.frameImagePath.isNullOrBlank())
-        val hasRemovedBg =
-          (primary is ImageElement && primary.hasRemovedBackground) ||
-            (primary is ShapeElement && primary.hasRemovedFrameBackground)
-        val currentEnhancedScale =
-          when (primary) {
-            is ImageElement -> if (primary.hasEnhancedImage) primary.enhancedScale else 1
-            is ShapeElement -> if (primary.hasEnhancedFrameImage) primary.frameEnhancedScale else 1
-            else -> 1
-          }
-        val hasEnhanced =
-          (primary is ImageElement && primary.hasEnhancedImage) ||
-            (primary is ShapeElement && primary.hasEnhancedFrameImage)
-
-        val hasAiEdited =
-          (primary is ImageElement && primary.hasAiEditedImage) ||
-            (primary is ShapeElement && primary.hasAiEditedFrameImage)
-
-        if (canRemoveBg) {
-          item {
-            MoreMenuRow(
-              icon = Icons.Rounded.AutoAwesome,
-              title = if (uiState.isAiImageBusy) "Applying AI Edit…" else "AI Image Edit & Ad Transform",
-              subtitle = "Edit image or transform scene with text prompt",
-              iconTint = TealPrimary,
-              modifier = Modifier.testTag("more_ai_edit_row"),
-              onClick = {
-                if (!uiState.isAiImageBusy) {
-                  onOpenAiEditSheet()
-                }
-              },
-            )
-            MoreMenuRow(
-              icon = Icons.Rounded.AutoFixHigh,
-              title = if (uiState.isRemovingBackground) "Removing background…" else "BG Remover",
-              subtitle = "Separate subject from background",
-              iconTint = TealPrimary,
-              modifier = Modifier.testTag("more_bg_remover_row"),
-              onClick = {
-                if (!uiState.isRemovingBackground) {
-                  onRemoveBackground()
-                  onDismiss()
-                }
-              },
-            )
-            MoreMenuRow(
-              icon = Icons.Rounded.HighQuality,
-              title = if (uiState.isEnhancingImage) "Enhancing image…" else "Image Enhancer (up to 4×)",
-              subtitle =
-                if (currentEnhancedScale > 1) "Enhanced ${currentEnhancedScale}× · Tap to adjust"
-                else "Upscale 1×–4× & sharpen details",
-              iconTint = TealPrimary,
-              modifier = Modifier.testTag("more_image_enhancer_row"),
-              onClick = {
-                if (!uiState.isEnhancingImage) {
-                  onOpenEnhanceSheet()
-                }
-              },
-            )
-            if (hasAiEdited) {
-              MoreMenuRow(
-                icon = Icons.Rounded.Refresh,
-                title = "Restore before AI edit",
-                subtitle = "Revert AI image transformation",
-                modifier = Modifier.testTag("more_restore_ai_edit_row"),
-                onClick = {
-                  onRestorePreAiEditImage()
-                  onDismiss()
-                },
-              )
-            }
-            if (hasRemovedBg) {
-              MoreMenuRow(
-                icon = Icons.Rounded.Refresh,
-                title = "Restore original image",
-                subtitle = "Revert background removal",
-                modifier = Modifier.testTag("more_restore_bg_row"),
-                onClick = {
-                  onRestoreOriginalBackground()
-                  onDismiss()
-                },
-              )
-            }
-            if (hasEnhanced) {
-              MoreMenuRow(
-                icon = Icons.Rounded.Refresh,
-                title = "Restore before enhance",
-                subtitle = "Revert ${currentEnhancedScale}× upscaling",
-                modifier = Modifier.testTag("more_restore_enhance_row"),
-                onClick = {
-                  onRestorePreEnhanceImage()
-                  onDismiss()
-                },
-              )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-          }
-        }
-
         if (primary is ShapeElement) {
           item {
             MoreMenuRow(
@@ -1089,18 +1006,18 @@ fun PenCurvatureDraftBar(
   val isCurvature = uiState.activeToolMode == StudioToolMode.CURVATURE
   val count = uiState.draftPathNodes.size
 
-  Surface(
-    color = MaterialTheme.colorScheme.surface,
-    tonalElevation = 0.dp,
-    shadowElevation = 0.dp,
-    modifier = Modifier.fillMaxWidth().testTag("pen_curvature_draft_bar"),
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .navigationBarsPadding()
+        .padding(horizontal = 12.dp, vertical = 10.dp)
+        .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
+        .background(NeoEdWhite, RoundedCornerShape(20.dp))
+        .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp))
+        .testTag("pen_curvature_draft_bar"),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
-    ) {
-      HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
@@ -1112,58 +1029,98 @@ fun PenCurvatureDraftBar(
           Icon(
             imageVector = studioToolIcon(uiState.activeToolMode),
             contentDescription = null,
-            tint = TealPrimary,
+            tint = NeoEdPurple,
             modifier = Modifier.size(20.dp),
           )
           Column {
             Text(
               text = "${uiState.activeToolMode.label} • $count pts",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+              fontFamily = NeoEdSpaceGrotesk,
+              fontWeight = FontWeight.Bold,
+              fontSize = 14.sp,
+              color = NeoEdBlack,
             )
             Text(
               text =
                 if (isCurvature) "Tap: smooth pt • Drag pt: curve • 2xTap: corner"
                 else "Tap: corner • Drag: Bezier curve • Tap 1st pt: close",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontFamily = NeoEdSpaceGrotesk,
+              fontSize = 11.sp,
+              color = NeoEdMuted,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
           }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          IconButton(onClick = onUndoNode, enabled = count > 0, modifier = Modifier.size(36.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo anchor point")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          NeoEdButton(
+            onClick = onUndoNode,
+            enabled = count > 0,
+            cornerRadius = 10.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.size(34.dp).graphicsLayer { alpha = if (count > 0) 1f else 0.35f },
+          ) {
+            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo anchor point", tint = NeoEdBlack, modifier = Modifier.size(18.dp))
           }
-          OutlinedButton(
+          NeoEdButton(
             onClick = { onFinishPath(true) },
             enabled = count >= 3,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            modifier = Modifier.height(34.dp),
+            backgroundColor = NeoEdWhite,
+            cornerRadius = 10.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.graphicsLayer { alpha = if (count >= 3) 1f else 0.35f },
           ) {
-            Text("Close", style = MaterialTheme.typography.labelMedium)
+            Text(
+              "Close",
+              fontFamily = NeoEdSpaceGrotesk,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp,
+              color = NeoEdBlack,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            )
           }
-          Button(
+          NeoEdButton(
             onClick = { onFinishPath(false) },
             enabled = count >= 2,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-            modifier = Modifier.height(34.dp),
+            backgroundColor = NeoEdYellow,
+            cornerRadius = 10.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.graphicsLayer { alpha = if (count >= 2) 1f else 0.35f },
           ) {
-            Text("Done", style = MaterialTheme.typography.labelMedium)
+            Text(
+              "Done",
+              fontFamily = NeoEdSpaceGrotesk,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp,
+              color = NeoEdBlack,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            )
           }
-          IconButton(onClick = onCancelPath, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Cancel path")
+          NeoEdButton(
+            onClick = onCancelPath,
+            backgroundColor = NeoEdWhite,
+            cornerRadius = 10.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.size(34.dp),
+          ) {
+            Icon(Icons.Rounded.Close, contentDescription = "Cancel path", tint = NeoEdBlack, modifier = Modifier.size(18.dp))
           }
         }
       }
 
       Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text("Stroke:", style = MaterialTheme.typography.labelSmall)
+        Text(
+          "Stroke:",
+          fontFamily = NeoEdSpaceGrotesk,
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+          color = NeoEdBlack,
+        )
         LazyRow(
           modifier = Modifier.weight(1f),
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1177,39 +1134,48 @@ fun PenCurvatureDraftBar(
                   .clip(CircleShape)
                   .background(parseHexColor(hex))
                   .border(
-                    width = if (sel) 2.5.dp else 1.dp,
-                    color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
+                    width = if (sel) 3.dp else 2.dp,
+                    color = if (sel) NeoEdPurple else NeoEdBlack,
                     shape = CircleShape,
                   )
                   .clickable { onSetStrokeColor(hex) }
             )
           }
         }
-        TextButton(
+        NeoEdButton(
           onClick = {
             onSetFillColor(if (uiState.draftPathFillHex == null) "#CBD5E1" else null)
           },
-          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-          modifier = Modifier.height(30.dp),
+          backgroundColor = if (uiState.draftPathFillHex != null) NeoEdYellow else NeoEdWhite,
+          cornerRadius = 10.dp,
+          shadowHeight = 2.dp,
         ) {
           Text(
             text = if (uiState.draftPathFillHex != null) "Fill: On" else "Fill: Off",
-            style = MaterialTheme.typography.labelMedium,
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = NeoEdBlack,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
           )
         }
         Row(
           verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.width(100.dp),
+          modifier = Modifier.width(96.dp),
         ) {
           Slider(
             value = uiState.brushStrokeWidthPx,
             onValueChange = onSetStrokeWidth,
             valueRange = 2f..32f,
+            colors = SliderDefaults.colors(
+              thumbColor = NeoEdYellow,
+              activeTrackColor = NeoEdPurple,
+              inactiveTrackColor = Color(0xFFE5E5E5),
+            ),
             modifier = Modifier.height(24.dp),
           )
         }
       }
-    }
   }
 }
 
@@ -1327,11 +1293,12 @@ fun DrawingModeBottomStrip(
   onSetWidth: (Float) -> Unit,
   onDone: () -> Unit,
 ) {
+  val palette = LocalStudioPalette.current
   var showBrushSettings by remember { mutableStateOf(false) }
 
   Column(modifier = Modifier.fillMaxWidth()) {
     AnimatedVisibility(visible = showBrushSettings && !isEraserActive) {
-      Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+      Surface(color = palette.drawerBg, tonalElevation = 0.dp) {
         Column(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1344,8 +1311,12 @@ fun DrawingModeBottomStrip(
             Text(
               text = "${activeBrush?.label ?: "Brush"} Size: ${brushStrokeWidthPx.roundToInt()} px",
               style = MaterialTheme.typography.titleSmall,
+              color = palette.textPrimary,
             )
-            IconButton(onClick = { showBrushSettings = false }, modifier = Modifier.size(32.dp)) {
+            IconButton(
+              onClick = { showBrushSettings = false },
+              modifier = Modifier.minimumInteractiveComponentSize().size(32.dp),
+            ) {
               Icon(Icons.Rounded.Check, contentDescription = "Close brush settings")
             }
           }
@@ -1360,7 +1331,7 @@ fun DrawingModeBottomStrip(
                     .background(parseHexColor(hex))
                     .border(
                       width = if (selected) 3.dp else 1.dp,
-                      color = if (selected) TealPrimary else MaterialTheme.colorScheme.outline,
+                      color = if (selected) TealPrimary else palette.drawerCardBorder,
                       shape = CircleShape,
                     )
                     .clickable { onSetColor(hex) }
@@ -1371,47 +1342,51 @@ fun DrawingModeBottomStrip(
       }
     }
 
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp, shadowElevation = 0.dp) {
-      Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .navigationBarsPadding()
+          .padding(horizontal = 12.dp, vertical = 10.dp)
+          .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
+          .background(NeoEdWhite, RoundedCornerShape(20.dp))
+          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp)),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+          modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            StripActionItem(Icons.Rounded.Brush, "Pen", activeBrush == BrushKind.PEN) {
-              onSelectBrush(BrushKind.PEN)
-            }
-            StripActionItem(Icons.Rounded.BorderColor, "Marker", activeBrush == BrushKind.MARKER) {
-              onSelectBrush(BrushKind.MARKER)
-            }
-            StripActionItem(
-              Icons.Rounded.AutoFixHigh,
-              "Highlight",
-              activeBrush == BrushKind.HIGHLIGHTER,
-            ) { onSelectBrush(BrushKind.HIGHLIGHTER) }
-            StripActionItem(Icons.Rounded.DeleteOutline, "Eraser", isEraserActive) {
-              onSelectEraser(true)
-            }
-            StripColorChip(brushColorHex, "Ink", showBrushSettings) {
-              showBrushSettings = !showBrushSettings
-            }
+          StripActionItem(Icons.Rounded.Brush, "Pen", activeBrush == BrushKind.PEN) {
+            onSelectBrush(BrushKind.PEN)
           }
-          Spacer(modifier = Modifier.width(6.dp))
-          Surface(
-            onClick = onDone,
-            shape = CircleShape,
-            color = TealPrimary,
-            modifier = Modifier.size(40.dp).testTag("draw_done_button"),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(Icons.Rounded.Check, contentDescription = "Exit drawing mode", tint = Color.White)
-            }
+          StripActionItem(Icons.Rounded.BorderColor, "Marker", activeBrush == BrushKind.MARKER) {
+            onSelectBrush(BrushKind.MARKER)
           }
+          StripActionItem(
+            Icons.Rounded.AutoFixHigh,
+            "Highlight",
+            activeBrush == BrushKind.HIGHLIGHTER,
+          ) { onSelectBrush(BrushKind.HIGHLIGHTER) }
+          StripActionItem(Icons.Rounded.DeleteOutline, "Eraser", isEraserActive) {
+            onSelectEraser(true)
+          }
+          StripColorChip(brushColorHex, "Ink", showBrushSettings) {
+            showBrushSettings = !showBrushSettings
+          }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        NeoEdButton(
+          onClick = onDone,
+          backgroundColor = NeoEdYellow,
+          cornerRadius = 12.dp,
+          shadowHeight = 3.dp,
+          modifier = Modifier.size(40.dp).testTag("draw_done_button"),
+        ) {
+          Icon(Icons.Rounded.Check, contentDescription = "Exit drawing mode", tint = NeoEdBlack)
         }
       }
     }
@@ -1423,6 +1398,7 @@ private fun ContextualSubPanel(
   sheet: ContextSheet,
   uiState: EditorUiState,
   primary: CanvasElement,
+  onOpenSheet: (ContextSheet?) -> Unit,
   onClose: () -> Unit,
   onPickFrameImage: (String) -> Unit,
   onSelectShapeEditTool: (StudioToolMode) -> Unit,
@@ -1433,11 +1409,6 @@ private fun ContextualSubPanel(
   onDeleteNode: () -> Unit,
   onTogglePathClosed: () -> Unit,
   onExitNodeEdit: () -> Unit,
-  onEnhanceImage: (Int, EnhancePreset) -> Unit,
-  onRestorePreEnhanceImage: () -> Unit,
-  onAiEditImage: (String, AdCreativePreset?) -> Unit,
-  onRestorePreAiEditImage: () -> Unit,
-  onClearAiImageError: () -> Unit,
   onUpdateText: ((TextElement) -> TextElement) -> Unit,
   onUpdateShape: ((ShapeElement) -> ShapeElement) -> Unit,
   onUpdateVectorPath: ((VectorPathElement) -> VectorPathElement) -> Unit,
@@ -1466,8 +1437,14 @@ private fun ContextualSubPanel(
   onReflect: (ReflectDirection, Float) -> Unit = { _, _ -> },
   onFlipInPlace: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
+  val palette = LocalStudioPalette.current
+  var isFontListExpanded by remember(sheet, primary.id) { mutableStateOf(false) }
+  var showFormatListPicker by remember(sheet, primary.id) { mutableStateOf(false) }
+  var shapeDrilldownCategory by remember(sheet, primary.id) { mutableStateOf<ShapeCategory?>(null) }
+  var editingShadowEffect by remember(sheet, primary.id) { mutableStateOf<ElementEffect?>(null) }
+
   Surface(
-    color = Color.White,
+    color = palette.drawerBg,
     shadowElevation = 0.dp,
     tonalElevation = 0.dp,
     modifier =
@@ -1475,14 +1452,23 @@ private fun ContextualSubPanel(
         .heightIn(
           max =
             when (sheet) {
-              ContextSheet.COLOR -> 312.dp
-              ContextSheet.ENHANCE -> 336.dp
-              ContextSheet.AI_EDIT -> 368.dp
-              ContextSheet.SHAPE_EDIT -> 292.dp
+              ContextSheet.SHAPE_SWAP -> 360.dp
+              ContextSheet.COLOR,
+              ContextSheet.STROKE_COLOR,
+              ContextSheet.EFFECT_COLOR,
+              ContextSheet.EFFECT_SECONDARY_COLOR -> 312.dp
+              ContextSheet.STYLE -> if (primary is ShapeElement) 310.dp else 244.dp
+              ContextSheet.CORNERS -> if (primary is ShapeElement) 264.dp else 244.dp
+              ContextSheet.SHAPE_EDIT -> 380.dp
+              ContextSheet.FONT -> if (isFontListExpanded) 380.dp else 104.dp
+              ContextSheet.EFFECTS ->
+                if (primary is TextElement || primary is ShapeElement) 340.dp else 244.dp
+              ContextSheet.ADVANCED -> if (primary is TextElement) 360.dp else 244.dp
+              ContextSheet.FORMAT -> 340.dp
+              ContextSheet.POSITION -> 320.dp
+              ContextSheet.LAYERS -> 280.dp
               ContextSheet.BLEND,
               ContextSheet.TRANSPARENCY,
-              ContextSheet.FONT,
-              ContextSheet.FORMAT,
               ContextSheet.TEXT_STYLES,
               ContextSheet.REFLECT -> 310.dp
               ContextSheet.PATHFINDER -> 260.dp
@@ -1491,102 +1477,130 @@ private fun ContextualSubPanel(
         ),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-      if (sheet != ContextSheet.COLOR) {
+      val showGenericHeader =
+        sheet != ContextSheet.COLOR &&
+          !(sheet == ContextSheet.FONT && !isFontListExpanded)
+      if (showGenericHeader) {
         Row(
-          modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+          modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Text(
-            text =
-              when (sheet) {
-                ContextSheet.SHAPE_SWAP -> "Shape"
-                ContextSheet.SHAPE_EDIT ->
-                  if (primary is VectorPathElement) "Edit Path & Tools" else "Edit Shape & Tools"
-                ContextSheet.COLOR -> "Color"
-                ContextSheet.STYLE -> "Style & Stroke"
-                ContextSheet.CORNERS -> "Corners"
-                ContextSheet.FONT -> "Fonts (বাংলা & English)"
-                ContextSheet.FONT_SIZE -> "Font size"
-                ContextSheet.TEXT_STYLES -> "Text styles"
-                ContextSheet.FORMAT -> "Text Formatting"
-                ContextSheet.ADVANCED -> "Advanced"
-                ContextSheet.EFFECTS -> "Effects"
-                ContextSheet.PATHFINDER -> "Pathfinder"
-                ContextSheet.REFLECT -> "Reflect & Mirror"
-                ContextSheet.TRANSPARENCY -> "Opacity & Blend"
-                ContextSheet.BLEND -> "Blending Options"
-                ContextSheet.LAYERS -> "Layers"
-                ContextSheet.POSITION -> "Position"
-                ContextSheet.NUDGE -> "TWEAK"
-                ContextSheet.TABLE_EDIT -> "Table"
-                ContextSheet.ENHANCE -> "Image Enhancer (up to 4×)"
-                ContextSheet.AI_EDIT -> "AI Image Edit (Free Fast AI)"
-                ContextSheet.MORE -> "More"
-              },
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-          )
-          IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.Check, contentDescription = "Apply and close", tint = TealPrimary)
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            val hasBackArrow =
+              (sheet == ContextSheet.FORMAT && showFormatListPicker) ||
+                (sheet == ContextSheet.SHAPE_SWAP && shapeDrilldownCategory != null) ||
+                (sheet == ContextSheet.EFFECTS && editingShadowEffect != null)
+            if (hasBackArrow) {
+              IconButton(
+                onClick = {
+                  when {
+                    sheet == ContextSheet.FORMAT && showFormatListPicker -> showFormatListPicker = false
+                    sheet == ContextSheet.SHAPE_SWAP && shapeDrilldownCategory != null -> shapeDrilldownCategory = null
+                    sheet == ContextSheet.EFFECTS && editingShadowEffect != null -> editingShadowEffect = null
+                  }
+                },
+                modifier = Modifier.minimumInteractiveComponentSize().size(34.dp),
+              ) {
+                Icon(
+                  Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                  contentDescription = "Back",
+                  tint = palette.textPrimary,
+                )
+              }
+            }
+            Text(
+              text =
+                when (sheet) {
+                  ContextSheet.SHAPE_SWAP -> shapeDrilldownCategory?.title ?: "Shapes"
+                  ContextSheet.SHAPE_EDIT -> "Custom Gradient"
+                  ContextSheet.COLOR -> "Color"
+                  ContextSheet.STROKE_COLOR -> "Stroke color"
+                  ContextSheet.STYLE -> if (primary is ShapeElement) "Style" else "Style & Stroke"
+                  ContextSheet.CORNERS -> "Corners"
+                  ContextSheet.FONT -> "Font"
+                  ContextSheet.FONT_SIZE -> "Font size"
+                  ContextSheet.TEXT_STYLES -> "Text styles"
+                  ContextSheet.TOOLS -> "Tools"
+                  ContextSheet.FORMAT -> if (showFormatListPicker) "List" else "Format"
+                  ContextSheet.ADVANCED ->
+                    if (primary is TextElement) "Advanced settings" else "Advanced"
+                  ContextSheet.EFFECTS -> editingShadowEffect?.label ?: "Effects"
+                  ContextSheet.EFFECT_COLOR -> "Effect color"
+                  ContextSheet.EFFECT_SECONDARY_COLOR -> "Effect color 2"
+                  ContextSheet.PATHFINDER -> "Pathfinder"
+                  ContextSheet.REFLECT -> "Reflect & Mirror"
+                  ContextSheet.TRANSPARENCY -> "Transparency"
+                  ContextSheet.BLEND -> "Blending Options"
+                  ContextSheet.LAYERS -> "Layers"
+                  ContextSheet.POSITION -> "Position"
+                  ContextSheet.NUDGE -> "Nudge"
+                  ContextSheet.TABLE_EDIT -> "Table"
+                  ContextSheet.ENHANCE,
+                  ContextSheet.AI_EDIT,
+                  ContextSheet.MORE -> "More"
+                },
+              fontFamily = NeoEdSpaceGrotesk,
+              fontWeight = FontWeight.Bold,
+              fontSize = 15.sp,
+              color = NeoEdBlack,
+            )
+          }
+          NeoEdButton(
+            onClick = {
+              when {
+                sheet == ContextSheet.FONT && isFontListExpanded -> isFontListExpanded = false
+                sheet == ContextSheet.EFFECTS && editingShadowEffect != null -> editingShadowEffect = null
+                else -> onClose()
+              }
+            },
+            backgroundColor = NeoEdYellow,
+            cornerRadius = 10.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.size(34.dp),
+          ) {
+            Icon(Icons.Rounded.Check, contentDescription = "Apply and close", tint = NeoEdBlack, modifier = Modifier.size(18.dp))
           }
         }
-        HorizontalDivider(color = Color(0xFFE2E8F0))
+        Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(NeoEdBlack))
       }
 
       when (sheet) {
         ContextSheet.SHAPE_SWAP -> {
-          val curKind = (primary as? ShapeElement)?.shapeKind
-          LazyRow(
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            items(ShapeKind.entries) { kind ->
-              val isSel = kind == curKind
-              Surface(
-                onClick = {
-                  onUpdateShape {
-                    it.copy(
-                      shapeKind = kind,
-                      sides = if (kind == ShapeKind.STAR && it.sides < 5) 5 else it.sides,
-                    )
-                  }
-                },
-                shape = RoundedCornerShape(14.dp),
-                color =
-                  if (isSel) MaterialTheme.colorScheme.primaryContainer
-                  else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.width(80.dp),
-              ) {
-                Column(
-                  modifier = Modifier.padding(10.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                  verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  val preview = remember(kind) { ShapeElement(shapeKind = kind, fillColorHex = "#4F46E5", cornerRadiusDp = 4f) }
-                  Canvas(modifier = Modifier.size(32.dp)) { drawVectorShape(preview, 0.3f) }
-                  Text(kind.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
+          val shapeEl = primary as? ShapeElement
+          CategorizedShapePickerContent(
+            selectedKind = shapeEl?.shapeKind,
+            previewColorHex = shapeEl?.fillColorHex ?: "#9CA3AF",
+            drilldownCategory = shapeDrilldownCategory,
+            onDrilldownCategory = { shapeDrilldownCategory = it },
+            onSelectShape = { kind ->
+              onUpdateShape { cur ->
+                cur.copy(
+                  shapeKind = kind,
+                  sides =
+                    when (kind) {
+                      ShapeKind.STAR -> 5
+                      ShapeKind.STAR_4 -> 4
+                      ShapeKind.STAR_6 -> 6
+                      ShapeKind.STAR_7 -> 7
+                      ShapeKind.STAR_8 -> 8
+                      ShapeKind.STAR_10 -> 10
+                      ShapeKind.BURST -> 14
+                      else -> cur.sides
+                    },
+                )
               }
-            }
-          }
+            },
+          )
         }
 
         ContextSheet.SHAPE_EDIT -> {
-          ShapeEditPanel(
-            uiState = uiState,
+          CustomGradientPickerSheet(
             primary = primary,
-            onPickFrameImage = onPickFrameImage,
-            onSelectShapeEditTool = onSelectShapeEditTool,
-            onUpdateGradient = onUpdateGradient,
-            onConvertShapeToPath = onConvertShapeToPath,
-            onToggleNodeSmooth = onToggleNodeSmooth,
-            onAddMidpoint = onAddMidpoint,
-            onDeleteNode = onDeleteNode,
-            onTogglePathClosed = onTogglePathClosed,
-            onExitNodeEdit = onExitNodeEdit,
-            onUpdateShape = onUpdateShape,
-            onUpdateVectorPath = onUpdateVectorPath,
-            onUpdateElementPosition = onUpdateElementPosition,
+            onSelectGradient = onUpdateGradient,
           )
         }
 
@@ -1594,17 +1608,58 @@ private fun ContextualSubPanel(
           ColorAndGradientSheet(
             primary = primary,
             onSelectSolidHex = { hex ->
-              applySolidColor(
-                primary,
-                hex,
-                onUpdateText,
-                onUpdateShape,
-                onUpdateVectorPath,
-                onUpdateVectorIcon,
-                onUpdateImage,
-                onUpdateDraw,
-                onUpdateTable,
-              )
+              if (uiState.selectedIds.size > 1) {
+                onUpdateShape {
+                  it.copy(
+                    fillColorHex = hex,
+                    gradientHexEnd = null,
+                    gradientStopsHex = emptyList(),
+                    isRadialGradient = false,
+                  )
+                }
+                onUpdateVectorPath {
+                  if (it.isClosed) {
+                    it.copy(
+                      fillColorHex = hex,
+                      gradientHexEnd = null,
+                      gradientStopsHex = emptyList(),
+                      isRadialGradient = false,
+                    )
+                  } else {
+                    it.copy(strokeColorHex = hex)
+                  }
+                }
+                onUpdateText {
+                  it.copy(
+                    colorHex = hex,
+                    gradientHexEnd = null,
+                    gradientStopsHex = emptyList(),
+                    isRadialGradient = false,
+                  )
+                }
+                onUpdateVectorIcon {
+                  it.copy(
+                    fillColorHex = hex,
+                    gradientHexEnd = null,
+                    gradientStopsHex = emptyList(),
+                    isRadialGradient = false,
+                  )
+                }
+                onUpdateDraw { it.copy(colorHex = hex) }
+                onUpdateTable { it.copy(fillColorHex = hex) }
+              } else {
+                applySolidColor(
+                  primary,
+                  hex,
+                  onUpdateText,
+                  onUpdateShape,
+                  onUpdateVectorPath,
+                  onUpdateVectorIcon,
+                  onUpdateImage,
+                  onUpdateDraw,
+                  onUpdateTable,
+                )
+              }
             },
             onSelectGradient = { start, end, angle, stops, isRadial ->
               onUpdateGradient(start, end, angle, stops, isRadial)
@@ -1612,44 +1667,64 @@ private fun ContextualSubPanel(
           )
         }
 
+        ContextSheet.STROKE_COLOR -> {
+          val curHex =
+            when (primary) {
+              is ShapeElement -> primary.strokeColorHex
+              is VectorPathElement -> primary.strokeColorHex
+              else -> "#0F172A"
+            }
+          SolidColorPickerSheet(
+            key = "stroke_${primary.id}",
+            currentHex = curHex,
+            onSelectSolidHex = { hex ->
+              onUpdateShape {
+                it.copy(
+                  strokeColorHex = hex,
+                  strokeWidthDp = if (it.strokeWidthDp <= 0.1f) 4f else it.strokeWidthDp,
+                )
+              }
+              onUpdateVectorPath {
+                it.copy(
+                  strokeColorHex = hex,
+                  strokeWidthDp = if (it.strokeWidthDp <= 0.1f) 4f else it.strokeWidthDp,
+                )
+              }
+            },
+          )
+        }
+
+        ContextSheet.EFFECT_COLOR -> {
+          val curHex = (primary as? ShapeElement)?.effectColorHex ?: "#000000"
+          SolidColorPickerSheet(
+            key = "eff_primary_${primary.id}",
+            currentHex = curHex,
+            onSelectSolidHex = { hex -> onUpdateShape { it.copy(effectColorHex = hex) } },
+          )
+        }
+
+        ContextSheet.EFFECT_SECONDARY_COLOR -> {
+          val curHex = (primary as? ShapeElement)?.effectSecondaryColorHex ?: "#00FFFF"
+          SolidColorPickerSheet(
+            key = "eff_secondary_${primary.id}",
+            currentHex = curHex,
+            onSelectSolidHex = { hex -> onUpdateShape { it.copy(effectSecondaryColorHex = hex) } },
+          )
+        }
+
         ContextSheet.STYLE -> {
+          if (primary is ShapeElement) {
+            ShapeStyleSheetContent(
+              shape = primary,
+              onUpdateShape = onUpdateShape,
+              onOpenStrokeColor = { onOpenSheet(ContextSheet.STROKE_COLOR) },
+            )
+          } else {
           Column(
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             when (primary) {
-              is ShapeElement -> {
-                Text("Border Weight: ${primary.strokeWidthDp.roundToInt()} dp", style = MaterialTheme.typography.labelLarge)
-                Slider(
-                  value = primary.strokeWidthDp,
-                  onValueChange = { w -> onUpdateShape { it.copy(strokeWidthDp = w) } },
-                  valueRange = 0f..24f,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  StrokeStyle.entries.forEach { st ->
-                    val sel = primary.strokeStyle == st
-                    Surface(
-                      onClick = {
-                        onUpdateShape {
-                          it.copy(
-                            strokeStyle = st,
-                            strokeWidthDp = if (it.strokeWidthDp == 0f) 4f else it.strokeWidthDp,
-                          )
-                        }
-                      },
-                      shape = RoundedCornerShape(10.dp),
-                      color =
-                        if (sel) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.surfaceVariant,
-                      modifier = Modifier.weight(1f),
-                    ) {
-                      Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(st.label, style = MaterialTheme.typography.labelLarge)
-                      }
-                    }
-                  }
-                }
-              }
               is VectorPathElement -> {
                 Text("Stroke Weight: ${primary.strokeWidthDp.roundToInt()} dp", style = MaterialTheme.typography.labelLarge)
                 Slider(
@@ -1720,32 +1795,13 @@ private fun ContextualSubPanel(
               else -> Unit
             }
           }
+          }
         }
 
         ContextSheet.CORNERS -> {
           when (primary) {
             is ShapeElement -> {
-              Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Corner rounding: ${primary.cornerRadiusDp.roundToInt()} dp", style = MaterialTheme.typography.labelLarge)
-                Slider(
-                  value = primary.cornerRadiusDp,
-                  onValueChange = { r -> onUpdateShape { it.copy(cornerRadiusDp = r) } },
-                  valueRange = 0f..100f,
-                )
-                Text("Polygon / Star sides: ${primary.sides}", style = MaterialTheme.typography.labelLarge)
-                Slider(
-                  value = primary.sides.toFloat(),
-                  onValueChange = { s ->
-                    val count = s.roundToInt().coerceIn(3, 12)
-                    onUpdateShape {
-                      val nextKind = if (it.shapeKind == ShapeKind.STAR) ShapeKind.STAR else ShapeKind.POLYGON
-                      it.copy(shapeKind = nextKind, sides = count)
-                    }
-                  },
-                  valueRange = 3f..12f,
-                  steps = 8,
-                )
-              }
+              ShapeCornersSheetContent(shape = primary, onUpdateShape = onUpdateShape)
             }
             is ImageElement -> {
               Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
@@ -1757,72 +1813,249 @@ private fun ContextualSubPanel(
                 )
               }
             }
-            else -> Unit
+            else -> {
+              Text(
+                text = "Corner rounding applies to shapes and images.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(14.dp),
+              )
+            }
           }
         }
 
         ContextSheet.FONT -> {
-          val curKey = (primary as? TextElement)?.fontFamilyKey ?: "space_grotesk"
-          var fontFilter by remember { mutableStateOf("All") }
-          val fonts =
-            remember(fontFilter) {
-              when (fontFilter) {
-                "বাংলা" -> StudioFonts.all.filter { it.isBangla }
-                "English" -> StudioFonts.all.filter { !it.isBangla }
-                else -> StudioFonts.all
-              }
-            }
-          Column(modifier = Modifier.fillMaxWidth()) {
+          val context = LocalContext.current
+          val curKey = (primary as? TextElement)?.fontFamilyKey ?: "plus_jakarta_sans"
+          if (!isFontListExpanded) {
+            // Compact Canva quick horizontal font strip with pinned Up/Expand chevron
             Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              listOf("All", "বাংলা", "English").forEach { tab ->
-                val sel = fontFilter == tab
-                Surface(
-                  onClick = { fontFilter = tab },
-                  shape = RoundedCornerShape(99.dp),
-                  color = if (sel) TealPrimary else MaterialTheme.colorScheme.surfaceVariant,
-                  modifier = Modifier.testTag("font_filter_${if (tab == "বাংলা") "bangla" else tab.lowercase()}"),
-                ) {
-                  Text(
-                    text = tab,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+              LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                items(uiState.customFonts, key = { "strip_cf_${it.key}" }) { custom ->
+                  val isSel = custom.key == curKey
+                  val customFamily = remember(custom.key) { StudioFonts.resolveComposeFontFamily(context, custom.key) }
+                  Surface(
+                    onClick = { onUpdateText { it.copy(fontFamilyKey = custom.key) } },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSel) IndigoTint else palette.drawerCard,
+                    modifier =
+                      Modifier.height(42.dp)
+                        .border(
+                          width = if (isSel) 1.5.dp else 1.dp,
+                          color = if (isSel) ElectricIndigo else palette.homeCardBorder,
+                          shape = RoundedCornerShape(10.dp),
+                        )
+                        .testTag("font_strip_custom_${custom.displayName}"),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                      Text(
+                        text = custom.displayName,
+                        fontFamily = customFamily,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isSel) IndigoDeep else palette.textPrimary,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+                items(StudioFonts.all, key = { "strip_${it.key}" }) { opt ->
+                  val isSel = opt.key == curKey
+                  Surface(
+                    onClick = { onUpdateText { it.copy(fontFamilyKey = opt.key) } },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSel) IndigoTint else palette.drawerCard,
+                    modifier =
+                      Modifier.height(42.dp)
+                        .border(
+                          width = if (isSel) 1.5.dp else 1.dp,
+                          color = if (isSel) ElectricIndigo else palette.homeCardBorder,
+                          shape = RoundedCornerShape(10.dp),
+                        )
+                        .testTag("font_strip_${opt.key}"),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                      Text(
+                        text = opt.displayName.replace(" (বাংলা)", ""),
+                        fontFamily = opt.fontFamily,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isSel) IndigoDeep else palette.textPrimary,
+                        maxLines = 1,
+                      )
+                    }
+                  }
+                }
+              }
+              Surface(
+                onClick = { isFontListExpanded = true },
+                shape = CircleShape,
+                color = IndigoTint,
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .size(40.dp)
+                    .border(1.dp, IndigoBorder, CircleShape)
+                    .testTag("font_expand_button"),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                    contentDescription = "Expand fonts list",
+                    tint = IndigoDeep,
                   )
                 }
               }
             }
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 210.dp)) {
-              items(fonts, key = { it.key }) { opt ->
-                val isSel = opt.key == curKey
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                      .clickable { onUpdateText { it.copy(fontFamilyKey = opt.key) } }
-                      .padding(horizontal = 16.dp, vertical = 10.dp)
-                      .testTag("font_option_${opt.key}"),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(opt.displayName, fontFamily = opt.fontFamily, style = MaterialTheme.typography.titleMedium)
-                    if (opt.isBangla) {
+          } else {
+            // Expanded Font picker with "Search fonts", All / English / বাংলা pills, and active checkmark
+            var fontFilter by remember {
+              mutableStateOf(if (StudioFonts.find(curKey).isBangla) "বাংলা" else "All")
+            }
+            var fontSearch by remember { mutableStateOf("") }
+            val trimmed = fontSearch.trim().lowercase()
+            val fonts =
+              remember(fontFilter, trimmed) {
+                StudioFonts.all.filter { opt ->
+                  val matchesLang =
+                    when (fontFilter) {
+                      "বাংলা" -> opt.isBangla
+                      "English" -> !opt.isBangla
+                      else -> true
+                    }
+                  val matchesQuery =
+                    trimmed.isEmpty() ||
+                      opt.displayName.lowercase().contains(trimmed) ||
+                      opt.key.lowercase().contains(trimmed)
+                  matchesLang && matchesQuery
+                }
+              }
+            val filteredCustomFonts =
+              remember(uiState.customFonts, fontFilter, trimmed) {
+                uiState.customFonts.filter { custom ->
+                  val matchesLang =
+                    when (fontFilter) {
+                      "বাংলা" -> custom.isBangla
+                      "English" -> !custom.isBangla
+                      else -> true
+                    }
+                  val matchesQuery =
+                    trimmed.isEmpty() || custom.displayName.lowercase().contains(trimmed)
+                  matchesLang && matchesQuery
+                }
+              }
+            Column(modifier = Modifier.fillMaxWidth()) {
+              OutlinedTextField(
+                value = fontSearch,
+                onValueChange = { fontSearch = it },
+                placeholder = { Text("Search fonts", style = MaterialTheme.typography.bodyMedium) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                  if (fontSearch.isNotEmpty()) {
+                    IconButton(onClick = { fontSearch = "" }) {
+                      Icon(Icons.Rounded.Close, contentDescription = "Clear search", modifier = Modifier.size(16.dp))
+                    }
+                  }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("font_search_input"),
+              )
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                listOf("All", "English", "বাংলা").forEach { tab ->
+                  val sel = fontFilter == tab
+                  Surface(
+                    onClick = { fontFilter = tab },
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (sel) IndigoDeep else palette.drawerCard,
+                    modifier = Modifier.testTag("font_filter_${if (tab == "বাংলা") "bangla" else tab.lowercase()}"),
+                  ) {
+                    Text(
+                      text = tab,
+                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                      color = if (sel) Color.White else palette.textSecondary,
+                      modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                  }
+                }
+              }
+              LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+                if (filteredCustomFonts.isNotEmpty()) {
+                  items(filteredCustomFonts, key = { "cf_${it.key}" }) { custom ->
+                    val isSel = custom.key == curKey
+                    val customFamily = remember(custom.key) { StudioFonts.resolveComposeFontFamily(context, custom.key) }
+                    Row(
+                      modifier =
+                        Modifier.fillMaxWidth()
+                          .background(if (isSel) IndigoTint else Color.Transparent)
+                          .clickable { onUpdateText { it.copy(fontFamilyKey = custom.key) } }
+                          .padding(horizontal = 16.dp, vertical = 10.dp)
+                          .testTag("font_option_custom_${custom.displayName}"),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(custom.displayName, fontFamily = customFamily, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text(
+                          text = if (custom.isBangla) "বাংলা ফন্ট • সোনার বাংলা" else "Uploaded Font • Abc Xyz",
+                          fontFamily = customFamily,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = IndigoDeep,
+                        )
+                      }
+                      if (isSel) {
+                        Icon(Icons.Rounded.Check, contentDescription = "Selected font", tint = IndigoDeep, modifier = Modifier.size(20.dp))
+                      } else {
+                        Text(
+                          text = if (custom.isBangla) "ক খ গ" else "Aa Bb",
+                          fontFamily = customFamily,
+                          color = palette.textSecondary,
+                        )
+                      }
+                    }
+                  }
+                }
+                items(fonts, key = { it.key }) { opt ->
+                  val isSel = opt.key == curKey
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .background(if (isSel) IndigoTint else Color.Transparent)
+                        .clickable { onUpdateText { it.copy(fontFamilyKey = opt.key) } }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("font_option_${opt.key}"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(opt.displayName, fontFamily = opt.fontFamily, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                      if (opt.isBangla) {
+                        Text(
+                          "অ আ ক খ • সোনার বাংলা",
+                          fontFamily = opt.fontFamily,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = IndigoDeep,
+                        )
+                      }
+                    }
+                    if (isSel) {
+                      Icon(Icons.Rounded.Check, contentDescription = "Selected font", tint = IndigoDeep, modifier = Modifier.size(20.dp))
+                    } else {
                       Text(
-                        "অ আ ক খ • সোনার বাংলা",
+                        text = if (opt.isBangla) "ক খ গ" else "Aa Bb",
                         fontFamily = opt.fontFamily,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TealPrimary,
+                        color = palette.textSecondary,
                       )
                     }
                   }
-                  Text(
-                    text = if (opt.isBangla) "ক খ গ" else "Aa Bb",
-                    fontFamily = opt.fontFamily,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
                 }
               }
             }
@@ -1831,43 +2064,140 @@ private fun ContextualSubPanel(
 
         ContextSheet.FONT_SIZE -> {
           val curSize = (primary as? TextElement)?.fontSizeSp ?: 48f
-          Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-              Text("Font size", style = MaterialTheme.typography.labelLarge)
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onUpdateText { it.copy(fontSizeSp = (it.fontSizeSp - 2f).coerceAtLeast(10f)) } }) {
-                  Icon(Icons.Rounded.Remove, contentDescription = "Decrease size")
+          val artboardMax =
+            uiState.design?.let { kotlin.math.max(it.widthPx, it.heightPx).toFloat() } ?: 1080f
+          val sliderMax = kotlin.math.max(1200f, artboardMax * 2f)
+          val hardMax =
+            uiState.design?.let { TextMetricsHelper.maxFontSizeForArtboard(it.widthPx, it.heightPx) }
+              ?: TextMetricsHelper.DEFAULT_MAX_FONT_SIZE_SP
+          var showExactSizeDialog by remember { mutableStateOf(false) }
+          val step =
+            when {
+              curSize >= 1000f -> 25f
+              curSize >= 300f -> 10f
+              curSize >= 100f -> 5f
+              else -> 2f
+            }
+
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Slider(
+              value = curSize.coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, sliderMax),
+              onValueChange = { sz -> onUpdateText { it.copy(fontSizeSp = sz) } },
+              valueRange = TextMetricsHelper.MIN_FONT_SIZE_SP..sliderMax,
+              modifier = Modifier.weight(1f).testTag("font_size_slider"),
+            )
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = palette.drawerCard,
+              modifier = Modifier.border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp)),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 4.dp),
+              ) {
+                IconButton(
+                  onClick = {
+                    onUpdateText {
+                      it.copy(fontSizeSp = (it.fontSizeSp - step).coerceAtLeast(TextMetricsHelper.MIN_FONT_SIZE_SP))
+                    }
+                  },
+                  modifier = Modifier.minimumInteractiveComponentSize().size(48.dp),
+                ) {
+                  Icon(Icons.Rounded.Remove, contentDescription = "Decrease font size", modifier = Modifier.size(18.dp))
                 }
-                Text("${curSize.roundToInt()} pt", style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = { onUpdateText { it.copy(fontSizeSp = (it.fontSizeSp + 2f).coerceAtMost(240f)) } }) {
-                  Icon(Icons.Rounded.Add, contentDescription = "Increase size")
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier =
+                    Modifier.minimumInteractiveComponentSize()
+                      .heightIn(min = 48.dp)
+                      .clickable { showExactSizeDialog = true }
+                      .padding(horizontal = 8.dp)
+                      .testTag("font_size_value_button"),
+                ) {
+                  Text(
+                    text = "${curSize.roundToInt()}",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = palette.textPrimary,
+                  )
+                }
+                IconButton(
+                  onClick = {
+                    onUpdateText {
+                      it.copy(fontSizeSp = (it.fontSizeSp + step).coerceAtMost(hardMax))
+                    }
+                  },
+                  modifier = Modifier.minimumInteractiveComponentSize().size(48.dp),
+                ) {
+                  Icon(Icons.Rounded.Add, contentDescription = "Increase font size", modifier = Modifier.size(18.dp))
                 }
               }
             }
-            Slider(value = curSize, onValueChange = { sz -> onUpdateText { it.copy(fontSizeSp = sz) } }, valueRange = 12f..180f)
+          }
+
+          if (showExactSizeDialog) {
+            var draftSize by remember(curSize) { mutableStateOf(curSize.roundToInt().toString()) }
+            AlertDialog(
+              onDismissRequest = { showExactSizeDialog = false },
+              title = { Text("Font size") },
+              text = {
+                OutlinedTextField(
+                  value = draftSize,
+                  onValueChange = { s -> draftSize = s.filter { ch -> ch.isDigit() || ch == '.' } },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  placeholder = { Text("${TextMetricsHelper.MIN_FONT_SIZE_SP.roundToInt()} - ${hardMax.roundToInt()}") },
+                  modifier = Modifier.fillMaxWidth().testTag("font_size_exact_input"),
+                )
+              },
+              confirmButton = {
+                TextButton(
+                  onClick = {
+                    val parsed = draftSize.toFloatOrNull()
+                    if (parsed != null) {
+                      onUpdateText {
+                        it.copy(fontSizeSp = parsed.coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, hardMax))
+                      }
+                    }
+                    showExactSizeDialog = false
+                  },
+                ) {
+                  Text("Apply")
+                }
+              },
+              dismissButton = {
+                TextButton(onClick = { showExactSizeDialog = false }) { Text("Cancel") }
+              },
+            )
           }
         }
 
         ContextSheet.TEXT_STYLES -> {
+          val curSize = (primary as? TextElement)?.fontSizeSp ?: 48f
           val presets = remember {
             listOf(
               Triple("Title", 84f, true),
               Triple("Subtitle", 54f, true),
               Triple("Heading", 64f, true),
               Triple("Subheading", 42f, true),
-              Triple("Body text", 28f, false),
+              Triple("Section header", 34f, true),
+              Triple("Body text", 26f, false),
               Triple("বাংলা বড় শিরোনাম (Bangla Display)", 74f, true),
               Triple("বাংলা উপশিরোনাম (Bangla Subhead)", 48f, true),
               Triple("বাংলা অনুচ্ছেদ (Bangla Body)", 32f, false),
             )
           }
           LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 225.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             items(presets) { (label, sz, bold) ->
               val isBanglaPreset = label.contains("বাংলা")
+              val isSelected = abs(curSize - sz) < 3f
               Surface(
                 onClick = {
                   onUpdateText {
@@ -1881,8 +2211,14 @@ private fun ContextualSubPanel(
                   }
                 },
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                color = if (isSelected) IndigoTint else palette.drawerCard,
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .border(
+                      width = if (isSelected) 1.dp else 0.dp,
+                      color = if (isSelected) ElectricIndigo else Color.Transparent,
+                      shape = RoundedCornerShape(10.dp),
+                    ),
               ) {
                 Row(
                   modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1893,8 +2229,13 @@ private fun ContextualSubPanel(
                     label,
                     fontFamily = if (isBanglaPreset) StudioFonts.find("hind_siliguri").fontFamily else null,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal),
+                    color = if (isSelected) IndigoDeep else palette.textPrimary,
                   )
-                  Text("${sz.roundToInt()} pt", style = MaterialTheme.typography.labelMedium)
+                  Text(
+                    "${sz.roundToInt()} pt",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) IndigoDeep else palette.textSecondary,
+                  )
                 }
               }
             }
@@ -1903,246 +2244,767 @@ private fun ContextualSubPanel(
 
         ContextSheet.FORMAT -> {
           if (primary is TextElement) {
-            Column(
-              modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FormatToggleChip(Icons.Rounded.FormatBold, "Bold", primary.isBold) { onUpdateText { it.copy(isBold = !it.isBold) } }
-                FormatToggleChip(Icons.Rounded.FormatItalic, "Italic", primary.isItalic) { onUpdateText { it.copy(isItalic = !it.isItalic) } }
-                FormatToggleChip(Icons.Rounded.FormatUnderlined, "Underline", primary.isUnderline) { onUpdateText { it.copy(isUnderline = !it.isUnderline) } }
-                FormatToggleChip(Icons.Rounded.FormatStrikethrough, "Strike", primary.isStrikethrough) { onUpdateText { it.copy(isStrikethrough = !it.isStrikethrough) } }
-                FormatToggleChip(Icons.Rounded.FormatColorText, "CAPS", primary.isUppercase) { onUpdateText { it.copy(isUppercase = !it.isUppercase) } }
-                FormatToggleChip(Icons.AutoMirrored.Rounded.FormatListBulleted, "Bullets", primary.isBulletList) {
-                  onUpdateText { it.copy(isBulletList = !it.isBulletList, isNumberedList = false) }
-                }
-                FormatToggleChip(Icons.Rounded.FormatListNumbered, "1. 2.", primary.isNumberedList) {
-                  onUpdateText { it.copy(isNumberedList = !it.isNumberedList, isBulletList = false) }
-                }
-              }
-
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showFormatListPicker) {
+              // Canva List Style Picker grid: Turn off, Numbered, & 21 bullet markers
+              val listMarkers = remember {
                 listOf(
-                  Triple(CanvasTextAlign.LEFT, Icons.AutoMirrored.Rounded.FormatAlignLeft, "Left"),
-                  Triple(CanvasTextAlign.CENTER, Icons.Rounded.FormatAlignCenter, "Center"),
-                  Triple(CanvasTextAlign.RIGHT, Icons.AutoMirrored.Rounded.FormatAlignRight, "Right"),
-                ).forEach { (alignVal, icon, label) ->
-                  val sel = primary.textAlign == alignVal
-                  Surface(
-                    onClick = { onUpdateText { it.copy(textAlign = alignVal) } },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.weight(1f),
+                  "⊘", "1.", "•", "*", "+", "-",
+                  "=", ">", "♥", "✦", "★", "✡",
+                  "☀", "■", "◆", "➜", "➤", "✔",
+                  "✕", "✓", "✎", "⚡", "☁",
+                )
+              }
+              Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                listMarkers.chunked(6).forEach { rowMarkers ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
-                    Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                      Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
+                    rowMarkers.forEach { marker ->
+                      val isSel =
+                        when (marker) {
+                          "⊘" -> !primary.isBulletList && !primary.isNumberedList
+                          "1." -> primary.isNumberedList
+                          else -> primary.isBulletList && primary.bulletGlyph == marker
+                        }
+                      Surface(
+                        onClick = {
+                          when (marker) {
+                            "⊘" -> onUpdateText { it.copy(isBulletList = false, isNumberedList = false) }
+                            "1." -> onUpdateText { it.copy(isNumberedList = true, isBulletList = false) }
+                            else -> onUpdateText { it.copy(isBulletList = true, isNumberedList = false, bulletGlyph = marker) }
+                          }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSel) IndigoTint else palette.drawerCard,
+                        modifier =
+                          Modifier.weight(1f)
+                            .height(48.dp)
+                            .border(
+                              width = if (isSel) 1.5.dp else 1.dp,
+                              color = if (isSel) ElectricIndigo else palette.homeCardBorder,
+                              shape = RoundedCornerShape(10.dp),
+                            ),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Text(
+                            text = marker,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isSel) IndigoDeep else palette.textPrimary,
+                          )
+                        }
+                      }
+                    }
+                    repeat(6 - rowMarkers.size) {
+                      Spacer(modifier = Modifier.weight(1f))
                     }
                   }
                 }
               }
-
-              // Line & Letter Spacing Sliders
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    "Line height: ${String.format("%.2f×", primary.lineHeightMultiplier)}",
-                    style = MaterialTheme.typography.labelMedium,
-                  )
-                  Slider(
-                    value = primary.lineHeightMultiplier,
-                    onValueChange = { lh -> onUpdateText { it.copy(lineHeightMultiplier = lh) } },
-                    valueRange = 0.85f..2.2f,
-                    modifier = Modifier.height(26.dp),
-                  )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    "Spacing: ${String.format("%.2f", primary.letterSpacingEm)}",
-                    style = MaterialTheme.typography.labelMedium,
-                  )
-                  Slider(
-                    value = primary.letterSpacingEm,
-                    onValueChange = { ls -> onUpdateText { it.copy(letterSpacingEm = ls) } },
-                    valueRange = -0.05f..0.35f,
-                    modifier = Modifier.height(26.dp),
-                  )
-                }
-              }
-
-              // Background Highlight Pill Swatches
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text("Text Background Pill", style = MaterialTheme.typography.labelMedium)
-                  if (primary.backgroundColorHex != null) {
-                    Text(
-                      text = "Clear Pill",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = TealPrimary,
-                      modifier =
-                        Modifier.clip(RoundedCornerShape(8.dp))
-                          .clickable { onUpdateText { it.copy(backgroundColorHex = null) } }
-                          .padding(horizontal = 6.dp, vertical = 2.dp)
-                          .testTag("text_pill_clear"),
+            } else {
+              Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                // Row 1: B, I, U, S, aA (equal full-width grid)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  val fmtItems =
+                    listOf(
+                      Triple(Icons.Rounded.FormatBold, "Bold", primary.isBold to { onUpdateText { it.copy(isBold = !it.isBold) } }),
+                      Triple(Icons.Rounded.FormatItalic, "Italic", primary.isItalic to { onUpdateText { it.copy(isItalic = !it.isItalic) } }),
+                      Triple(Icons.Rounded.FormatUnderlined, "Underline", primary.isUnderline to { onUpdateText { it.copy(isUnderline = !it.isUnderline) } }),
+                      Triple(Icons.Rounded.FormatStrikethrough, "Strike", primary.isStrikethrough to { onUpdateText { it.copy(isStrikethrough = !it.isStrikethrough) } }),
+                      Triple(Icons.Rounded.FormatColorText, "aA", primary.isUppercase to { onUpdateText { it.copy(isUppercase = !it.isUppercase) } }),
                     )
-                  }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  items(StudioSwatchHexes.take(10)) { hex ->
-                    val sel = primary.backgroundColorHex.equals(hex, ignoreCase = true)
-                    Box(
+                  fmtItems.forEach { (icon, label, pair) ->
+                    val (isSel, action) = pair
+                    Surface(
+                      onClick = action,
+                      shape = RoundedCornerShape(10.dp),
+                      color = if (isSel) IndigoTint else palette.drawerCard,
                       modifier =
-                        Modifier.size(26.dp)
-                          .clip(CircleShape)
-                          .background(parseHexColor(hex))
+                        Modifier.weight(1f)
+                          .height(44.dp)
                           .border(
-                            width = if (sel) 2.5.dp else 1.dp,
-                            color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
-                            shape = CircleShape,
+                            width = if (isSel) 1.5.dp else 1.dp,
+                            color = if (isSel) ElectricIndigo else palette.homeCardBorder,
+                            shape = RoundedCornerShape(10.dp),
+                          ),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        if (label == "aA") {
+                          Text(
+                            text = "aA",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isSel) IndigoDeep else palette.textPrimary,
                           )
-                          .clickable { onUpdateText { it.copy(backgroundColorHex = hex) } }
-                    )
+                        } else {
+                          Icon(
+                            icon,
+                            contentDescription = label,
+                            tint = if (isSel) IndigoDeep else palette.textPrimary,
+                            modifier = Modifier.size(20.dp),
+                          )
+                        }
+                      }
+                    }
                   }
                 }
-              }
 
-              // Text Outline Color & Width
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Text(
-                    "Outline: ${if (primary.strokeWidthDp > 0f) "${primary.strokeWidthDp.roundToInt()} dp" else "Off"}",
-                    style = MaterialTheme.typography.labelMedium,
-                  )
-                  if (primary.strokeWidthDp > 0f) {
-                    Text(
-                      text = "Off",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = TealPrimary,
+                // Row 2: Left, Center, Right, Justify
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  listOf(
+                    Triple(CanvasTextAlign.LEFT, Icons.AutoMirrored.Rounded.FormatAlignLeft, "Left"),
+                    Triple(CanvasTextAlign.CENTER, Icons.Rounded.FormatAlignCenter, "Center"),
+                    Triple(CanvasTextAlign.RIGHT, Icons.AutoMirrored.Rounded.FormatAlignRight, "Right"),
+                    Triple(CanvasTextAlign.JUSTIFY, Icons.Rounded.FormatAlignJustify, "Justify"),
+                  ).forEach { (alignVal, icon, label) ->
+                    val sel = primary.textAlign == alignVal
+                    Surface(
+                      onClick = { onUpdateText { it.copy(textAlign = alignVal) } },
+                      shape = RoundedCornerShape(10.dp),
+                      color = if (sel) IndigoTint else palette.drawerCard,
                       modifier =
-                        Modifier.clip(RoundedCornerShape(8.dp))
-                          .clickable { onUpdateText { it.copy(strokeWidthDp = 0f, strokeColorHex = null) } }
-                          .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
+                        Modifier.weight(1f)
+                          .height(44.dp)
+                          .border(
+                            width = if (sel) 1.5.dp else 1.dp,
+                            color = if (sel) ElectricIndigo else palette.homeCardBorder,
+                            shape = RoundedCornerShape(10.dp),
+                          ),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                          icon,
+                          contentDescription = label,
+                          tint = if (sel) IndigoDeep else palette.textPrimary,
+                          modifier = Modifier.size(20.dp),
+                        )
+                      }
+                    }
                   }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  items(StudioSwatchHexes.take(10)) { hex ->
-                    val sel = primary.strokeColorHex.equals(hex, ignoreCase = true) && primary.strokeWidthDp > 0f
-                    Box(
-                      modifier =
-                        Modifier.size(24.dp)
-                          .clip(CircleShape)
-                          .background(parseHexColor(hex))
-                          .border(
-                            width = if (sel) 2.5.dp else 1.dp,
-                            color = if (sel) TealPrimary else MaterialTheme.colorScheme.outline,
-                            shape = CircleShape,
-                          )
-                          .clickable {
-                            onUpdateText {
-                              it.copy(
-                                strokeColorHex = hex,
-                                strokeWidthDp = if (it.strokeWidthDp <= 0f) 4f else it.strokeWidthDp,
-                              )
+
+                // Row 3: Bullet list, Numbered list, List style picker (•••)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                  Surface(
+                    onClick = { onUpdateText { it.copy(isBulletList = !it.isBulletList, isNumberedList = false) } },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (primary.isBulletList) IndigoTint else palette.drawerCard,
+                    modifier =
+                      Modifier.weight(1f)
+                        .height(44.dp)
+                        .border(
+                          width = if (primary.isBulletList) 1.5.dp else 1.dp,
+                          color = if (primary.isBulletList) ElectricIndigo else palette.homeCardBorder,
+                          shape = RoundedCornerShape(10.dp),
+                        ),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        Icons.AutoMirrored.Rounded.FormatListBulleted,
+                        contentDescription = "Bullet list",
+                        tint = if (primary.isBulletList) IndigoDeep else palette.textPrimary,
+                      )
+                    }
+                  }
+                  Surface(
+                    onClick = { onUpdateText { it.copy(isNumberedList = !it.isNumberedList, isBulletList = false) } },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (primary.isNumberedList) IndigoTint else palette.drawerCard,
+                    modifier =
+                      Modifier.weight(1f)
+                        .height(44.dp)
+                        .border(
+                          width = if (primary.isNumberedList) 1.5.dp else 1.dp,
+                          color = if (primary.isNumberedList) ElectricIndigo else palette.homeCardBorder,
+                          shape = RoundedCornerShape(10.dp),
+                        ),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        Icons.Rounded.FormatListNumbered,
+                        contentDescription = "Numbered list",
+                        tint = if (primary.isNumberedList) IndigoDeep else palette.textPrimary,
+                      )
+                    }
+                  }
+                  Surface(
+                    onClick = { showFormatListPicker = true },
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.drawerCard,
+                    modifier =
+                      Modifier.weight(1f)
+                        .height(44.dp)
+                        .border(1.dp, palette.homeCardBorder, RoundedCornerShape(10.dp))
+                        .testTag("format_list_style_button"),
+                  ) {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        Icons.Rounded.MoreHoriz,
+                        contentDescription = "List styles",
+                        tint = palette.textPrimary,
+                      )
+                    }
+                  }
+                }
+
+                // Background Highlight Pill Swatches
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text("Text Background Pill", style = MaterialTheme.typography.labelMedium)
+                    if (primary.backgroundColorHex != null) {
+                      Text(
+                        text = "Clear Pill",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IndigoDeep,
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable { onUpdateText { it.copy(backgroundColorHex = null) } }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .testTag("text_pill_clear"),
+                      )
+                    }
+                  }
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(StudioSwatchHexes.take(10)) { hex ->
+                      val sel = primary.backgroundColorHex.equals(hex, ignoreCase = true)
+                      Box(
+                        modifier =
+                          Modifier.size(26.dp)
+                            .clip(CircleShape)
+                            .background(parseHexColor(hex))
+                            .border(
+                              width = if (sel) 2.5.dp else 1.dp,
+                              color = if (sel) ElectricIndigo else MaterialTheme.colorScheme.outline,
+                              shape = CircleShape,
+                            )
+                            .clickable { onUpdateText { it.copy(backgroundColorHex = hex) } }
+                      )
+                    }
+                  }
+                }
+
+                // Text Outline Color & Width
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      "Outline: ${if (primary.strokeWidthDp > 0f) "${primary.strokeWidthDp.roundToInt()} dp" else "Off"}",
+                      style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (primary.strokeWidthDp > 0f) {
+                      Text(
+                        text = "Off",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IndigoDeep,
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable { onUpdateText { it.copy(strokeWidthDp = 0f, strokeColorHex = null) } }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(StudioSwatchHexes.take(10)) { hex ->
+                      val sel = primary.strokeColorHex.equals(hex, ignoreCase = true) && primary.strokeWidthDp > 0f
+                      Box(
+                        modifier =
+                          Modifier.size(24.dp)
+                            .clip(CircleShape)
+                            .background(parseHexColor(hex))
+                            .border(
+                              width = if (sel) 2.5.dp else 1.dp,
+                              color = if (sel) ElectricIndigo else MaterialTheme.colorScheme.outline,
+                              shape = CircleShape,
+                            )
+                            .clickable {
+                              onUpdateText {
+                                it.copy(
+                                  strokeColorHex = hex,
+                                  strokeWidthDp = if (it.strokeWidthDp <= 0f) 4f else it.strokeWidthDp,
+                                )
+                              }
                             }
-                          }
+                      )
+                    }
+                  }
+                  if (primary.strokeWidthDp > 0f) {
+                    Slider(
+                      value = primary.strokeWidthDp,
+                      onValueChange = { sw -> onUpdateText { it.copy(strokeWidthDp = sw) } },
+                      valueRange = 1f..12f,
+                      modifier = Modifier.height(26.dp),
                     )
                   }
-                }
-                if (primary.strokeWidthDp > 0f) {
-                  Slider(
-                    value = primary.strokeWidthDp,
-                    onValueChange = { sw -> onUpdateText { it.copy(strokeWidthDp = sw) } },
-                    valueRange = 1f..12f,
-                    modifier = Modifier.height(26.dp),
-                  )
                 }
               }
             }
           } else if (primary is ShapeElement) {
-            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Surface(
+                  onClick = { onUpdateShape { it.copy(labelIsBold = !it.labelIsBold) } },
+                  shape = RoundedCornerShape(10.dp),
+                  color = if (primary.labelIsBold) IndigoTint else palette.drawerCard,
+                  modifier =
+                    Modifier.weight(1f).height(42.dp).border(
+                      width = if (primary.labelIsBold) 1.5.dp else 1.dp,
+                      color = if (primary.labelIsBold) ElectricIndigo else palette.homeCardBorder,
+                      shape = RoundedCornerShape(10.dp),
+                    ),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.FormatBold, contentDescription = "Bold", tint = if (primary.labelIsBold) IndigoDeep else palette.textPrimary)
+                  }
+                }
+                Surface(
+                  onClick = { onUpdateShape { it.copy(labelIsItalic = !it.labelIsItalic) } },
+                  shape = RoundedCornerShape(10.dp),
+                  color = if (primary.labelIsItalic) IndigoTint else palette.drawerCard,
+                  modifier =
+                    Modifier.weight(1f).height(42.dp).border(
+                      width = if (primary.labelIsItalic) 1.5.dp else 1.dp,
+                      color = if (primary.labelIsItalic) ElectricIndigo else palette.homeCardBorder,
+                      shape = RoundedCornerShape(10.dp),
+                    ),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.FormatItalic, contentDescription = "Italic", tint = if (primary.labelIsItalic) IndigoDeep else palette.textPrimary)
+                  }
+                }
+                Surface(
+                  onClick = { onUpdateShape { it.copy(labelIsUnderline = !it.labelIsUnderline) } },
+                  shape = RoundedCornerShape(10.dp),
+                  color = if (primary.labelIsUnderline) IndigoTint else palette.drawerCard,
+                  modifier =
+                    Modifier.weight(1f).height(42.dp).border(
+                      width = if (primary.labelIsUnderline) 1.5.dp else 1.dp,
+                      color = if (primary.labelIsUnderline) ElectricIndigo else palette.homeCardBorder,
+                      shape = RoundedCornerShape(10.dp),
+                    ),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.FormatUnderlined, contentDescription = "Underline", tint = if (primary.labelIsUnderline) IndigoDeep else palette.textPrimary)
+                  }
+                }
+                Surface(
+                  onClick = { onUpdateShape { it.copy(labelIsStrikethrough = !it.labelIsStrikethrough) } },
+                  shape = RoundedCornerShape(10.dp),
+                  color = if (primary.labelIsStrikethrough) IndigoTint else palette.drawerCard,
+                  modifier =
+                    Modifier.weight(1f).height(42.dp).border(
+                      width = if (primary.labelIsStrikethrough) 1.5.dp else 1.dp,
+                      color = if (primary.labelIsStrikethrough) ElectricIndigo else palette.homeCardBorder,
+                      shape = RoundedCornerShape(10.dp),
+                    ),
+                ) {
+                  Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.FormatStrikethrough, contentDescription = "Strikethrough", tint = if (primary.labelIsStrikethrough) IndigoDeep else palette.textPrimary)
+                  }
+                }
+              }
               Text("Shape Label Size: ${primary.labelFontSizeSp.roundToInt()} pt", style = MaterialTheme.typography.labelLarge)
               Slider(
                 value = primary.labelFontSizeSp,
                 onValueChange = { sz -> onUpdateShape { it.copy(labelFontSizeSp = sz) } },
-                valueRange = 14f..96f,
+                valueRange = 12f..96f,
               )
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                  onClick = { onFlipInPlace(true, false) },
+                  modifier = Modifier.weight(1f),
+                ) { Text("Flip Horizontal") }
+                OutlinedButton(
+                  onClick = { onFlipInPlace(false, true) },
+                  modifier = Modifier.weight(1f),
+                ) { Text("Flip Vertical") }
+              }
+            }
+          } else {
+            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Text("Element Orientation", style = MaterialTheme.typography.labelLarge)
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                  onClick = { onFlipInPlace(true, false) },
+                  modifier = Modifier.weight(1f),
+                ) { Text("Flip Horizontal") }
+                OutlinedButton(
+                  onClick = { onFlipInPlace(false, true) },
+                  modifier = Modifier.weight(1f),
+                ) { Text("Flip Vertical") }
+              }
             }
           }
         }
 
         ContextSheet.ADVANCED -> {
-          var wText by remember(primary.id, primary.width) { mutableStateOf(primary.width.roundToInt().toString()) }
-          var hText by remember(primary.id, primary.height) { mutableStateOf(primary.height.roundToInt().toString()) }
-          var xText by remember(primary.id, primary.x) { mutableStateOf(primary.x.roundToInt().toString()) }
-          var yText by remember(primary.id, primary.y) { mutableStateOf(primary.y.roundToInt().toString()) }
-          var rText by remember(primary.id, primary.rotationDeg) { mutableStateOf(primary.rotationDeg.roundToInt().toString()) }
-          Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              OutlinedTextField(value = wText, onValueChange = { wText = it.filter { c -> c.isDigit() } }, label = { Text("W") }, singleLine = true, modifier = Modifier.weight(1f))
-              OutlinedTextField(value = hText, onValueChange = { hText = it.filter { c -> c.isDigit() } }, label = { Text("H") }, singleLine = true, modifier = Modifier.weight(1f))
-              OutlinedTextField(value = xText, onValueChange = { xText = it }, label = { Text("X") }, singleLine = true, modifier = Modifier.weight(1f))
-              OutlinedTextField(value = yText, onValueChange = { yText = it }, label = { Text("Y") }, singleLine = true, modifier = Modifier.weight(1f))
-              OutlinedTextField(value = rText, onValueChange = { rText = it }, label = { Text("Rot°") }, singleLine = true, modifier = Modifier.weight(1f))
+          if (primary is TextElement) {
+            val letterVal = (primary.letterSpacingEm * 1000f).coerceIn(-50f, 500f)
+            val lineVal = primary.lineHeightMultiplier.coerceIn(0.50f, 2.50f)
+            Column(
+              modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              // Letter spacing
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Letter spacing", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  Slider(
+                    value = letterVal,
+                    onValueChange = { v -> onUpdateText { it.copy(letterSpacingEm = v / 1000f) } },
+                    valueRange = -50f..500f,
+                    modifier = Modifier.weight(1f).height(28.dp),
+                  )
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.drawerCard,
+                    modifier = Modifier.width(56.dp).border(1.dp, palette.homeCardBorder, RoundedCornerShape(8.dp)),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
+                      Text("${letterVal.roundToInt()}", style = MaterialTheme.typography.labelLarge)
+                    }
+                  }
+                }
+              }
+
+              // Line spacing
+              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Line spacing", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  Slider(
+                    value = lineVal,
+                    onValueChange = { lh -> onUpdateText { it.copy(lineHeightMultiplier = lh) } },
+                    valueRange = 0.50f..2.50f,
+                    modifier = Modifier.weight(1f).height(28.dp),
+                  )
+                  Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.drawerCard,
+                    modifier = Modifier.width(56.dp).border(1.dp, palette.homeCardBorder, RoundedCornerShape(8.dp)),
+                  ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 6.dp)) {
+                      Text(String.format("%.2f", lineVal), style = MaterialTheme.typography.labelLarge)
+                    }
+                  }
+                }
+              }
+
+              // Anchor text box (Top / Middle / Bottom)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text("Anchor text box", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  listOf(
+                    TextVerticalAnchor.TOP to Icons.Rounded.VerticalAlignTop,
+                    TextVerticalAnchor.MIDDLE to Icons.Rounded.VerticalAlignCenter,
+                    TextVerticalAnchor.BOTTOM to Icons.Rounded.VerticalAlignBottom,
+                  ).forEach { (anchor, icon) ->
+                    val sel = primary.verticalAnchor == anchor
+                    Surface(
+                      onClick = { onUpdateText { it.copy(verticalAnchor = anchor) } },
+                      shape = RoundedCornerShape(10.dp),
+                      color = if (sel) IndigoTint else palette.drawerCard,
+                      modifier =
+                        Modifier.minimumInteractiveComponentSize()
+                          .size(44.dp)
+                          .border(
+                            width = if (sel) 1.5.dp else 1.dp,
+                            color = if (sel) ElectricIndigo else palette.homeCardBorder,
+                            shape = RoundedCornerShape(10.dp),
+                          )
+                          .testTag("anchor_${anchor.name.lowercase()}"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = anchor.label, tint = if (sel) IndigoDeep else palette.textPrimary, modifier = Modifier.size(18.dp))
+                      }
+                    }
+                  }
+                }
+              }
+
+              // Text position (A2 Normal, A² Superscript, A₂ Subscript)
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Text("Text position", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                  TextPositionMode.entries.forEach { posMode ->
+                    val sel = primary.textPosition == posMode
+                    Surface(
+                      onClick = { onUpdateText { it.copy(textPosition = posMode) } },
+                      shape = RoundedCornerShape(10.dp),
+                      color = if (sel) IndigoTint else palette.drawerCard,
+                      modifier =
+                        Modifier.minimumInteractiveComponentSize()
+                          .size(width = 48.dp, height = 44.dp)
+                          .border(
+                            width = if (sel) 1.5.dp else 1.dp,
+                            color = if (sel) ElectricIndigo else palette.homeCardBorder,
+                            shape = RoundedCornerShape(10.dp),
+                          )
+                          .testTag("text_position_${posMode.name.lowercase()}"),
+                    ) {
+                      Box(contentAlignment = Alignment.Center) {
+                        Text(
+                          text = posMode.label,
+                          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                          color = if (sel) IndigoDeep else palette.textPrimary,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
             }
-            Button(
-              onClick = {
-                onUpdateElementPosition(
-                  primary.id,
-                  xText.toFloatOrNull() ?: primary.x,
-                  yText.toFloatOrNull() ?: primary.y,
-                  wText.toFloatOrNull() ?: primary.width,
-                  hText.toFloatOrNull() ?: primary.height,
-                  (rText.toFloatOrNull() ?: primary.rotationDeg) % 360f,
-                  primary.opacity,
-                )
-              },
-              modifier = Modifier.fillMaxWidth(),
-            ) { Text("Apply Dimensions") }
+          } else {
+            PositionDimensionsForm(
+              primary = primary,
+              onUpdateElementPosition = onUpdateElementPosition,
+            )
           }
         }
 
         ContextSheet.EFFECTS -> {
-          val curEffect =
-            when (primary) {
-              is TextElement -> primary.effect
-              is ShapeElement -> primary.effect
-              is VectorPathElement -> primary.effect
-              is VectorIconElement -> primary.effect
-              else -> ElementEffect.NONE
+          if (primary is TextElement) {
+            var effectTab by remember(primary.id) {
+              mutableIntStateOf(
+                when {
+                  abs(primary.curveDegrees) >= 1f -> 1
+                  primary.effect in listOf(
+                    ElementEffect.NEON_LIGHTS,
+                    ElementEffect.TV_STATIC,
+                    ElementEffect.RETRO_70S,
+                    ElementEffect.SCI_FI,
+                    ElementEffect.SCREENPRINT,
+                    ElementEffect.WESTERN,
+                    ElementEffect.GRAFFITI,
+                    ElementEffect.BUBBLE,
+                    ElementEffect.PIXEL,
+                  ) -> 2
+                  else -> 0
+                }
+              )
             }
-          val options =
-            if (primary is TextElement) ElementEffect.entries
-            else ElementEffect.entries.filter { it != ElementEffect.HOLLOW }
-          LazyRow(contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(options) { effect ->
-              val sel = curEffect == effect
-              Surface(
-                onClick = {
-                  when (primary) {
-                    is TextElement -> onUpdateText { it.copy(effect = effect) }
-                    is ShapeElement -> onUpdateShape { it.copy(effect = effect) }
-                    is VectorPathElement -> onUpdateVectorPath { it.copy(effect = effect) }
-                    is VectorIconElement -> onUpdateVectorIcon { it.copy(effect = effect) }
-                    else -> Unit
+            val shadowEffects = remember {
+              listOf(
+                ElementEffect.NONE,
+                ElementEffect.DROP_SHADOW,
+                ElementEffect.GLOW,
+                ElementEffect.ECHO,
+                ElementEffect.OUTLINE,
+                ElementEffect.BACKGROUND,
+                ElementEffect.SPLICE,
+                ElementEffect.HOLLOW,
+                ElementEffect.NEON,
+                ElementEffect.GLITCH,
+              )
+            }
+            val advancedEffects = remember {
+              listOf(
+                ElementEffect.NONE,
+                ElementEffect.NEON_LIGHTS,
+                ElementEffect.TV_STATIC,
+                ElementEffect.RETRO_70S,
+                ElementEffect.SCI_FI,
+                ElementEffect.SCREENPRINT,
+                ElementEffect.WESTERN,
+                ElementEffect.GRAFFITI,
+                ElementEffect.BUBBLE,
+                ElementEffect.PIXEL,
+              )
+            }
+            Column(modifier = Modifier.fillMaxWidth()) {
+              when (effectTab) {
+                0 -> {
+                  LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    items(shadowEffects, key = { it.name }) { effect ->
+                      val sel = primary.effect == effect
+                      TextEffectPreviewTile(
+                        effect = effect,
+                        selected = sel,
+                        onClick = { onUpdateText { it.copy(effect = effect) } },
+                      )
+                    }
                   }
-                },
-                shape = RoundedCornerShape(12.dp),
-                color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.width(76.dp).border(1.5.dp, if (sel) TealPrimary else Color.Transparent, RoundedCornerShape(12.dp)),
-              ) {
-                Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                  Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(20.dp))
-                  Text(effect.label, style = MaterialTheme.typography.labelSmall)
+                }
+                1 -> {
+                  val isCurved = abs(primary.curveDegrees) >= 1f
+                  Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                      Surface(
+                        onClick = { onUpdateText { it.copy(curveDegrees = 0f) } },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (!isCurved) IndigoTint else palette.drawerCard,
+                        modifier =
+                          Modifier.width(88.dp)
+                            .border(
+                              width = if (!isCurved) 2.dp else 1.dp,
+                              color = if (!isCurved) ElectricIndigo else palette.homeCardBorder,
+                              shape = RoundedCornerShape(12.dp),
+                            ),
+                      ) {
+                        Column(
+                          modifier = Modifier.padding(10.dp),
+                          horizontalAlignment = Alignment.CenterHorizontally,
+                          verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                          Text("ABCD", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                          Text("None", style = MaterialTheme.typography.labelSmall)
+                        }
+                      }
+                      Surface(
+                        onClick = {
+                          onUpdateText { it.copy(curveDegrees = if (abs(it.curveDegrees) < 1f) 55f else it.curveDegrees) }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isCurved) IndigoTint else palette.drawerCard,
+                        modifier =
+                          Modifier.width(88.dp)
+                            .border(
+                              width = if (isCurved) 2.dp else 1.dp,
+                              color = if (isCurved) ElectricIndigo else palette.homeCardBorder,
+                              shape = RoundedCornerShape(12.dp),
+                            ),
+                      ) {
+                        Column(
+                          modifier = Modifier.padding(10.dp),
+                          horizontalAlignment = Alignment.CenterHorizontally,
+                          verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                          Text("⌒", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = if (isCurved) IndigoDeep else palette.textPrimary)
+                          Text("Curve", style = MaterialTheme.typography.labelSmall)
+                        }
+                      }
+                    }
+                    if (isCurved) {
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                      ) {
+                        Text("Curve", style = MaterialTheme.typography.labelLarge)
+                        Slider(
+                          value = primary.curveDegrees,
+                          onValueChange = { deg -> onUpdateText { it.copy(curveDegrees = deg) } },
+                          valueRange = -100f..100f,
+                          modifier = Modifier.weight(1f).height(28.dp),
+                        )
+                        Surface(
+                          shape = RoundedCornerShape(8.dp),
+                          color = palette.drawerCard,
+                          modifier = Modifier.width(52.dp).border(1.dp, palette.homeCardBorder, RoundedCornerShape(8.dp)),
+                        ) {
+                          Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 5.dp)) {
+                            Text("${primary.curveDegrees.roundToInt()}", style = MaterialTheme.typography.labelMedium)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                else -> {
+                  LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    items(advancedEffects, key = { it.name }) { effect ->
+                      val sel = primary.effect == effect
+                      TextEffectPreviewTile(
+                        effect = effect,
+                        selected = sel,
+                        onClick = { onUpdateText { it.copy(effect = effect) } },
+                      )
+                    }
+                  }
                 }
               }
+
+              TabRow(selectedTabIndex = effectTab) {
+                Tab(selected = effectTab == 0, onClick = { effectTab = 0 }, text = { Text("Shadows") })
+                Tab(selected = effectTab == 1, onClick = { effectTab = 1 }, text = { Text("Shape") })
+                Tab(selected = effectTab == 2, onClick = { effectTab = 2 }, text = { Text("Advanced") })
+              }
+            }
+          } else if (primary is ShapeElement) {
+            ShapeEffectsSheetContent(
+              shape = primary,
+              editingShadowEffect = editingShadowEffect,
+              onEditingShadowEffectChange = { editingShadowEffect = it },
+              onUpdateShape = onUpdateShape,
+              onOpenEffectPrimaryColor = { onOpenSheet(ContextSheet.EFFECT_COLOR) },
+              onOpenEffectSecondaryColor = { onOpenSheet(ContextSheet.EFFECT_SECONDARY_COLOR) },
+            )
+          } else {
+            val curEffect =
+              when (primary) {
+                is VectorPathElement -> primary.effect
+                is VectorIconElement -> primary.effect
+                else -> ElementEffect.NONE
+              }
+            val options = remember {
+              listOf(
+                ElementEffect.NONE,
+                ElementEffect.DROP_SHADOW,
+                ElementEffect.GLOW,
+                ElementEffect.ECHO,
+                ElementEffect.NEON,
+                ElementEffect.GLITCH,
+              )
+            }
+            LazyRow(contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              items(options) { effect ->
+                val sel = curEffect == effect
+                Surface(
+                  onClick = {
+                    when (primary) {
+                      is VectorPathElement -> onUpdateVectorPath { it.copy(effect = effect) }
+                      is VectorIconElement -> onUpdateVectorIcon { it.copy(effect = effect) }
+                      else -> Unit
+                    }
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  color = if (sel) IndigoTint else palette.drawerCard,
+                  modifier = Modifier.width(76.dp).border(1.5.dp, if (sel) ElectricIndigo else Color.Transparent, RoundedCornerShape(12.dp)),
+                ) {
+                  Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Text(effect.label, style = MaterialTheme.typography.labelSmall)
+                  }
+                }
+              }
+            }
+            if (primary !is VectorPathElement && primary !is VectorIconElement) {
+              Text(
+                text = "Vector effects apply to shapes, paths, and icons. Open More for image enhancements.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textSecondary,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+              )
             }
           }
         }
@@ -2173,43 +3035,87 @@ private fun ContextualSubPanel(
         }
 
         ContextSheet.LAYERS -> {
-          val elements = uiState.design?.activePage?.elements.orEmpty().asReversed()
-          LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 175.dp),
-            contentPadding = PaddingValues(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            items(elements, key = { it.id }) { el ->
-              val isSel = el.id in uiState.selectedIds
-              Surface(
-                onClick = { onSelectElement(el.id) },
-                shape = RoundedCornerShape(10.dp),
-                color = if (isSel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
+          var layerTab by remember { mutableIntStateOf(0) }
+          val allElements = uiState.design?.activePage?.elements.orEmpty().asReversed()
+          val displayedElements =
+            remember(allElements, layerTab, primary) {
+              if (layerTab == 0) {
+                allElements
+              } else {
+                allElements.filter { el ->
+                  el.id == primary.id ||
+                    (el.x < primary.x + primary.width &&
+                      el.x + el.width > primary.x &&
+                      el.y < primary.y + primary.height &&
+                      el.y + el.height > primary.y)
+                }
+              }
+            }
+          Column(modifier = Modifier.fillMaxWidth()) {
+            TabRow(selectedTabIndex = layerTab) {
+              Tab(selected = layerTab == 0, onClick = { layerTab = 0 }, text = { Text("All") })
+              Tab(selected = layerTab == 1, onClick = { layerTab = 1 }, text = { Text("Overlapping") })
+            }
+            LazyColumn(
+              modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp),
+              contentPadding = PaddingValues(10.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              items(displayedElements, key = { it.id }) { el ->
+                val isSel = el.id in uiState.selectedIds
+                Surface(
+                  onClick = { onSelectElement(el.id) },
+                  shape = RoundedCornerShape(10.dp),
+                  color = if (isSel) IndigoTint else palette.drawerCard,
                 ) {
-                  Text(
-                    text = if (el is TextElement) el.text.ifBlank { el.name } else el.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                  )
-                  Row {
-                    IconButton(onClick = { onMoveLayer(el.id, +1) }, modifier = Modifier.size(30.dp)) {
-                      Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(16.dp))
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Row(
+                      modifier = Modifier.weight(1f),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                      Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = palette.editorSurface,
+                        modifier = Modifier.size(32.dp).border(1.dp, palette.homeCardBorder, RoundedCornerShape(8.dp)),
+                      ) {
+                        Box(contentAlignment = Alignment.Center) {
+                          when (el) {
+                            is ShapeElement -> Canvas(modifier = Modifier.size(20.dp)) { drawVectorShape(el, 0.16f) }
+                            is TextElement -> Icon(Icons.Rounded.TextFields, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.textPrimary)
+                            is VectorPathElement -> Icon(Icons.Rounded.Timeline, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.textPrimary)
+                            is VectorIconElement -> Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.textPrimary)
+                            is ImageElement -> Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.textPrimary)
+                            is TableElement -> Icon(Icons.Rounded.TableChart, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.textPrimary)
+                            is DrawStrokeElement -> Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(16.dp), tint = palette.textPrimary)
+                          }
+                        }
+                      }
+                      Text(
+                        text = if (el is TextElement) el.text.ifBlank { el.name } else el.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSel) IndigoDeep else palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
                     }
-                    IconButton(onClick = { onMoveLayer(el.id, -1) }, modifier = Modifier.size(30.dp)) {
-                      Icon(Icons.Rounded.ArrowDownward, contentDescription = "Down", modifier = Modifier.size(16.dp))
-                    }
-                    IconButton(onClick = { onToggleElementVisibility(el.id) }, modifier = Modifier.size(30.dp)) {
-                      Icon(if (el.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = "Visibility", modifier = Modifier.size(16.dp))
-                    }
-                    IconButton(onClick = { onToggleElementLock(el.id) }, modifier = Modifier.size(30.dp)) {
-                      Icon(if (el.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, contentDescription = "Lock", modifier = Modifier.size(16.dp))
+                    Row {
+                      IconButton(onClick = { onMoveLayer(el.id, +1) }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Up", modifier = Modifier.size(16.dp))
+                      }
+                      IconButton(onClick = { onMoveLayer(el.id, -1) }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Down", modifier = Modifier.size(16.dp))
+                      }
+                      IconButton(onClick = { onToggleElementVisibility(el.id) }, modifier = Modifier.size(30.dp)) {
+                        Icon(if (el.isVisible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff, contentDescription = "Visibility", modifier = Modifier.size(16.dp))
+                      }
+                      IconButton(onClick = { onToggleElementLock(el.id) }, modifier = Modifier.size(30.dp)) {
+                        Icon(if (el.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen, contentDescription = "Lock", modifier = Modifier.size(16.dp))
+                      }
                     }
                   }
                 }
@@ -2224,39 +3130,49 @@ private fun ContextualSubPanel(
             TabRow(selectedTabIndex = posTab) {
               Tab(selected = posTab == 0, onClick = { posTab = 0 }, text = { Text("Arrange") })
               Tab(selected = posTab == 1, onClick = { posTab = 1 }, text = { Text("Align") })
+              Tab(selected = posTab == 2, onClick = { posTab = 2 }, text = { Text("Advanced") })
             }
-            if (posTab == 0) {
-              Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  OutlinedButton(onClick = onBringForward, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.ArrowUpward, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Forward")
+            when (posTab) {
+              0 -> {
+                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onBringForward, modifier = Modifier.weight(1f)) {
+                      Icon(Icons.Rounded.ArrowUpward, null, modifier = Modifier.size(15.dp))
+                      Spacer(Modifier.width(4.dp))
+                      Text("Forward")
+                    }
+                    OutlinedButton(onClick = onSendBackward, modifier = Modifier.weight(1f)) {
+                      Icon(Icons.Rounded.ArrowDownward, null, modifier = Modifier.size(15.dp))
+                      Spacer(Modifier.width(4.dp))
+                      Text("Backward")
+                    }
                   }
-                  OutlinedButton(onClick = onSendBackward, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.ArrowDownward, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Backward")
-                  }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  OutlinedButton(onClick = onBringToFront, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.FlipToFront, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("To front")
-                  }
-                  OutlinedButton(onClick = onSendToBack, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Rounded.FlipToBack, null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("To back")
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onBringToFront, modifier = Modifier.weight(1f)) {
+                      Icon(Icons.Rounded.FlipToFront, null, modifier = Modifier.size(15.dp))
+                      Spacer(Modifier.width(4.dp))
+                      Text("To front")
+                    }
+                    OutlinedButton(onClick = onSendToBack, modifier = Modifier.weight(1f)) {
+                      Icon(Icons.Rounded.FlipToBack, null, modifier = Modifier.size(15.dp))
+                      Spacer(Modifier.width(4.dp))
+                      Text("To back")
+                    }
                   }
                 }
               }
-            } else {
-              AlignToPageButtonsGrid(
-                onAlign = onAlign,
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
-              )
+              1 -> {
+                AlignToPageButtonsGrid(
+                  onAlign = onAlign,
+                  modifier = Modifier.fillMaxWidth().padding(10.dp),
+                )
+              }
+              else -> {
+                PositionDimensionsForm(
+                  primary = primary,
+                  onUpdateElementPosition = onUpdateElementPosition,
+                )
+              }
             }
           }
         }
@@ -2370,26 +3286,209 @@ private fun ContextualSubPanel(
           }
         }
 
-        ContextSheet.ENHANCE -> {
-          ImageEnhancerPanel(
-            uiState = uiState,
-            primary = primary,
-            onEnhanceImage = onEnhanceImage,
-            onRestorePreEnhanceImage = onRestorePreEnhanceImage,
-          )
-        }
-
-        ContextSheet.AI_EDIT -> {
-          AiImageEditPanel(
-            uiState = uiState,
-            primary = primary,
-            onAiEditImage = onAiEditImage,
-            onRestorePreAiEditImage = onRestorePreAiEditImage,
-            onClearError = onClearAiImageError,
-          )
-        }
-
+        ContextSheet.ENHANCE -> Unit
+        ContextSheet.AI_EDIT -> Unit
+        ContextSheet.TOOLS -> Unit
         ContextSheet.MORE -> Unit
+      }
+    }
+  }
+}
+
+@Composable
+private fun HorizontalToolsFlipRibbon(
+  uiState: EditorUiState,
+  onSelectTool: (StudioToolMode) -> Unit,
+  onSetBrushColor: (String) -> Unit,
+  onSetBrushWidth: (Float) -> Unit,
+  onClose: () -> Unit,
+) {
+  val palette = LocalStudioPalette.current
+  val flipAngle = remember { Animatable(62f) }
+  LaunchedEffect(Unit) {
+    flipAngle.animateTo(
+      targetValue = 0f,
+      animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+    )
+  }
+
+  val isDrawingOrColorActive =
+    uiState.isDrawingMode || uiState.activeToolMode == StudioToolMode.FILL_TOOL
+
+  val orderedTools = remember {
+    listOf(
+      StudioToolMode.SELECT,
+      StudioToolMode.DIRECT_SELECT,
+      StudioToolMode.MAGIC_WAND,
+      StudioToolMode.PEN,
+      StudioToolMode.CURVATURE,
+      StudioToolMode.TEXT_TOOL,
+      StudioToolMode.LINE_TOOL,
+      StudioToolMode.SHAPE_TOOL,
+      StudioToolMode.PAINT_BRUSH,
+      StudioToolMode.WIDTH_TOOL,
+      StudioToolMode.SHAPE_BUILDER,
+      StudioToolMode.GRADIENT_TOOL,
+      StudioToolMode.EYEDROPPER,
+      StudioToolMode.FILL_TOOL,
+      StudioToolMode.PENCIL,
+      StudioToolMode.ERASER,
+      StudioToolMode.ROTATE_TOOL,
+      StudioToolMode.RULER_TOOL,
+      StudioToolMode.HAND_PAN,
+    )
+  }
+
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 2.dp)
+        .graphicsLayer {
+          rotationX = flipAngle.value
+          transformOrigin = TransformOrigin(0.5f, 1f)
+          cameraDistance = 14f * density
+        },
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    if (isDrawingOrColorActive) {
+      Surface(
+        color = Color.White,
+        shape = RoundedCornerShape(999.dp),
+        shadowElevation = 8.dp,
+        tonalElevation = 0.dp,
+        modifier =
+          Modifier.fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(999.dp)),
+      ) {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .horizontalScroll(rememberScrollState())
+              .padding(horizontal = 14.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (!uiState.isEraserActive && uiState.activeToolMode != StudioToolMode.FILL_TOOL) {
+            Text(
+              text = "${uiState.brushStrokeWidthPx.roundToInt()} px",
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = palette.textPrimary,
+            )
+            Slider(
+              value = uiState.brushStrokeWidthPx,
+              onValueChange = onSetBrushWidth,
+              valueRange = 3f..42f,
+              colors = SliderDefaults.colors(thumbColor = IndigoDeep, activeTrackColor = IndigoDeep),
+              modifier = Modifier.width(116.dp).height(24.dp),
+            )
+          }
+          if (!uiState.isEraserActive) {
+            StudioSwatchHexes.take(10).forEach { hex ->
+              val sel = hex.equals(uiState.brushColorHex, ignoreCase = true)
+              Box(
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(parseHexColor(hex))
+                    .border(
+                      width = if (sel) 2.dp else 1.dp,
+                      color = if (sel) ElectricIndigo else Color(0xFFD1D5DB),
+                      shape = CircleShape,
+                    )
+                    .clickable { onSetBrushColor(hex) }
+              )
+            }
+          }
+        }
+      }
+    }
+
+    Surface(
+      color = Color.White,
+      shape = RoundedCornerShape(999.dp),
+      shadowElevation = 10.dp,
+      tonalElevation = 0.dp,
+      modifier =
+        Modifier.fillMaxWidth()
+          .widthIn(max = 640.dp)
+          .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(999.dp))
+          .testTag("horizontal_tools_flip_ribbon"),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        LazyRow(
+          modifier = Modifier.weight(1f),
+          contentPadding = PaddingValues(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          items(orderedTools, key = { it.name }) { tool ->
+            val isSelected =
+              uiState.activeToolMode == tool ||
+                (tool == StudioToolMode.RULER_TOOL && uiState.showGrid)
+            val labelText =
+              when (tool) {
+                StudioToolMode.DIRECT_SELECT -> "Direct"
+                StudioToolMode.MAGIC_WAND -> "Wand"
+                StudioToolMode.CURVATURE -> "Curve"
+                StudioToolMode.PAINT_BRUSH -> "Brush"
+                StudioToolMode.WIDTH_TOOL -> "Width"
+                StudioToolMode.SHAPE_BUILDER -> "Builder"
+                StudioToolMode.EYEDROPPER -> "Dropper"
+                StudioToolMode.FILL_TOOL -> "Fill"
+                StudioToolMode.HAND_PAN -> "Hand"
+                StudioToolMode.RULER_TOOL -> "Rulers"
+                else -> tool.label
+              }
+            Row(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .clip(RoundedCornerShape(999.dp))
+                  .background(if (isSelected) IndigoDeep else Color.Transparent)
+                  .clickable { onSelectTool(tool) }
+                  .padding(horizontal = 12.dp, vertical = 10.dp)
+                  .testTag("studio_tool_${tool.name.lowercase()}"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Icon(
+                imageVector = studioToolIcon(tool),
+                contentDescription = tool.label,
+                tint = if (isSelected) Color.White else palette.textPrimary,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = labelText,
+                style = MaterialTheme.typography.labelLarge.copy(
+                  fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (isSelected) Color.White else palette.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+              )
+            }
+          }
+        }
+        VerticalDivider(
+          modifier = Modifier.height(22.dp),
+          color = Color(0xFFE5E7EB),
+        )
+        IconButton(
+          onClick = onClose,
+          modifier = Modifier.testTag("close_tools_ribbon_button"),
+        ) {
+          Icon(
+            Icons.Rounded.Close,
+            contentDescription = "Close Tools",
+            tint = palette.textSecondary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
   }
@@ -3241,6 +4340,280 @@ private fun TweakArrowButton(
 }
 
 @Composable
+private fun PillTextButton(
+  label: String,
+  selected: Boolean,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  NeoEdButton(
+    onClick = onClick,
+    backgroundColor = if (selected) NeoEdYellow else NeoEdWhite,
+    borderColor = NeoEdBlack,
+    cornerRadius = 12.dp,
+    shadowHeight = if (selected) 3.dp else 2.dp,
+    modifier =
+      Modifier
+        .minimumInteractiveComponentSize()
+        .height(36.dp)
+        .testTag(testTag),
+  ) {
+    Text(
+      text = label,
+      fontFamily = NeoEdSpaceGrotesk,
+      fontSize = 13.sp,
+      fontWeight = FontWeight.Bold,
+      color = NeoEdBlack,
+      maxLines = 1,
+      modifier = Modifier.padding(horizontal = 11.dp),
+    )
+  }
+}
+
+@Composable
+private fun SelectionVectorToolButtons(
+  uiState: EditorUiState,
+  sheet: ContextSheet?,
+  onSelectShapeEditTool: (StudioToolMode) -> Unit,
+  onSelectStudioTool: (StudioToolMode) -> Unit,
+) {
+  PillToolIconTextButton(
+    mode = StudioToolMode.DIRECT_SELECT,
+    label = "Direct",
+    selected = uiState.isDirectNodeEditing || uiState.activeToolMode == StudioToolMode.DIRECT_SELECT,
+    testTag = "ctx_tool_direct",
+    onClick = { onSelectShapeEditTool(StudioToolMode.DIRECT_SELECT) },
+  )
+  PillToolIconTextButton(
+    mode = StudioToolMode.MAGIC_WAND,
+    label = "Wand",
+    selected = uiState.activeToolMode == StudioToolMode.MAGIC_WAND,
+    testTag = "ctx_tool_wand",
+    onClick = { onSelectStudioTool(StudioToolMode.MAGIC_WAND) },
+  )
+  PillToolIconTextButton(
+    mode = StudioToolMode.CURVATURE,
+    label = "Curve",
+    selected = uiState.activeToolMode == StudioToolMode.CURVATURE || uiState.shapeEditSubTool == StudioToolMode.CURVATURE,
+    testTag = "ctx_tool_curve",
+    onClick = { onSelectShapeEditTool(StudioToolMode.CURVATURE) },
+  )
+  PillToolIconTextButton(
+    mode = StudioToolMode.SHAPE_BUILDER,
+    label = "Builder",
+    selected = uiState.activeToolMode == StudioToolMode.SHAPE_BUILDER || sheet == ContextSheet.PATHFINDER,
+    testTag = "ctx_tool_builder",
+    onClick = { onSelectStudioTool(StudioToolMode.SHAPE_BUILDER) },
+  )
+  PillToolIconTextButton(
+    mode = StudioToolMode.GRADIENT_TOOL,
+    label = "Gradient",
+    selected = uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL || uiState.shapeEditSubTool == StudioToolMode.GRADIENT_TOOL,
+    testTag = "ctx_tool_gradient",
+    onClick = { onSelectStudioTool(StudioToolMode.GRADIENT_TOOL) },
+  )
+  PillToolIconTextButton(
+    mode = StudioToolMode.EYEDROPPER,
+    label = "Dropper",
+    selected = uiState.activeToolMode == StudioToolMode.EYEDROPPER,
+    testTag = "ctx_tool_dropper",
+    onClick = { onSelectStudioTool(StudioToolMode.EYEDROPPER) },
+  )
+  PillToolIconTextButton(
+    mode = StudioToolMode.ROTATE_TOOL,
+    label = "Rotate",
+    selected = false,
+    testTag = "ctx_tool_rotate",
+    onClick = { onSelectShapeEditTool(StudioToolMode.ROTATE_TOOL) },
+  )
+}
+
+@Composable
+private fun PillToolIconTextButton(
+  mode: StudioToolMode,
+  label: String,
+  selected: Boolean,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  val fg = if (selected) NeoEdWhite else NeoEdBlack
+  NeoEdButton(
+    onClick = onClick,
+    backgroundColor = if (selected) NeoEdPurple else NeoEdWhite,
+    borderColor = NeoEdBlack,
+    cornerRadius = 12.dp,
+    shadowHeight = if (selected) 3.dp else 2.dp,
+    modifier =
+      Modifier
+        .minimumInteractiveComponentSize()
+        .height(36.dp)
+        .testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      TrayToolSvgIcon(mode = mode, color = fg, filled = selected)
+      Text(
+        text = label,
+        fontFamily = NeoEdSpaceGrotesk,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = fg,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+private fun PillIconButton(
+  contentDescription: String,
+  selected: Boolean,
+  testTag: String,
+  onClick: () -> Unit,
+  iconContent: @Composable (Color) -> Unit,
+) {
+  NeoEdButton(
+    onClick = onClick,
+    backgroundColor = if (selected) NeoEdYellow else NeoEdWhite,
+    borderColor = NeoEdBlack,
+    cornerRadius = 12.dp,
+    shadowHeight = if (selected) 3.dp else 2.dp,
+    modifier =
+      Modifier
+        .minimumInteractiveComponentSize()
+        .size(width = 38.dp, height = 36.dp)
+        .semantics { this.contentDescription = contentDescription }
+        .testTag(testTag),
+  ) {
+    iconContent(NeoEdBlack)
+  }
+}
+
+@Composable
+private fun PillColorSwatchIconButton(
+  hex: String,
+  gradientStopsHex: List<String> = emptyList(),
+  contentDescription: String,
+  selected: Boolean,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  NeoEdButton(
+    onClick = onClick,
+    backgroundColor = if (selected) NeoEdYellow else NeoEdWhite,
+    borderColor = NeoEdBlack,
+    cornerRadius = 12.dp,
+    shadowHeight = if (selected) 3.dp else 2.dp,
+    modifier =
+      Modifier
+        .minimumInteractiveComponentSize()
+        .size(width = 38.dp, height = 36.dp)
+        .semantics { this.contentDescription = contentDescription }
+        .testTag(testTag),
+  ) {
+    val swatchMod =
+      if (gradientStopsHex.size >= 2) {
+        Modifier.size(20.dp)
+          .clip(CircleShape)
+          .background(Brush.linearGradient(gradientStopsHex.map { parseHexColor(it) }))
+          .border(2.dp, NeoEdBlack, CircleShape)
+      } else {
+        Modifier.size(20.dp)
+          .clip(CircleShape)
+          .background(parseHexColor(hex))
+          .border(2.dp, NeoEdBlack, CircleShape)
+      }
+    Box(modifier = swatchMod)
+  }
+}
+
+@Composable
+private fun PillStyleLinesIcon(
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    drawLine(
+      color = tint,
+      start = Offset(w * 0.14f, h * 0.24f),
+      end = Offset(w * 0.86f, h * 0.24f),
+      strokeWidth = 1.3.dp.toPx(),
+      cap = StrokeCap.Round,
+    )
+    drawLine(
+      color = tint,
+      start = Offset(w * 0.14f, h * 0.50f),
+      end = Offset(w * 0.86f, h * 0.50f),
+      strokeWidth = 2.4.dp.toPx(),
+      cap = StrokeCap.Round,
+    )
+    drawLine(
+      color = tint,
+      start = Offset(w * 0.14f, h * 0.77f),
+      end = Offset(w * 0.86f, h * 0.77f),
+      strokeWidth = 3.8.dp.toPx(),
+      cap = StrokeCap.Round,
+    )
+  }
+}
+
+@Composable
+private fun PillCornerRadiusIcon(
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val path =
+      Path().apply {
+        moveTo(w * 0.24f, h * 0.76f)
+        lineTo(w * 0.24f, h * 0.48f)
+        quadraticTo(w * 0.24f, h * 0.24f, w * 0.48f, h * 0.24f)
+        lineTo(w * 0.76f, h * 0.24f)
+      }
+    drawPath(
+      path = path,
+      color = tint,
+      style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round),
+    )
+    val dotR = 2.2.dp.toPx()
+    drawCircle(tint, radius = dotR, center = Offset(w * 0.24f, h * 0.76f))
+    drawCircle(tint, radius = dotR, center = Offset(w * 0.76f, h * 0.24f))
+  }
+}
+
+@Composable
+private fun PillTransparencyCheckerIcon(
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val cols = 4
+    val rows = 4
+    val pad = size.minDimension * 0.10f
+    val cell = (size.minDimension - pad * 2f) / cols
+    val colAlphas = floatArrayOf(0.92f, 0.66f, 0.40f, 0.18f)
+    for (r in 0 until rows) {
+      for (c in 0 until cols) {
+        if ((r + c) % 2 == 0) {
+          drawRect(
+            color = tint.copy(alpha = colAlphas[c]),
+            topLeft = Offset(pad + c * cell, pad + r * cell),
+            size = Size(cell, cell),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
 private fun StripActionItem(
   icon: ImageVector,
   label: String,
@@ -3269,28 +4642,31 @@ private fun StripCustomIconActionItem(
   onClick: () -> Unit,
   iconContent: @Composable (Color) -> Unit,
 ) {
-  val textTint = if (selected) TealOnContainerLight else MaterialTheme.colorScheme.onSurface
+  val palette = LocalStudioPalette.current
+  val accentColor = if (palette.isDark) ElectricIndigo else IndigoDeep
+  val textTint = if (selected) accentColor else palette.textPrimary
   Row(
     modifier =
       modifier
-        .height(38.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (selected) TealContainerLight.copy(alpha = 0.42f) else Color(0xFFF8FAFC))
+        .minimumInteractiveComponentSize()
+        .height(36.dp)
+        .clip(RoundedCornerShape(999.dp))
+        .background(if (selected) IndigoTint else palette.editorSurface)
         .border(
-          width = if (selected) 1.5.dp else 1.dp,
-          color = if (selected) TealAccent else Color(0xFFE2E8F0),
-          shape = RoundedCornerShape(12.dp),
+          width = 1.dp,
+          color = if (selected) ElectricIndigo else palette.homeCardBorder,
+          shape = RoundedCornerShape(999.dp),
         )
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(5.dp),
   ) {
-    iconContent(if (selected) TealPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+    iconContent(if (selected) accentColor else palette.textSecondary)
     Text(
       text = label,
-      style = MaterialTheme.typography.labelLarge.copy(
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+      style = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
       ),
       color = textTint,
       maxLines = 1,
@@ -3335,6 +4711,7 @@ private fun OpacityAndBlendPanel(
   onUpdateOpacity: (Float) -> Unit,
   onSelectBlendMode: (ElementBlendMode) -> Unit,
 ) {
+  val palette = LocalStudioPalette.current
   val groups =
     remember {
       listOf("All", "Darken", "Lighten", "Contrast", "Inversion", "Color")
@@ -3356,31 +4733,62 @@ private fun OpacityAndBlendPanel(
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Text(
-        text = "Opacity: ${(opacity * 100).roundToInt()}%",
+        text = "Transparency",
         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
       )
       if (currentBlendMode != ElementBlendMode.NORMAL) {
         Surface(
           onClick = { onSelectBlendMode(ElementBlendMode.NORMAL) },
           shape = RoundedCornerShape(99.dp),
-          color = TealPrimary.copy(alpha = 0.14f),
+          color = IndigoTint,
           modifier = Modifier.testTag("blend_reset_button"),
         ) {
           Text(
             text = "${currentBlendMode.label} ×",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = TealPrimary,
+            color = IndigoDeep,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
           )
         }
       }
     }
-    Slider(
-      value = opacity,
-      onValueChange = onUpdateOpacity,
-      valueRange = 0.05f..1f,
-      modifier = Modifier.height(26.dp),
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Slider(
+        value = opacity,
+        onValueChange = onUpdateOpacity,
+        valueRange = 0.05f..1f,
+        modifier = Modifier.weight(1f).height(26.dp),
+      )
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = palette.drawerCard,
+        modifier = Modifier.border(1.dp, palette.homeCardBorder, RoundedCornerShape(10.dp)),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          IconButton(
+            onClick = { onUpdateOpacity((opacity - 0.05f).coerceAtLeast(0.05f)) },
+            modifier = Modifier.minimumInteractiveComponentSize().size(48.dp),
+          ) {
+            Icon(Icons.Rounded.Remove, contentDescription = "Decrease transparency", modifier = Modifier.size(16.dp))
+          }
+          Text(
+            text = "${(opacity * 100).roundToInt()}",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.padding(horizontal = 4.dp),
+          )
+          IconButton(
+            onClick = { onUpdateOpacity((opacity + 0.05f).coerceAtMost(1f)) },
+            modifier = Modifier.minimumInteractiveComponentSize().size(48.dp),
+          ) {
+            Icon(Icons.Rounded.Add, contentDescription = "Increase transparency", modifier = Modifier.size(16.dp))
+          }
+        }
+      }
+    }
 
     Text(
       text = "Blend Mode",
@@ -3680,16 +5088,19 @@ private fun StripColorChip(
   gradientStopsHex: List<String> = emptyList(),
   onClick: () -> Unit,
 ) {
+  val palette = LocalStudioPalette.current
+  val accentColor = if (palette.isDark) ElectricIndigo else IndigoDeep
   Row(
     modifier =
       Modifier
-        .height(38.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .background(if (selected) TealContainerLight.copy(alpha = 0.42f) else Color(0xFFF8FAFC))
+        .minimumInteractiveComponentSize()
+        .height(36.dp)
+        .clip(RoundedCornerShape(999.dp))
+        .background(if (selected) IndigoTint else palette.editorSurface)
         .border(
-          width = if (selected) 1.5.dp else 1.dp,
-          color = if (selected) TealAccent else Color(0xFFE2E8F0),
-          shape = RoundedCornerShape(12.dp),
+          width = 1.dp,
+          color = if (selected) ElectricIndigo else palette.homeCardBorder,
+          shape = RoundedCornerShape(999.dp),
         )
         .clickable(onClick = onClick)
         .padding(horizontal = 12.dp),
@@ -3701,20 +5112,20 @@ private fun StripColorChip(
         Modifier.size(14.dp)
           .clip(CircleShape)
           .background(Brush.linearGradient(gradientStopsHex.map { parseHexColor(it) }))
-          .border(1.dp, Color(0xFFCBD5E1), CircleShape)
+          .border(1.dp, palette.homeCardBorder, CircleShape)
       } else {
         Modifier.size(14.dp)
           .clip(CircleShape)
           .background(parseHexColor(hex))
-          .border(1.dp, Color(0xFFCBD5E1), CircleShape)
+          .border(1.dp, palette.homeCardBorder, CircleShape)
       }
     Box(modifier = dotModifier)
     Text(
       text = label,
-      style = MaterialTheme.typography.labelLarge.copy(
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+      style = MaterialTheme.typography.labelMedium.copy(
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
       ),
-      color = if (selected) TealOnContainerLight else MaterialTheme.colorScheme.onSurface,
+      color = if (selected) accentColor else palette.textPrimary,
       maxLines = 1,
     )
   }
@@ -3949,6 +5360,199 @@ private fun ReflectPanel(
         Spacer(Modifier.width(6.dp))
         Text("Flip Vertical", maxLines = 1)
       }
+    }
+  }
+}
+
+@Composable
+private fun PositionDimensionsForm(
+  primary: CanvasElement,
+  onUpdateElementPosition: (String, Float, Float, Float, Float, Float, Float) -> Unit,
+) {
+  val palette = LocalStudioPalette.current
+  var wText by remember(primary.id, primary.width) { mutableStateOf(primary.width.roundToInt().toString()) }
+  var hText by remember(primary.id, primary.height) { mutableStateOf(primary.height.roundToInt().toString()) }
+  var xText by remember(primary.id, primary.x) { mutableStateOf(primary.x.roundToInt().toString()) }
+  var yText by remember(primary.id, primary.y) { mutableStateOf(primary.y.roundToInt().toString()) }
+  var rText by remember(primary.id, primary.rotationDeg) { mutableStateOf(primary.rotationDeg.roundToInt().toString()) }
+  var lockRatio by remember(primary.id) { mutableStateOf(false) }
+  val aspectRatio = remember(primary.id) {
+    (primary.width / primary.height.coerceAtLeast(1f)).coerceAtLeast(0.05f)
+  }
+
+  Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+      OutlinedTextField(
+        value = wText,
+        onValueChange = { raw ->
+          val clean = raw.filter { c -> c.isDigit() }
+          wText = clean
+          if (lockRatio) {
+            clean.toFloatOrNull()?.let { wVal ->
+              hText = (wVal / aspectRatio).roundToInt().coerceAtLeast(1).toString()
+            }
+          }
+        },
+        label = { Text("Width") },
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+      OutlinedTextField(
+        value = hText,
+        onValueChange = { raw ->
+          val clean = raw.filter { c -> c.isDigit() }
+          hText = clean
+          if (lockRatio) {
+            clean.toFloatOrNull()?.let { hVal ->
+              wText = (hVal * aspectRatio).roundToInt().coerceAtLeast(1).toString()
+            }
+          }
+        },
+        label = { Text("Height") },
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+      Surface(
+        onClick = { lockRatio = !lockRatio },
+        shape = RoundedCornerShape(10.dp),
+        color = if (lockRatio) IndigoTint else palette.drawerCard,
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .size(48.dp)
+            .border(1.dp, if (lockRatio) ElectricIndigo else palette.homeCardBorder, RoundedCornerShape(10.dp)),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = if (lockRatio) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+            contentDescription = "Lock Ratio",
+            tint = if (lockRatio) IndigoDeep else palette.textSecondary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      OutlinedTextField(value = xText, onValueChange = { xText = it }, label = { Text("X") }, singleLine = true, modifier = Modifier.weight(1f))
+      OutlinedTextField(value = yText, onValueChange = { yText = it }, label = { Text("Y") }, singleLine = true, modifier = Modifier.weight(1f))
+      OutlinedTextField(value = rText, onValueChange = { rText = it }, label = { Text("Rotate °") }, singleLine = true, modifier = Modifier.weight(1f))
+    }
+    Button(
+      onClick = {
+        onUpdateElementPosition(
+          primary.id,
+          xText.toFloatOrNull() ?: primary.x,
+          yText.toFloatOrNull() ?: primary.y,
+          wText.toFloatOrNull() ?: primary.width,
+          hText.toFloatOrNull() ?: primary.height,
+          (rText.toFloatOrNull() ?: primary.rotationDeg) % 360f,
+          primary.opacity,
+        )
+      },
+      modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+    ) { Text("Apply Dimensions") }
+  }
+}
+
+@Composable
+private fun TextEffectPreviewTile(
+  effect: ElementEffect,
+  selected: Boolean,
+  onClick: () -> Unit,
+) {
+  val palette = LocalStudioPalette.current
+  val previewBg =
+    when (effect) {
+      ElementEffect.BACKGROUND -> IndigoTint
+      ElementEffect.NEON,
+      ElementEffect.NEON_LIGHTS,
+      ElementEffect.SCI_FI -> Color(0xFF111827)
+      ElementEffect.RETRO_70S -> Color(0xFFFEF3C7)
+      else -> palette.drawerCard
+    }
+  val previewColor =
+    when (effect) {
+      ElementEffect.NEON,
+      ElementEffect.NEON_LIGHTS -> Color(0xFFEC4899)
+      ElementEffect.GLITCH,
+      ElementEffect.TV_STATIC -> Color(0xFF06B6D4)
+      ElementEffect.SCI_FI -> Color(0xFF38BDF8)
+      ElementEffect.RETRO_70S -> Color(0xFFF59E0B)
+      ElementEffect.WESTERN -> Color(0xFF92400E)
+      ElementEffect.GRAFFITI -> Color(0xFF8B5CF6)
+      ElementEffect.BUBBLE -> Color(0xFF6366F1)
+      ElementEffect.SCREENPRINT -> Color(0xFFE11D48)
+      ElementEffect.PIXEL -> Color(0xFF10B981)
+      else -> palette.textPrimary
+    }
+  val previewStyle =
+    when (effect) {
+      ElementEffect.DROP_SHADOW ->
+        TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = 0.45f), offset = Offset(3f, 3f), blurRadius = 4f))
+      ElementEffect.GLOW,
+      ElementEffect.NEON,
+      ElementEffect.NEON_LIGHTS ->
+        TextStyle(shadow = Shadow(color = previewColor.copy(alpha = 0.85f), offset = Offset.Zero, blurRadius = 10f))
+      ElementEffect.ECHO,
+      ElementEffect.SPLICE,
+      ElementEffect.SCREENPRINT,
+      ElementEffect.GLITCH ->
+        TextStyle(shadow = Shadow(color = Color(0xFF6366F1).copy(alpha = 0.65f), offset = Offset(4f, 3f), blurRadius = 0f))
+      else -> TextStyle.Default
+    }
+
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(12.dp),
+    color = if (selected) IndigoTint else palette.drawerCard,
+    modifier =
+      Modifier.width(80.dp)
+        .border(
+          width = if (selected) 2.dp else 1.dp,
+          color = if (selected) ElectricIndigo else palette.homeCardBorder,
+          shape = RoundedCornerShape(12.dp),
+        ),
+  ) {
+    Column(
+      modifier = Modifier.padding(8.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier.size(width = 56.dp, height = 40.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(previewBg),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = "Ag",
+          style =
+            previewStyle.copy(
+              fontSize = 20.sp,
+              fontWeight = if (effect == ElementEffect.RETRO_70S || effect == ElementEffect.BUBBLE) FontWeight.ExtraBold else FontWeight.Bold,
+              fontStyle = if (effect == ElementEffect.GRAFFITI) FontStyle.Italic else FontStyle.Normal,
+              color = if (effect == ElementEffect.HOLLOW) Color.Transparent else previewColor,
+            ),
+        )
+        if (effect == ElementEffect.HOLLOW || effect == ElementEffect.OUTLINE || effect == ElementEffect.SPLICE) {
+          Text(
+            text = "Ag",
+            style =
+              TextStyle(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (effect == ElementEffect.HOLLOW) IndigoDeep else Color.White.copy(alpha = 0.45f),
+              ),
+          )
+        }
+      }
+      Text(
+        text = effect.label,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+        color = if (selected) IndigoDeep else palette.textPrimary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
     }
   }
 }

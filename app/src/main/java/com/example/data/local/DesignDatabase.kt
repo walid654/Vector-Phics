@@ -252,6 +252,22 @@ object DesignJsonCodec {
           if (element.strokeWidthDp > 0f) {
             put("strokeWidthDp", element.strokeWidthDp.toDouble())
           }
+          if (element.bulletGlyph != "•") put("bulletGlyph", element.bulletGlyph)
+          if (element.verticalAnchor != com.example.model.TextVerticalAnchor.TOP) {
+            put("verticalAnchor", element.verticalAnchor.name)
+          }
+          if (element.textPosition != com.example.model.TextPositionMode.NORMAL) {
+            put("textPosition", element.textPosition.name)
+          }
+          if (element.curveDegrees != 0f) {
+            put("curveDegrees", element.curveDegrees.toDouble())
+          }
+          if (element.isTextBox) {
+            put("isTextBox", true)
+          }
+          if (element.isVertical) {
+            put("isVertical", true)
+          }
         }
         is ShapeElement -> {
           put("type", "shape")
@@ -269,9 +285,21 @@ object DesignJsonCodec {
           put("cornerRadiusDp", element.cornerRadiusDp.toDouble())
           put("sides", element.sides)
           put("effect", element.effect.name)
+          put("effectDirectionDeg", element.effectDirectionDeg.toDouble())
+          put("effectOffset", element.effectOffset.toDouble())
+          put("effectBlur", element.effectBlur.toDouble())
+          put("effectTransparency", element.effectTransparency.toDouble())
+          put("effectIntensity", element.effectIntensity.toDouble())
+          put("effectColorHex", element.effectColorHex)
+          put("effectSecondaryColorHex", element.effectSecondaryColorHex)
           if (element.labelText.isNotEmpty()) put("labelText", element.labelText)
           put("labelColorHex", element.labelColorHex)
           put("labelFontSizeSp", element.labelFontSizeSp.toDouble())
+          put("labelFontFamilyKey", element.labelFontFamilyKey)
+          put("labelIsBold", element.labelIsBold)
+          put("labelIsItalic", element.labelIsItalic)
+          put("labelIsUnderline", element.labelIsUnderline)
+          put("labelIsStrikethrough", element.labelIsStrikethrough)
           put("isFrame", element.isFrame)
           if (!element.frameImagePath.isNullOrBlank()) put("frameImagePath", element.frameImagePath)
           if (!element.frameOriginalImagePath.isNullOrBlank()) {
@@ -475,6 +503,18 @@ object DesignJsonCodec {
           backgroundCornerRadiusDp = obj.optDouble("backgroundCornerRadiusDp", 14.0).toFloat(),
           strokeColorHex = obj.optString("strokeColorHex").takeIf { it.isNotBlank() },
           strokeWidthDp = obj.optDouble("strokeWidthDp", 0.0).toFloat(),
+          bulletGlyph = obj.optString("bulletGlyph", "•").ifBlank { "•" },
+          verticalAnchor =
+            com.example.model.TextVerticalAnchor.entries.firstOrNull {
+              it.name == obj.optString("verticalAnchor", com.example.model.TextVerticalAnchor.TOP.name)
+            } ?: com.example.model.TextVerticalAnchor.TOP,
+          textPosition =
+            com.example.model.TextPositionMode.entries.firstOrNull {
+              it.name == obj.optString("textPosition", com.example.model.TextPositionMode.NORMAL.name)
+            } ?: com.example.model.TextPositionMode.NORMAL,
+          curveDegrees = obj.optDouble("curveDegrees", 0.0).toFloat(),
+          isTextBox = obj.optBoolean("isTextBox", false),
+          isVertical = obj.optBoolean("isVertical", false),
         )
       }
       "shape" -> {
@@ -502,7 +542,7 @@ object DesignJsonCodec {
           flipX = flipX,
           flipY = flipY,
           shapeKind = kind,
-          fillColorHex = obj.optString("fillColorHex", "#CBD5E1"),
+          fillColorHex = obj.optString("fillColorHex", "#B4B4B4"),
           gradientHexEnd = obj.optString("gradientHexEnd").takeIf { it.isNotBlank() },
           gradientStopsHex = parseStringList(obj.optJSONArray("gradientStopsHex")),
           gradientAngleDeg = obj.optDouble("gradientAngleDeg", 45.0).toFloat(),
@@ -511,11 +551,23 @@ object DesignJsonCodec {
           strokeWidthDp = obj.optDouble("strokeWidthDp", 0.0).toFloat(),
           strokeStyle = strokeStyle,
           cornerRadiusDp = obj.optDouble("cornerRadiusDp", 0.0).toFloat(),
-          sides = obj.optInt("sides", 6).coerceIn(3, 12),
+          sides = obj.optInt("sides", 6).coerceIn(3, 20),
           effect = effect,
+          effectDirectionDeg = obj.optDouble("effectDirectionDeg", -45.0).toFloat(),
+          effectOffset = obj.optDouble("effectOffset", 20.0).toFloat(),
+          effectBlur = obj.optDouble("effectBlur", 10.0).toFloat(),
+          effectTransparency = obj.optDouble("effectTransparency", 30.0).toFloat(),
+          effectIntensity = obj.optDouble("effectIntensity", 40.0).toFloat(),
+          effectColorHex = obj.optString("effectColorHex", "#000000"),
+          effectSecondaryColorHex = obj.optString("effectSecondaryColorHex", "#00FFFF"),
           labelText = obj.optString("labelText", ""),
           labelColorHex = obj.optString("labelColorHex", "#0F172A"),
           labelFontSizeSp = obj.optDouble("labelFontSizeSp", 36.0).toFloat(),
+          labelFontFamilyKey = obj.optString("labelFontFamilyKey", "space_grotesk").ifBlank { "space_grotesk" },
+          labelIsBold = obj.optBoolean("labelIsBold", true),
+          labelIsItalic = obj.optBoolean("labelIsItalic", false),
+          labelIsUnderline = obj.optBoolean("labelIsUnderline", false),
+          labelIsStrikethrough = obj.optBoolean("labelIsStrikethrough", false),
           isFrame = obj.optBoolean("isFrame", false),
           frameImagePath = obj.optString("frameImagePath").takeIf { it.isNotBlank() },
           frameOriginalImagePath = obj.optString("frameOriginalImagePath").takeIf { it.isNotBlank() },

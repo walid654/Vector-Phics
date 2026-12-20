@@ -1,5 +1,6 @@
 package com.example.ui.editor
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,10 +13,14 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,20 +30,42 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddComment
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccessibilityNew
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.GroupWork
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GroupWork
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.OpenWith
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -48,9 +75,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -59,19 +88,22 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import java.text.NumberFormat
-import java.util.Locale
-import kotlin.math.max
+import androidx.compose.ui.unit.sp
 import com.example.model.BrushKind
 import com.example.model.CanvasElement
 import com.example.model.DesignDocument
@@ -80,15 +112,21 @@ import com.example.model.ShapeElement
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
 import com.example.model.TextElement
+import com.example.model.TextMetricsHelper
 import com.example.model.VectorPathElement
 import com.example.model.parseHexColor
 import com.example.ui.components.ArtboardElementsLayer
-import com.example.ui.theme.CoralAccent
-import com.example.ui.theme.TealAccent
-import com.example.ui.theme.TealPrimary
+import com.example.ui.theme.ElectricIndigo
+import com.example.ui.theme.IndigoBorder
+import com.example.ui.theme.IndigoDeep
+import com.example.ui.theme.IndigoTint
+import com.example.ui.theme.LocalStudioPalette
+import java.text.NumberFormat
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -110,12 +148,16 @@ private enum class WorkspaceGestureKind {
   ERASER,
   PEN_NEW_NODE,
   PEN_MOVE_EXISTING_NODE,
+  ANCHOR_TAP_HANDLED,
+  ANCHOR_POINT_EDIT,
+  LIQUIFY_BRUSH,
   DIRECT_DRAG_NODE,
   DIRECT_DRAG_HANDLE,
   RESIZE_HANDLE,
   ROTATE_KNOB,
   MOVE_KNOB,
   DRAG_ELEMENT,
+  MARQUEE_SELECT,
   PAN_CANVAS,
 }
 
@@ -143,6 +185,7 @@ fun DesignCanvasWorkspace(
   onUpdateZoomAndPan: (Float, Offset) -> Unit,
   onSnapGuidesChanged: (List<SnapGuide>) -> Unit,
   onSelectElement: (String, Boolean) -> Unit,
+  onSelectMultipleElements: (Set<String>) -> Unit = {},
   onClearSelection: () -> Unit,
   onBeginGesture: () -> Unit,
   onDragSelected: (Float, Float) -> Unit,
@@ -163,41 +206,79 @@ fun DesignCanvasWorkspace(
   onDragVectorNode: (String, Int, Float, Float) -> Unit,
   onDragVectorHandle: (String, Int, Boolean, Float, Float) -> Unit,
   onCommitVectorNodeGesture: (String) -> Unit,
+  onConvertShapeToPath: (String, StudioToolMode) -> String? = { _, _ -> null },
+  onInsertVectorNode: (String, Float, Float) -> Unit = { _, _, _ -> },
+  onDeleteVectorNode: (String, Int) -> Unit = { _, _ -> },
+  onToggleVectorNodeSmooth: (String, Int) -> Unit = { _, _ -> },
+  onPrepareLiquifyPath: (String) -> String? = { null },
+  onApplyLiquifyBrush: (String, StudioToolMode, Float, Float, Float, Float, Float) -> Unit = { _, _, _, _, _, _, _ -> },
   onOpenComment: () -> Unit,
   onDuplicateSelected: () -> Unit,
   onDeleteSelected: () -> Unit,
   onToggleGroup: () -> Unit,
   onToggleLock: () -> Unit,
   onOpenMoreSheet: () -> Unit,
+  canPaste: Boolean = false,
+  isQuickFlowEnabled: Boolean = true,
+  onCopySelected: () -> Unit = {},
+  onPasteClipboard: () -> Unit = {},
+  onAlignSelected: (AlignmentAction) -> Unit = {},
+  onChangeToFrame: () -> Unit = {},
+  onCreateComponent: () -> Unit = {},
+  onOpenLinkDialog: () -> Unit = {},
+  onOpenTimingDialog: () -> Unit = {},
+  onOpenAltTextDialog: () -> Unit = {},
+  onToggleQuickFlow: () -> Unit = {},
+  onEditSelected: () -> Unit = {},
+  onAddArtboardPage: () -> Unit = {},
+  onDuplicateCurrentPage: () -> Unit = {},
+  onSwitchPage: (String) -> Unit = {},
+  onDeletePage: (String) -> Unit = {},
+  onOpenResizeArtboard: () -> Unit = {},
+  topReserveDp: Float = 62f,
+  bottomReserveDp: Float = 152f,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current
+  val studioPalette = LocalStudioPalette.current
   val gridColor =
-    MaterialTheme.colorScheme.outline.copy(alpha = if (highContrastGuides) 0.45f else 0.22f)
-  val rulerBg = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
-  val rulerTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+    MaterialTheme.colorScheme.outline.copy(alpha = if (highContrastGuides) 0.45f else 0.18f)
+  val rulerBg = studioPalette.editorSurface.copy(alpha = 0.92f)
+  val rulerTickColor = studioPalette.textSecondary.copy(alpha = 0.55f)
 
   var rotatingAngleBadge by remember { mutableStateOf<Int?>(null) }
   var liveResizeBadge by remember { mutableStateOf<String?>(null) }
+  var isCanvasInteracting by remember { mutableStateOf(false) }
+  var marqueeStartScreen by remember { mutableStateOf<Offset?>(null) }
+  var marqueeEndScreen by remember { mutableStateOf<Offset?>(null) }
+  var liquifyBrushScreenPos by remember { mutableStateOf<Offset?>(null) }
+  val liquifyRadiusPx = with(density) { 42.dp.toPx() }
   val liveStrokePoints = remember { mutableStateListOf<Offset>() }
 
   BoxWithConstraints(
-    modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+    modifier = modifier.fillMaxSize().background(Color.White)
   ) {
     val viewportW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
     val viewportH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
 
-    val padPx = with(density) { 28.dp.toPx() }
+    val horizPadPx = with(density) { 24.dp.toPx() }
+    val topSafePx = statusBarTopPx + with(density) { topReserveDp.dp.toPx() }
+    val bottomSafePx = with(density) { bottomReserveDp.dp.toPx() }
+    val fitW = (viewportW - horizPadPx * 2f).coerceAtLeast(48f)
+    val fitH = (viewportH - topSafePx - bottomSafePx).coerceAtLeast(64f)
+
     val baseScale =
       min(
-        (viewportW - padPx * 2f).coerceAtLeast(48f) / design.widthPx.toFloat(),
-        (viewportH - padPx * 2f).coerceAtLeast(48f) / design.heightPx.toFloat(),
+        fitW / design.widthPx.toFloat(),
+        fitH / design.heightPx.toFloat(),
       )
     val effectiveScale = (baseScale * zoomScale).coerceAtLeast(0.02f)
     val artboardW = design.widthPx * effectiveScale
     val artboardH = design.heightPx * effectiveScale
+    val workCenterY = topSafePx + fitH / 2f
     val artboardLeft = (viewportW - artboardW) / 2f + panOffset.x
-    val artboardTop = (viewportH - artboardH) / 2f + panOffset.y
+    val artboardTop = workCenterY - artboardH / 2f + panOffset.y
     val artboardLeftPx = artboardLeft.roundToInt()
     val artboardTopPx = artboardTop.roundToInt()
 
@@ -216,22 +297,23 @@ fun DesignCanvasWorkspace(
     val latestToolMode by rememberUpdatedState(activeToolMode)
     val latestBrush by rememberUpdatedState(activeBrush)
     val latestEraser by rememberUpdatedState(isEraserActive)
-    val latestSnapToGuides by rememberUpdatedState(snapToGuides)
+    val latestSnapToGuides by rememberUpdatedState(snapToGuides && isQuickFlowEnabled)
     val latestDraftNodes by rememberUpdatedState(draftPathNodes)
     val latestIsDirectNodeEditing by rememberUpdatedState(isDirectNodeEditing)
     val latestSelectedVectorNodeIdx by rememberUpdatedState(selectedVectorNodeIndex)
     val latestViewportW by rememberUpdatedState(viewportW)
     val latestViewportH by rememberUpdatedState(viewportH)
+    val latestWorkCenterY by rememberUpdatedState(workCenterY)
     val latestBaseScale by rememberUpdatedState(baseScale)
 
     fun clampPanOffset(targetScale: Float, rawPan: Offset, doc: DesignDocument): Offset {
       val eff = (latestBaseScale * targetScale).coerceAtLeast(0.02f)
       val newArtW = doc.widthPx * eff
       val newArtH = doc.heightPx * eff
-      val fitW = (latestViewportW - padPx * 2f).coerceAtLeast(48f)
-      val fitH = (latestViewportH - padPx * 2f).coerceAtLeast(48f)
-      val maxPanX = ((newArtW - fitW) / 2f).coerceAtLeast(0f)
-      val maxPanY = ((newArtH - fitH) / 2f).coerceAtLeast(0f)
+      val clampFitW = (latestViewportW - horizPadPx * 2f).coerceAtLeast(48f)
+      val clampFitH = (latestViewportH - topSafePx - bottomSafePx).coerceAtLeast(64f)
+      val maxPanX = ((newArtW - clampFitW) / 2f).coerceAtLeast(0f)
+      val maxPanY = ((newArtH - clampFitH) / 2f).coerceAtLeast(0f)
       return Offset(
         x = rawPan.x.coerceIn(-maxPanX, maxPanX),
         y = rawPan.y.coerceIn(-maxPanY, maxPanY),
@@ -326,6 +408,152 @@ fun DesignCanvasWorkspace(
                     onAddPenNode(artDownX, artDownY, isCurvature)
                     activeDraftNodeIdx = latestDraftNodes.size // index of newly appended node
                     gestureKind = WorkspaceGestureKind.PEN_NEW_NODE
+                  }
+                }
+                latestToolMode.isLiquifyTool -> {
+                  val hitEl =
+                    hitTestElement(
+                      elements = latestElements,
+                      tapViewport = downPos,
+                      artboardLeft = artLeft,
+                      artboardTop = artTop,
+                      scale = scale,
+                    )
+                  val targetEl =
+                    when {
+                      hitEl != null && !hitEl.isLocked && (hitEl is VectorPathElement || (hitEl is ShapeElement && !hitEl.isFrame)) -> hitEl
+                      primaryDown != null && !primaryDown.isLocked && (primaryDown is VectorPathElement || (primaryDown is ShapeElement && !primaryDown.isFrame)) -> primaryDown
+                      else -> null
+                    }
+                  if (targetEl != null) {
+                    if (targetEl.id !in latestSelectedIds) {
+                      onSelectElement(targetEl.id, false)
+                    }
+                    onBeginGesture()
+                    gestureBegan = true
+                    isCanvasInteracting = true
+                    val liquifyId = onPrepareLiquifyPath(targetEl.id) ?: targetEl.id
+                    activeVectorElementId = liquifyId
+                    gestureKind = WorkspaceGestureKind.LIQUIFY_BRUSH
+                    liquifyBrushScreenPos = downPos
+                    onApplyLiquifyBrush(
+                      liquifyId,
+                      latestToolMode,
+                      artDownX,
+                      artDownY,
+                      0f,
+                      0f,
+                      (liquifyRadiusPx / scale).coerceAtLeast(24f),
+                    )
+                  } else {
+                    gestureKind = WorkspaceGestureKind.PAN_CANVAS
+                    isCanvasInteracting = true
+                  }
+                }
+                latestToolMode.isAnchorEditTool -> {
+                  var matchedAnchorAction = false
+                  val activePathEl =
+                    if (primaryDown is VectorPathElement && !primaryDown.isLocked) primaryDown else null
+                  if (activePathEl != null) {
+                    if (latestToolMode == StudioToolMode.ANCHOR_POINT) {
+                      val selIdx = latestSelectedVectorNodeIdx
+                      if (selIdx != null && selIdx in activePathEl.nodes.indices) {
+                        val selNode = activePathEl.nodes[selIdx]
+                        if (abs(selNode.handleOutDx) > 0.002f || abs(selNode.handleOutDy) > 0.002f) {
+                          val hOutScreen = pathPointToScreen(activePathEl, selNode.xFraction + selNode.handleOutDx, selNode.yFraction + selNode.handleOutDy, artLeft, artTop, scale)
+                          if ((downPos - hOutScreen).getDistance() <= handleHitRadiusPx) {
+                            gestureKind = WorkspaceGestureKind.DIRECT_DRAG_HANDLE
+                            activeVectorElementId = activePathEl.id
+                            activeVectorNodeIdx = selIdx
+                            activeVectorHandleOut = true
+                            matchedAnchorAction = true
+                          }
+                        }
+                        if (!matchedAnchorAction && (abs(selNode.handleInDx) > 0.002f || abs(selNode.handleInDy) > 0.002f)) {
+                          val hInScreen = pathPointToScreen(activePathEl, selNode.xFraction + selNode.handleInDx, selNode.yFraction + selNode.handleInDy, artLeft, artTop, scale)
+                          if ((downPos - hInScreen).getDistance() <= handleHitRadiusPx) {
+                            gestureKind = WorkspaceGestureKind.DIRECT_DRAG_HANDLE
+                            activeVectorElementId = activePathEl.id
+                            activeVectorNodeIdx = selIdx
+                            activeVectorHandleOut = false
+                            matchedAnchorAction = true
+                          }
+                        }
+                      }
+                    }
+
+                    if (!matchedAnchorAction) {
+                      for (i in activePathEl.nodes.indices) {
+                        val n = activePathEl.nodes[i]
+                        val nScreen = pathPointToScreen(activePathEl, n.xFraction, n.yFraction, artLeft, artTop, scale)
+                        if ((downPos - nScreen).getDistance() <= nodeHitRadiusPx) {
+                          matchedAnchorAction = true
+                          when (latestToolMode) {
+                            StudioToolMode.DELETE_ANCHOR_POINT -> {
+                              onDeleteVectorNode(activePathEl.id, i)
+                              gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                            }
+                            StudioToolMode.ANCHOR_POINT -> {
+                              activeVectorElementId = activePathEl.id
+                              activeVectorNodeIdx = i
+                              onSelectVectorNode(i)
+                              gestureKind = WorkspaceGestureKind.ANCHOR_POINT_EDIT
+                            }
+                            StudioToolMode.ADD_ANCHOR_POINT -> {
+                              onInsertVectorNode(activePathEl.id, artDownX, artDownY)
+                              gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                            }
+                            else -> Unit
+                          }
+                          break
+                        }
+                      }
+                    }
+
+                    if (!matchedAnchorAction && latestToolMode == StudioToolMode.ADD_ANCHOR_POINT) {
+                      val onEl =
+                        hitTestElement(
+                          elements = latestElements,
+                          tapViewport = downPos,
+                          artboardLeft = artLeft,
+                          artboardTop = artTop,
+                          scale = scale,
+                        )
+                      if (onEl != null && onEl.id == activePathEl.id) {
+                        onInsertVectorNode(activePathEl.id, artDownX, artDownY)
+                        gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                        matchedAnchorAction = true
+                      }
+                    }
+                  }
+
+                  if (!matchedAnchorAction) {
+                    val tapped =
+                      hitTestElement(
+                        elements = latestElements,
+                        tapViewport = downPos,
+                        artboardLeft = artLeft,
+                        artboardTop = artTop,
+                        scale = scale,
+                      )
+                    if (tapped != null && !tapped.isLocked) {
+                      if (tapped is VectorPathElement) {
+                        onSelectElement(tapped.id, false)
+                        if (latestToolMode == StudioToolMode.ADD_ANCHOR_POINT) {
+                          onInsertVectorNode(tapped.id, artDownX, artDownY)
+                        }
+                        gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                      } else if (tapped is ShapeElement && !tapped.isFrame) {
+                        if (latestToolMode == StudioToolMode.ADD_ANCHOR_POINT) {
+                          onInsertVectorNode(tapped.id, artDownX, artDownY)
+                        } else {
+                          onConvertShapeToPath(tapped.id, latestToolMode)
+                        }
+                        gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                      } else {
+                        hitOnDown = tapped
+                      }
+                    }
                   }
                 }
                 else -> {
@@ -467,8 +695,9 @@ fun DesignCanvasWorkspace(
                 }
               }
 
-              do {
-                val event = awaitPointerEvent(PointerEventPass.Main)
+              try {
+                do {
+                  val event = awaitPointerEvent(PointerEventPass.Main)
                 val pressedCount = event.changes.count { it.pressed }
 
                 if (pressedCount >= 2) {
@@ -488,7 +717,10 @@ fun DesignCanvasWorkspace(
                     activePan = latestPan
                   }
                   isMultiTouch = true
+                  isCanvasInteracting = true
                   gestureKind = WorkspaceGestureKind.NONE
+                  marqueeStartScreen = null
+                  marqueeEndScreen = null
                   resizeStartElement = null
                   rotateStartElement = null
 
@@ -499,7 +731,7 @@ fun DesignCanvasWorkspace(
                     val oldScale = activeZoom
                     val newScale = (oldScale * zoomChange).coerceIn(0.15f, 16.0f)
                     val factor = newScale / oldScale
-                    val viewCenter = Offset(latestViewportW / 2f, latestViewportH / 2f)
+                    val viewCenter = Offset(latestViewportW / 2f, latestWorkCenterY)
                     val anchoredPan =
                       activePan * factor + (centroid - viewCenter) * (1f - factor) + panChange
                     val clampedPan = clampPanOffset(newScale, anchoredPan, latestDesign)
@@ -550,12 +782,48 @@ fun DesignCanvasWorkspace(
                         primary.consume()
                       }
                     }
+                    WorkspaceGestureKind.ANCHOR_TAP_HANDLED -> {
+                      primary.consume()
+                    }
+                    WorkspaceGestureKind.ANCHOR_POINT_EDIT -> {
+                      val elId = activeVectorElementId
+                      if (elId != null && activeVectorNodeIdx >= 0 && totalMoved > touchSlopPx && delta != Offset.Zero) {
+                        if (!gestureBegan) {
+                          onBeginGesture()
+                          gestureBegan = true
+                          isCanvasInteracting = true
+                        }
+                        val pathEl = latestElements.firstOrNull { it.id == elId } as? VectorPathElement
+                        if (pathEl != null) {
+                          val unrot = screenToElementArtboard(pathEl, primary.position, curArtLeft, curArtTop, curScale)
+                          onDragVectorHandle(elId, activeVectorNodeIdx, true, unrot.x, unrot.y)
+                        }
+                        primary.consume()
+                      }
+                    }
+                    WorkspaceGestureKind.LIQUIFY_BRUSH -> {
+                      val elId = activeVectorElementId
+                      liquifyBrushScreenPos = primary.position
+                      if (elId != null && delta != Offset.Zero) {
+                        onApplyLiquifyBrush(
+                          elId,
+                          latestToolMode,
+                          artCurX,
+                          artCurY,
+                          delta.x / curScale,
+                          delta.y / curScale,
+                          (liquifyRadiusPx / curScale).coerceAtLeast(24f),
+                        )
+                        primary.consume()
+                      }
+                    }
                     WorkspaceGestureKind.DIRECT_DRAG_NODE -> {
                       val elId = activeVectorElementId
                       if (elId != null && activeVectorNodeIdx >= 0 && totalMoved > touchSlopPx) {
                         if (!gestureBegan) {
                           onBeginGesture()
                           gestureBegan = true
+                          isCanvasInteracting = true
                         }
                         val pathEl = latestElements.firstOrNull { it.id == elId } as? VectorPathElement
                         if (pathEl != null) {
@@ -571,6 +839,7 @@ fun DesignCanvasWorkspace(
                         if (!gestureBegan) {
                           onBeginGesture()
                           gestureBegan = true
+                          isCanvasInteracting = true
                         }
                         val pathEl = latestElements.firstOrNull { it.id == elId } as? VectorPathElement
                         if (pathEl != null) {
@@ -587,6 +856,7 @@ fun DesignCanvasWorkspace(
                         if (!gestureBegan) {
                           onBeginGesture()
                           gestureBegan = true
+                          isCanvasInteracting = true
                         }
                         val worldDx = (primary.position.x - downPos.x) / curScale
                         val worldDy = (primary.position.y - downPos.y) / curScale
@@ -798,8 +1068,11 @@ fun DesignCanvasWorkspace(
                         onUpdateElementLive(startEl.id) { current ->
                           val resized = current.withBounds(x = nx, y = ny, width = nw, height = nh)
                           if (isCornerHandle && resized is TextElement && startEl is TextElement) {
+                            val maxFontSp = TextMetricsHelper.maxFontSizeForArtboard(docNow.widthPx, docNow.heightPx)
                             resized.copy(
-                              fontSizeSp = (startEl.fontSizeSp * appliedScaleFactor).coerceIn(10f, 240f)
+                              fontSizeSp =
+                                (startEl.fontSizeSp * appliedScaleFactor)
+                                  .coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFontSp)
                             )
                           } else {
                             resized
@@ -814,6 +1087,7 @@ fun DesignCanvasWorkspace(
                         if (!gestureBegan) {
                           onBeginGesture()
                           gestureBegan = true
+                          isCanvasInteracting = true
                         }
                         val elCenterScreen =
                           Offset(
@@ -837,6 +1111,7 @@ fun DesignCanvasWorkspace(
                         if (!gestureBegan) {
                           onBeginGesture()
                           gestureBegan = true
+                          isCanvasInteracting = true
                         }
                         onDragSelected(delta.x / curScale, delta.y / curScale)
                         primary.consume()
@@ -844,6 +1119,7 @@ fun DesignCanvasWorkspace(
                     }
                     WorkspaceGestureKind.NONE,
                     WorkspaceGestureKind.DRAG_ELEMENT,
+                    WorkspaceGestureKind.MARQUEE_SELECT,
                     WorkspaceGestureKind.PAN_CANVAS -> {
                       if (totalMoved > touchSlopPx) {
                         if (gestureKind == WorkspaceGestureKind.NONE) {
@@ -854,13 +1130,26 @@ fun DesignCanvasWorkspace(
                             }
                             onBeginGesture()
                             gestureBegan = true
+                            isCanvasInteracting = true
+                          } else if (
+                            latestToolMode == StudioToolMode.SELECT &&
+                            !latestIsDirectNodeEditing
+                          ) {
+                            gestureKind = WorkspaceGestureKind.MARQUEE_SELECT
+                            isCanvasInteracting = true
+                            marqueeStartScreen = downPos
+                            marqueeEndScreen = primary.position
                           } else {
                             gestureKind = WorkspaceGestureKind.PAN_CANVAS
+                            isCanvasInteracting = true
                           }
                         }
 
                         if (gestureKind == WorkspaceGestureKind.DRAG_ELEMENT && delta != Offset.Zero) {
                           onDragSelected(delta.x / curScale, delta.y / curScale)
+                          primary.consume()
+                        } else if (gestureKind == WorkspaceGestureKind.MARQUEE_SELECT) {
+                          marqueeEndScreen = primary.position
                           primary.consume()
                         } else if (gestureKind == WorkspaceGestureKind.PAN_CANVAS && delta != Offset.Zero) {
                           val nextPan = clampPanOffset(activeZoom, activePan + delta, latestDesign)
@@ -873,7 +1162,10 @@ fun DesignCanvasWorkspace(
                   }
                 }
               } while (event.changes.any { it.pressed })
-
+              } finally {
+                isCanvasInteracting = false
+                liquifyBrushScreenPos = null
+              }
               // Gesture finished cleanly
               when (gestureKind) {
                 WorkspaceGestureKind.DRAW_BRUSH -> {
@@ -882,6 +1174,15 @@ fun DesignCanvasWorkspace(
                     liveStrokePoints.clear()
                   }
                 }
+                WorkspaceGestureKind.ANCHOR_POINT_EDIT -> {
+                  val elId = activeVectorElementId
+                  if (gestureBegan && elId != null) {
+                    onCommitVectorNodeGesture(elId)
+                  } else if (!isMultiTouch && totalMoved <= touchSlopPx && elId != null && activeVectorNodeIdx >= 0) {
+                    onToggleVectorNodeSmooth(elId, activeVectorNodeIdx)
+                  }
+                }
+                WorkspaceGestureKind.LIQUIFY_BRUSH,
                 WorkspaceGestureKind.DIRECT_DRAG_NODE,
                 WorkspaceGestureKind.DIRECT_DRAG_HANDLE -> {
                   val elId = activeVectorElementId
@@ -897,6 +1198,38 @@ fun DesignCanvasWorkspace(
                   rotatingAngleBadge = null
                   if (gestureBegan) {
                     onCommitGesture()
+                  }
+                }
+                WorkspaceGestureKind.MARQUEE_SELECT -> {
+                  val mStart = marqueeStartScreen
+                  val mEnd = marqueeEndScreen
+                  marqueeStartScreen = null
+                  marqueeEndScreen = null
+                  if (!isMultiTouch && mStart != null && mEnd != null) {
+                    val curScale = latestEffectiveScale
+                    val curLeft = latestArtLeft
+                    val curTop = latestArtTop
+                    val artMinX = (min(mStart.x, mEnd.x) - curLeft) / curScale
+                    val artMaxX = (max(mStart.x, mEnd.x) - curLeft) / curScale
+                    val artMinY = (min(mStart.y, mEnd.y) - curTop) / curScale
+                    val artMaxY = (max(mStart.y, mEnd.y) - curTop) / curScale
+                    val matchedIds =
+                      latestElements
+                        .filter { el ->
+                          el.isVisible &&
+                            !el.isLocked &&
+                            el.x + el.width >= artMinX &&
+                            el.x <= artMaxX &&
+                            el.y + el.height >= artMinY &&
+                            el.y <= artMaxY
+                        }
+                        .map { it.id }
+                        .toSet()
+                    if (matchedIds.isNotEmpty()) {
+                      onSelectMultipleElements(matchedIds)
+                    } else {
+                      onClearSelection()
+                    }
                   }
                 }
                 WorkspaceGestureKind.PEN_MOVE_EXISTING_NODE -> {
@@ -971,11 +1304,13 @@ fun DesignCanvasWorkspace(
         }
       }
 
-      // 2. Artboard Page Surface (pixel-exact dimensions)
-      val artboardWdp = with(density) { (artboardW.roundToInt().coerceAtLeast(1)).toDp() }
-      val artboardHdp = with(density) { (artboardH.roundToInt().coerceAtLeast(1)).toDp() }
+      // 2. Artboard Page Surface (fixed baseScale layout + GPU pan/zoom transform)
+      val baseArtWdp =
+        with(density) { (design.widthPx * baseScale).roundToInt().coerceAtLeast(1).toDp() }
+      val baseArtHdp =
+        with(density) { (design.heightPx * baseScale).roundToInt().coerceAtLeast(1).toDp() }
       val artboardLayerMod =
-        if (hasBlendModes) {
+        if (hasBlendModes && !isCanvasInteracting) {
           Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         } else {
           Modifier
@@ -983,10 +1318,16 @@ fun DesignCanvasWorkspace(
 
       Box(
         modifier =
-          Modifier.offset { IntOffset(artboardLeftPx, artboardTopPx) }
-            .wrapContentSize(align = Alignment.TopStart, unbounded = true)
-            .size(width = artboardWdp, height = artboardHdp)
-            .shadow(10.dp, RoundedCornerShape(3.dp))
+          Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true)
+            .size(width = baseArtWdp, height = baseArtHdp)
+            .graphicsLayer {
+              transformOrigin = TransformOrigin(0f, 0f)
+              translationX = artboardLeft
+              translationY = artboardTop
+              scaleX = zoomScale
+              scaleY = zoomScale
+            }
+            .border(2.5.dp, Color.Black)
             .clipToBounds()
             .then(artboardLayerMod)
             .background(parseHexColor(design.activePage.backgroundColorHex, Color.White))
@@ -994,14 +1335,15 @@ fun DesignCanvasWorkspace(
       ) {
         ArtboardElementsLayer(
           elements = design.activePage.elements,
-          scale = effectiveScale,
+          scale = baseScale,
+          isInteracting = isCanvasInteracting,
           modifier = Modifier.fillMaxSize(),
         )
 
-        // Live Ink Stroke while actively drawing
+        // Live Ink Stroke while actively drawing (coordinates in baseScale inside GPU layer)
         if (liveStrokePoints.isNotEmpty() && activeBrush != null) {
           Canvas(modifier = Modifier.fillMaxSize()) {
-            val baseColor = parseHexColor(brushColorHex, Color(0xFF0F172A))
+            val baseColor = parseHexColor(brushColorHex, Color(0xFF111827))
             val color =
               if (activeBrush == BrushKind.HIGHLIGHTER) baseColor.copy(alpha = 0.42f) else baseColor
             val mult =
@@ -1010,24 +1352,24 @@ fun DesignCanvasWorkspace(
                 BrushKind.MARKER -> 1.8f
                 BrushKind.HIGHLIGHTER -> 3.0f
               }
-            val strokeWidth = (brushStrokeWidthPx * mult * effectiveScale).coerceAtLeast(2f)
+            val strokeWidth = (brushStrokeWidthPx * mult * baseScale).coerceAtLeast(2f)
             val cap =
               if (activeBrush == BrushKind.HIGHLIGHTER) StrokeCap.Square else StrokeCap.Round
             val path = Path()
             val first = liveStrokePoints.first()
-            path.moveTo(first.x * effectiveScale, first.y * effectiveScale)
+            path.moveTo(first.x * baseScale, first.y * baseScale)
             for (i in 1 until liveStrokePoints.size) {
               val prev = liveStrokePoints[i - 1]
               val curr = liveStrokePoints[i]
               path.quadraticTo(
-                prev.x * effectiveScale,
-                prev.y * effectiveScale,
-                ((prev.x + curr.x) / 2f) * effectiveScale,
-                ((prev.y + curr.y) / 2f) * effectiveScale,
+                prev.x * baseScale,
+                prev.y * baseScale,
+                ((prev.x + curr.x) / 2f) * baseScale,
+                ((prev.y + curr.y) / 2f) * baseScale,
               )
             }
             val last = liveStrokePoints.last()
-            path.lineTo(last.x * effectiveScale, last.y * effectiveScale)
+            path.lineTo(last.x * baseScale, last.y * baseScale)
             drawPath(
               path = path,
               color = color,
@@ -1036,15 +1378,32 @@ fun DesignCanvasWorkspace(
           }
         }
 
-        // Smart Snap Alignment Guides inside artboard
+        // Optional Precision 4×4 Rulers & Grid Overlay on Artboard
+        if (showGrid) {
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val lineCol = ElectricIndigo.copy(alpha = 0.18f)
+            val borderCol = ElectricIndigo.copy(alpha = 0.24f)
+            val strokeW = (1.dp.toPx() / zoomScale.coerceAtLeast(0.5f))
+            drawRect(color = borderCol, topLeft = Offset.Zero, size = Size(size.width, 12.dp.toPx()))
+            drawRect(color = borderCol, topLeft = Offset.Zero, size = Size(12.dp.toPx(), size.height))
+            for (i in 1..3) {
+              val x = size.width * (i / 4f)
+              val y = size.height * (i / 4f)
+              drawLine(lineCol, Offset(x, 0f), Offset(x, size.height), strokeWidth = strokeW)
+              drawLine(lineCol, Offset(0f, y), Offset(size.width, y), strokeWidth = strokeW)
+            }
+          }
+        }
+
+        // Smart Snap Alignment Guides inside artboard (Indigo Deep)
         if (activeGuides.isNotEmpty()) {
           Canvas(modifier = Modifier.fillMaxSize()) {
-            val guideStroke = 1.8.dp.toPx()
+            val guideStroke = (1.8.dp.toPx() / zoomScale.coerceAtLeast(0.5f))
             activeGuides.forEach { guide ->
-              val posPx = guide.artboardPos * effectiveScale
+              val posPx = guide.artboardPos * baseScale
               if (guide.isVertical) {
                 drawLine(
-                  color = CoralAccent,
+                  color = ElectricIndigo,
                   start = Offset(posPx, 0f),
                   end = Offset(posPx, size.height),
                   strokeWidth = guideStroke,
@@ -1052,7 +1411,7 @@ fun DesignCanvasWorkspace(
                 )
               } else {
                 drawLine(
-                  color = CoralAccent,
+                  color = ElectricIndigo,
                   start = Offset(0f, posPx),
                   end = Offset(size.width, posPx),
                   strokeWidth = guideStroke,
@@ -1106,20 +1465,20 @@ fun DesignCanvasWorkspace(
             if (abs(node.handleInDx) > 0.5f || abs(node.handleInDy) > 0.5f) {
               val hx = artboardLeft + (node.x + node.handleInDx) * effectiveScale
               val hy = artboardTop + (node.y + node.handleInDy) * effectiveScale
-              drawLine(TealAccent.copy(alpha = 0.7f), Offset(ax, ay), Offset(hx, hy), 1.5.dp.toPx())
-              drawCircle(TealAccent, handleRadius, Offset(hx, hy))
+              drawLine(ElectricIndigo.copy(alpha = 0.7f), Offset(ax, ay), Offset(hx, hy), 1.5.dp.toPx())
+              drawCircle(ElectricIndigo, handleRadius, Offset(hx, hy))
             }
             if (abs(node.handleOutDx) > 0.5f || abs(node.handleOutDy) > 0.5f) {
               val hx = artboardLeft + (node.x + node.handleOutDx) * effectiveScale
               val hy = artboardTop + (node.y + node.handleOutDy) * effectiveScale
-              drawLine(TealAccent.copy(alpha = 0.7f), Offset(ax, ay), Offset(hx, hy), 1.5.dp.toPx())
-              drawCircle(TealAccent, handleRadius, Offset(hx, hy))
+              drawLine(ElectricIndigo.copy(alpha = 0.7f), Offset(ax, ay), Offset(hx, hy), 1.5.dp.toPx())
+              drawCircle(ElectricIndigo, handleRadius, Offset(hx, hy))
             }
 
             val isSelectedNode = idx == selectedDraftNodeIndex
             val isCloseTarget = idx == 0 && draftPathNodes.size >= 3
-            val strokeColor = if (isCloseTarget) Color(0xFF10B981) else TealAccent
-            val fillColor = if (isSelectedNode) TealAccent else Color.White
+            val strokeColor = if (isCloseTarget) IndigoDeep else ElectricIndigo
+            val fillColor = if (isSelectedNode) ElectricIndigo else Color.White
 
             if (node.isSmooth) {
               drawCircle(fillColor, anchorRadius, Offset(ax, ay))
@@ -1158,21 +1517,20 @@ fun DesignCanvasWorkspace(
                 )
                 .graphicsLayer { rotationZ = sel.rotationDeg }
           ) {
-            // Dashed crisp Teal selection frame matching reference mockup
+            // Solid Electric Indigo (#6366F1) bounding box matching 1st reference image
             Canvas(modifier = Modifier.fillMaxSize()) {
               drawRect(
-                color = TealAccent,
+                color = ElectricIndigo,
                 style =
                   Stroke(
                     width = if (sel.isLocked) 1.5.dp.toPx() else 2.dp.toPx(),
-                    pathEffect = selectionDashEffect,
                   ),
               )
             }
             if (multiSelectMode || selectedList.size > 1) {
               Surface(
                 shape = CircleShape,
-                color = TealPrimary,
+                color = IndigoDeep,
                 modifier = Modifier.align(Alignment.Center).size(22.dp),
               ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -1197,14 +1555,10 @@ fun DesignCanvasWorkspace(
         if (selectedList.size > 1) {
           Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
-              color = TealAccent,
+              color = ElectricIndigo,
               topLeft = Offset(unionMinX, unionMinY),
               size = Size(unionW, unionH),
-              style =
-                Stroke(
-                  width = 1.6.dp.toPx(),
-                  pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
-                ),
+              style = Stroke(width = 1.8.dp.toPx()),
             )
           }
         }
@@ -1223,7 +1577,7 @@ fun DesignCanvasWorkspace(
 
         // Direct Selection Vector Nodes + Bezier Handles Overlay
         val primarySel = selectedList.lastOrNull()
-        if (isDirectNodeEditing && primarySel is VectorPathElement && !primarySel.isLocked) {
+        if ((isDirectNodeEditing || activeToolMode.isAnchorEditTool) && primarySel is VectorPathElement && !primarySel.isLocked) {
           Canvas(modifier = Modifier.fillMaxSize()) {
             val hRad = 5.dp.toPx()
             val aRad = 6.dp.toPx()
@@ -1240,9 +1594,9 @@ fun DesignCanvasWorkspace(
                     artboardTop,
                     effectiveScale,
                   )
-                  drawLine(TealAccent, aPos, inPos, 1.5.dp.toPx())
+                  drawLine(ElectricIndigo, aPos, inPos, 1.5.dp.toPx())
                   drawCircle(Color.White, hRad, inPos)
-                  drawCircle(TealAccent, hRad, inPos, style = Stroke(2.dp.toPx()))
+                  drawCircle(ElectricIndigo, hRad, inPos, style = Stroke(2.dp.toPx()))
                 }
               }
               if (isNodeSel || abs(node.handleOutDx) > 0.002f || abs(node.handleOutDy) > 0.002f) {
@@ -1255,19 +1609,19 @@ fun DesignCanvasWorkspace(
                     artboardTop,
                     effectiveScale,
                   )
-                  drawLine(TealAccent, aPos, outPos, 1.5.dp.toPx())
+                  drawLine(ElectricIndigo, aPos, outPos, 1.5.dp.toPx())
                   drawCircle(Color.White, hRad, outPos)
-                  drawCircle(TealAccent, hRad, outPos, style = Stroke(2.dp.toPx()))
+                  drawCircle(ElectricIndigo, hRad, outPos, style = Stroke(2.dp.toPx()))
                 }
               }
 
-              val fillColor = if (isNodeSel) TealAccent else Color.White
+              val fillColor = if (isNodeSel) ElectricIndigo else Color.White
               if (node.isSmooth) {
                 drawCircle(fillColor, aRad, aPos)
-                drawCircle(TealAccent, aRad, aPos, style = Stroke(2.dp.toPx()))
+                drawCircle(ElectricIndigo, aRad, aPos, style = Stroke(2.dp.toPx()))
               } else {
                 drawRect(fillColor, Offset(aPos.x - aRad, aPos.y - aRad), Size(aRad * 2f, aRad * 2f))
-                drawRect(TealAccent, Offset(aPos.x - aRad, aPos.y - aRad), Size(aRad * 2f, aRad * 2f), style = Stroke(2.dp.toPx()))
+                drawRect(ElectricIndigo, Offset(aPos.x - aRad, aPos.y - aRad), Size(aRad * 2f, aRad * 2f), style = Stroke(2.dp.toPx()))
               }
             }
           }
@@ -1284,29 +1638,29 @@ fun DesignCanvasWorkspace(
               with(density) { 54.dp.toPx() },
               (viewportW - with(density) { 54.dp.toPx() }).coerceAtLeast(60f),
             )
-          val offsetHalf = with(density) { 23.dp.toPx() }
-          val knobSizePx = with(density) { 34.dp.toPx() }
+          val offsetHalf = with(density) { 22.dp.toPx() }
+          val knobSizePx = with(density) { 32.dp.toPx() }
 
           if (selectedList.size == 1) {
             val rx = groupCenterX - offsetHalf - knobSizePx / 2f
             val ry = knobCenterY - knobSizePx / 2f
             Surface(
-              modifier = Modifier.offset { IntOffset(rx.roundToInt(), ry.roundToInt()) }.size(34.dp),
+              modifier = Modifier.offset { IntOffset(rx.roundToInt(), ry.roundToInt()) }.size(32.dp),
               shape = CircleShape,
-              color = MaterialTheme.colorScheme.surface,
-              shadowElevation = 4.dp,
+              color = Color.White,
+              shadowElevation = 3.dp,
             ) {
               Box(
                 modifier =
                   Modifier.fillMaxSize()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    .border(1.dp, studioPalette.homeCardBorder, CircleShape),
                 contentAlignment = Alignment.Center,
               ) {
                 Icon(
-                  imageVector = Icons.Rounded.Refresh,
+                  imageVector = Icons.Rounded.RotateRight,
                   contentDescription = "Rotate element",
-                  tint = TealPrimary,
-                  modifier = Modifier.size(18.dp),
+                  tint = studioPalette.textPrimary,
+                  modifier = Modifier.size(16.dp),
                 )
               }
             }
@@ -1315,22 +1669,22 @@ fun DesignCanvasWorkspace(
           val mx = (if (selectedList.size == 1) groupCenterX + offsetHalf else groupCenterX) - knobSizePx / 2f
           val my = knobCenterY - knobSizePx / 2f
           Surface(
-            modifier = Modifier.offset { IntOffset(mx.roundToInt(), my.roundToInt()) }.size(34.dp),
+            modifier = Modifier.offset { IntOffset(mx.roundToInt(), my.roundToInt()) }.size(32.dp),
             shape = CircleShape,
             color = Color.White,
-            shadowElevation = 4.dp,
+            shadowElevation = 3.dp,
           ) {
             Box(
               modifier =
                 Modifier.fillMaxSize()
-                  .border(1.dp, Color(0xFFE2E8F0), CircleShape),
+                  .border(1.dp, studioPalette.homeCardBorder, CircleShape),
               contentAlignment = Alignment.Center,
             ) {
               Icon(
                 imageVector = Icons.Rounded.OpenWith,
                 contentDescription = "Move selected",
-                tint = TealPrimary,
-                modifier = Modifier.size(18.dp),
+                tint = studioPalette.textPrimary,
+                modifier = Modifier.size(16.dp),
               )
             }
           }
@@ -1374,9 +1728,10 @@ fun DesignCanvasWorkspace(
       }
     }
 
-    // Sibling Overlay for Floating Action Pill + Live HUD Badge
-    // Kept OUTSIDE the canvas pointerInput so tapping •••/Duplicate/Delete/Comment is instant & race-free!
     val selectedListOverlay = selectedList
+
+    // Sibling Overlay for Floating Action Pill + Live HUD Badge
+    // Kept OUTSIDE the canvas pointerInput so tapping Edit/Duplicate/Delete/More is instant & race-free!
     if (selectedListOverlay.isNotEmpty() &&
       activeBrush == null &&
       !isEraserActive &&
@@ -1387,18 +1742,13 @@ fun DesignCanvasWorkspace(
       val unionMinY = selectedListOverlay.minOf { artboardTopPx + (it.y * effectiveScale).roundToInt() }.toFloat()
       val unionMaxX = selectedListOverlay.maxOf { artboardLeftPx + ((it.x + it.width) * effectiveScale).roundToInt() }.toFloat()
 
-      val statusBarTopPx = WindowInsets.statusBars.getTop(density).toFloat()
       val minPillY = statusBarTopPx + with(density) { 68.dp.toPx() }
       val maxPillY = (viewportH - with(density) { 128.dp.toPx() }).coerceAtLeast(minPillY + 4f)
-      val pillY = (unionMinY - with(density) { 64.dp.toPx() }).coerceIn(minPillY, maxPillY)
+      val pillY = (unionMinY - with(density) { 54.dp.toPx() }).coerceIn(minPillY, maxPillY)
       val allLockedOverlay = selectedListOverlay.all { it.isLocked }
       val pillWidthEst =
         with(density) {
-          when {
-            allLockedOverlay -> 104.dp.toPx()
-            selectedListOverlay.size >= 2 -> 280.dp.toPx()
-            else -> 200.dp.toPx()
-          }
+          if (allLockedOverlay) 82.dp.toPx() else 184.dp.toPx()
         }
       val pillX =
         ((unionMinX + unionMaxX) / 2f - pillWidthEst / 2f).coerceIn(
@@ -1406,96 +1756,461 @@ fun DesignCanvasWorkspace(
           (viewportW - pillWidthEst - with(density) { 10.dp.toPx() }).coerceAtLeast(12f),
         )
 
-      Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = Color.White,
-        shadowElevation = 8.dp,
-        tonalElevation = 0.dp,
-        modifier =
-          Modifier.offset { IntOffset(pillX.roundToInt(), pillY.roundToInt()) }
-            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(999.dp)),
+      Box(
+        modifier = Modifier.offset { IntOffset(pillX.roundToInt(), pillY.roundToInt()) },
+        contentAlignment = Alignment.Center,
       ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = Color.White,
+          shadowElevation = 6.dp,
+          tonalElevation = 0.dp,
+          modifier =
+            Modifier.matchParentSize()
+              .padding(horizontal = 4.dp, vertical = 6.dp)
+              .border(1.dp, studioPalette.homeCardBorder, RoundedCornerShape(999.dp)),
+        ) {}
+
         Row(
-          modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(2.dp),
+          horizontalArrangement = Arrangement.spacedBy((-14).dp),
         ) {
           if (allLockedOverlay) {
-            IconButton(onClick = onOpenComment, modifier = Modifier.size(44.dp)) {
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .clickable(onClick = onOpenComment)
+                  .testTag("floating_pill_comment"),
+              contentAlignment = Alignment.Center,
+            ) {
               Icon(
-                Icons.Rounded.AddComment,
+                Icons.Outlined.AddComment,
                 contentDescription = "Add comment",
+                tint = studioPalette.textPrimary,
                 modifier = Modifier.size(19.dp),
               )
             }
-            IconButton(
-              onClick = onToggleLock,
-              modifier = Modifier.size(44.dp).testTag("floating_pill_unlock"),
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .clickable(onClick = onToggleLock)
+                  .testTag("floating_pill_unlock"),
+              contentAlignment = Alignment.Center,
             ) {
               Icon(
-                Icons.Rounded.Lock,
+                Icons.Outlined.Lock,
                 contentDescription = "Unlock element",
-                tint = TealPrimary,
+                tint = IndigoDeep,
                 modifier = Modifier.size(19.dp),
               )
             }
           } else {
             if (selectedListOverlay.size >= 2) {
-              Row(
+              Box(
                 modifier =
-                  Modifier.clip(RoundedCornerShape(999.dp))
+                  Modifier.minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
                     .clickable(onClick = onToggleGroup)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .testTag("floating_pill_group"),
+                contentAlignment = Alignment.Center,
               ) {
                 Icon(
-                  Icons.Rounded.GroupWork,
-                  contentDescription = null,
-                  modifier = Modifier.size(16.dp),
-                  tint = TealPrimary,
+                  Icons.Outlined.GroupWork,
+                  contentDescription = if (isGroupedSelection) "Ungroup" else "Group",
+                  tint = IndigoDeep,
+                  modifier = Modifier.size(19.dp),
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                  text = if (isGroupedSelection) "Ungroup" else "Group",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = TealPrimary,
+              }
+            } else {
+              Box(
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenComment)
+                    .testTag("floating_pill_comment"),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  Icons.Outlined.AddComment,
+                  contentDescription = "Add comment",
+                  tint = studioPalette.textPrimary,
+                  modifier = Modifier.size(19.dp),
                 )
               }
             }
-            IconButton(onClick = onOpenComment, modifier = Modifier.size(44.dp)) {
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .clickable(onClick = onToggleLock)
+                  .testTag("floating_pill_lock"),
+              contentAlignment = Alignment.Center,
+            ) {
               Icon(
-                Icons.Rounded.AddComment,
-                contentDescription = "Add comment",
+                Icons.Outlined.Lock,
+                contentDescription = "Lock element",
+                tint = studioPalette.textPrimary,
                 modifier = Modifier.size(19.dp),
               )
             }
-            IconButton(onClick = onDuplicateSelected, modifier = Modifier.size(44.dp)) {
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .clickable(onClick = onDuplicateSelected)
+                  .testTag("floating_pill_duplicate"),
+              contentAlignment = Alignment.Center,
+            ) {
               Icon(
-                Icons.Rounded.ContentCopy,
+                Icons.Outlined.LibraryAdd,
                 contentDescription = "Duplicate",
+                tint = studioPalette.textPrimary,
                 modifier = Modifier.size(19.dp),
               )
             }
-            IconButton(onClick = onDeleteSelected, modifier = Modifier.size(44.dp)) {
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .clickable(onClick = onDeleteSelected)
+                  .testTag("floating_pill_delete"),
+              contentAlignment = Alignment.Center,
+            ) {
               Icon(
-                Icons.Rounded.DeleteOutline,
+                Icons.Outlined.Delete,
                 contentDescription = "Delete",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(20.dp),
+                tint = studioPalette.textPrimary,
+                modifier = Modifier.size(19.dp),
               )
             }
-            IconButton(
-              onClick = onOpenMoreSheet,
-              modifier = Modifier.size(44.dp).testTag("floating_pill_more"),
+            var showFloatingMoreMenu by remember(selectedIds) { mutableStateOf(false) }
+            var showAlignSubmenu by remember(showFloatingMoreMenu) { mutableStateOf(false) }
+            val primarySelOverlay = selectedListOverlay.lastOrNull()
+            val isShapeSelected = primarySelOverlay is ShapeElement
+            val isFrameSelected = (primarySelOverlay as? ShapeElement)?.isFrame == true
+
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(32.dp)
+                  .clip(CircleShape)
+                  .background(if (showFloatingMoreMenu) Color(0xFFE5E7EB) else Color.Transparent)
+                  .clickable { showFloatingMoreMenu = !showFloatingMoreMenu }
+                  .testTag("floating_pill_more"),
+              contentAlignment = Alignment.Center,
             ) {
               Icon(
                 Icons.Rounded.MoreHoriz,
-                contentDescription = "More options",
-                modifier = Modifier.size(20.dp),
+                contentDescription = "More actions",
+                tint = studioPalette.textPrimary,
+                modifier = Modifier.size(19.dp),
               )
+
+              DropdownMenu(
+                expanded = showFloatingMoreMenu,
+                onDismissRequest = { showFloatingMoreMenu = false },
+                offset = DpOffset(x = 0.dp, y = 8.dp),
+                shape = RoundedCornerShape(16.dp),
+                containerColor = Color.White,
+                shadowElevation = 10.dp,
+                tonalElevation = 0.dp,
+                border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                modifier = Modifier.width(268.dp).testTag("floating_more_dropdown"),
+              ) {
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.ContentCopy,
+                  label = "Copy",
+                  shortcut = "Ctrl+C",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onCopySelected()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.ContentPaste,
+                  label = "Paste",
+                  shortcut = "Ctrl+V",
+                  enabled = canPaste,
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onPasteClipboard()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.LibraryAdd,
+                  label = "Duplicate",
+                  shortcut = "Ctrl+D",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onDuplicateSelected()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.Delete,
+                  label = "Delete",
+                  shortcut = "DELETE",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onDeleteSelected()
+                  },
+                )
+
+                HorizontalDivider(
+                  color = Color(0xFFF1F5F9),
+                  modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clickable { showAlignSubmenu = !showAlignSubmenu }
+                      .padding(horizontal = 14.dp, vertical = 9.dp)
+                      .testTag("floating_more_align_to_page"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  FloatingAlignPageIcon(
+                    tint = studioPalette.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(12.dp))
+                  Text(
+                    text = "Align to page",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    color = studioPalette.textPrimary,
+                    modifier = Modifier.weight(1f),
+                  )
+                  Icon(
+                    imageVector =
+                      if (showAlignSubmenu) Icons.Rounded.KeyboardArrowDown
+                      else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Align options",
+                    tint = studioPalette.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+
+                AnimatedVisibility(visible = showAlignSubmenu) {
+                  Row(
+                    modifier =
+                      Modifier.fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    listOf(
+                      AlignmentAction.LEFT to "Left",
+                      AlignmentAction.CENTER_H to "Center",
+                      AlignmentAction.RIGHT to "Right",
+                      AlignmentAction.TOP to "Top",
+                      AlignmentAction.MIDDLE_V to "Middle",
+                      AlignmentAction.BOTTOM to "Bottom",
+                    ).forEach { (action, label) ->
+                      Surface(
+                        onClick = {
+                          onAlignSelected(action)
+                          showFloatingMoreMenu = false
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFFF3F4F6),
+                        modifier = Modifier.weight(1f),
+                      ) {
+                        Box(
+                          modifier = Modifier.padding(vertical = 8.dp),
+                          contentAlignment = Alignment.Center,
+                        ) {
+                          FloatingAlignPageIcon(
+                            action = action,
+                            tint = studioPalette.textPrimary,
+                            modifier = Modifier.size(16.dp),
+                          )
+                        }
+                      }
+                    }
+                  }
+                }
+
+                HorizontalDivider(
+                  color = Color(0xFFF1F5F9),
+                  modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                if (isShapeSelected) {
+                  FloatingMoreMenuRow(
+                    icon = Icons.Outlined.AddPhotoAlternate,
+                    label = if (isFrameSelected) "Revert from frame" else "Change to frame",
+                    textColor = studioPalette.textPrimary,
+                    onClick = {
+                      showFloatingMoreMenu = false
+                      onChangeToFrame()
+                    },
+                  )
+                }
+
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clickable {
+                        showFloatingMoreMenu = false
+                        onCreateComponent()
+                      }
+                      .padding(horizontal = 14.dp, vertical = 9.dp)
+                      .testTag("floating_more_create_component"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  FloatingHexComponentIcon(
+                    tint = studioPalette.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(12.dp))
+                  Text(
+                    text = "Create component",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    color = studioPalette.textPrimary,
+                    modifier = Modifier.weight(1f),
+                  )
+                  FloatingProCrownIcon(
+                    color = Color(0xFFFBBF24),
+                    modifier = Modifier.size(14.dp),
+                  )
+                }
+
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.AddComment,
+                  label = "Comment",
+                  shortcut = "Ctrl+Alt+N",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onOpenComment()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = if (allLockedOverlay) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                  label = if (allLockedOverlay) "Unlock" else "Lock",
+                  shortcut = "Alt+Shift+L",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onToggleLock()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Rounded.Link,
+                  label = "Link",
+                  shortcut = "Ctrl+K",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onOpenLinkDialog()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.Schedule,
+                  label = "Show element timing",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onOpenTimingDialog()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Outlined.AccessibilityNew,
+                  label = "Alternative text",
+                  textColor = studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    onOpenAltTextDialog()
+                  },
+                )
+
+                HorizontalDivider(
+                  color = Color(0xFFF1F5F9),
+                  modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .clickable {
+                        showFloatingMoreMenu = false
+                        onToggleQuickFlow()
+                      }
+                      .padding(horizontal = 14.dp, vertical = 9.dp)
+                      .testTag("floating_more_quick_flow"),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  FloatingQuickFlowIcon(
+                    tint = studioPalette.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(Modifier.width(12.dp))
+                  Text(
+                    text = if (isQuickFlowEnabled) "Disable Quick Flow" else "Enable Quick Flow",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                    color = studioPalette.textPrimary,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+              }
             }
           }
         }
+      }
+    }
+
+    val mStartOverlay = marqueeStartScreen
+    val mEndOverlay = marqueeEndScreen
+    if (mStartOverlay != null && mEndOverlay != null) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        val left = min(mStartOverlay.x, mEndOverlay.x)
+        val top = min(mStartOverlay.y, mEndOverlay.y)
+        val w = abs(mEndOverlay.x - mStartOverlay.x)
+        val h = abs(mEndOverlay.y - mStartOverlay.y)
+        drawRect(
+          color = Color(0xFF7B61FF).copy(alpha = 0.14f),
+          topLeft = Offset(left, top),
+          size = Size(w, h),
+        )
+        drawRect(
+          color = Color(0xFF7B61FF),
+          topLeft = Offset(left, top),
+          size = Size(w, h),
+          style = Stroke(width = 2.dp.toPx(), pathEffect = selectionDashEffect),
+        )
+      }
+    }
+
+    val liquifyPosOverlay = liquifyBrushScreenPos
+    if (liquifyPosOverlay != null && activeToolMode.isLiquifyTool) {
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawCircle(
+          color = Color(0xFF7B61FF).copy(alpha = 0.12f),
+          radius = liquifyRadiusPx,
+          center = liquifyPosOverlay,
+        )
+        drawCircle(
+          color = Color(0xFF7B61FF),
+          radius = liquifyRadiusPx,
+          center = liquifyPosOverlay,
+          style = Stroke(width = 2.dp.toPx(), pathEffect = selectionDashEffect),
+        )
+        drawCircle(
+          color = Color(0xFF7B61FF),
+          radius = 3.dp.toPx(),
+          center = liquifyPosOverlay,
+        )
       }
     }
 
@@ -1504,7 +2219,7 @@ fun DesignCanvasWorkspace(
       Surface(
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
         shape = RoundedCornerShape(999.dp),
-        color = Color(0xFF0F172A),
+        color = Color(0xFF111827),
         shadowElevation = 4.dp,
       ) {
         Text(
@@ -1512,64 +2227,6 @@ fun DesignCanvasWorkspace(
           style = MaterialTheme.typography.labelLarge,
           color = Color.White,
           modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
-      }
-    }
-
-    // Compact Zoom Pill (lets user inspect zoom level up to 1600%, step zoom +/-, or tap % to reset 1x)
-    val zoomPct = (zoomScale * 100f).roundToInt()
-    Surface(
-      shape = RoundedCornerShape(999.dp),
-      color = Color.White.copy(alpha = 0.94f),
-      shadowElevation = 4.dp,
-      modifier =
-        Modifier.align(Alignment.TopEnd)
-          .statusBarsPadding()
-          .padding(top = 64.dp, end = 12.dp)
-          .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(999.dp)),
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-      ) {
-        Text(
-          text = "−",
-          style = MaterialTheme.typography.labelLarge,
-          color = Color(0xFF334155),
-          modifier =
-            Modifier.clip(CircleShape)
-              .clickable {
-                val next = (zoomScale / 1.4f).coerceIn(0.15f, 16.0f)
-                onUpdateZoomAndPan(
-                  next,
-                  if (next <= 1f) Offset.Zero else clampPanOffset(next, panOffset, design),
-                )
-              }
-              .padding(horizontal = 8.dp, vertical = 4.dp)
-              .testTag("zoom_out_button"),
-        )
-        Text(
-          text = "$zoomPct%",
-          style = MaterialTheme.typography.labelMedium,
-          color = if (abs(zoomScale - 1f) > 0.05f) TealPrimary else Color(0xFF0F172A),
-          modifier =
-            Modifier.clip(RoundedCornerShape(999.dp))
-              .clickable { onUpdateZoomAndPan(1f, Offset.Zero) }
-              .padding(horizontal = 6.dp, vertical = 4.dp)
-              .testTag("zoom_reset_button"),
-        )
-        Text(
-          text = "+",
-          style = MaterialTheme.typography.labelLarge,
-          color = Color(0xFF334155),
-          modifier =
-            Modifier.clip(CircleShape)
-              .clickable {
-                val next = (zoomScale * 1.4f).coerceIn(0.15f, 16.0f)
-                onUpdateZoomAndPan(next, clampPanOffset(next, panOffset, design))
-              }
-              .padding(horizontal = 8.dp, vertical = 4.dp)
-              .testTag("zoom_in_button"),
         )
       }
     }
@@ -1585,9 +2242,9 @@ private fun SelectionHandlesVisualOverlay(
   screenH: Float,
 ) {
   val density = LocalDensity.current
-  val cornerHalfPx = with(density) { 6.dp.toPx() }
+  val cornerHalfPx = with(density) { 6.5.dp.toPx() }
   val pillLongHalfPx = with(density) { 10.dp.toPx() }
-  val pillShortHalfPx = with(density) { 3.5.dp.toPx() }
+  val pillShortHalfPx = with(density) { 3.25.dp.toPx() }
 
   Box(
     modifier =
@@ -1598,17 +2255,27 @@ private fun SelectionHandlesVisualOverlay(
         )
         .graphicsLayer { rotationZ = element.rotationDeg }
   ) {
+    val isPointText = element is TextElement && !element.isTextBox
     val handles =
-      listOf(
-        ResizeHandle.TOP_LEFT to Offset(0f, 0f),
-        ResizeHandle.TOP_CENTER to Offset(screenW / 2f, 0f),
-        ResizeHandle.TOP_RIGHT to Offset(screenW, 0f),
-        ResizeHandle.MIDDLE_LEFT to Offset(0f, screenH / 2f),
-        ResizeHandle.MIDDLE_RIGHT to Offset(screenW, screenH / 2f),
-        ResizeHandle.BOTTOM_LEFT to Offset(0f, screenH),
-        ResizeHandle.BOTTOM_CENTER to Offset(screenW / 2f, screenH),
-        ResizeHandle.BOTTOM_RIGHT to Offset(screenW, screenH),
-      )
+      if (isPointText) {
+        listOf(
+          ResizeHandle.TOP_LEFT to Offset(0f, 0f),
+          ResizeHandle.TOP_RIGHT to Offset(screenW, 0f),
+          ResizeHandle.BOTTOM_LEFT to Offset(0f, screenH),
+          ResizeHandle.BOTTOM_RIGHT to Offset(screenW, screenH),
+        )
+      } else {
+        listOf(
+          ResizeHandle.TOP_LEFT to Offset(0f, 0f),
+          ResizeHandle.TOP_CENTER to Offset(screenW / 2f, 0f),
+          ResizeHandle.TOP_RIGHT to Offset(screenW, 0f),
+          ResizeHandle.MIDDLE_LEFT to Offset(0f, screenH / 2f),
+          ResizeHandle.MIDDLE_RIGHT to Offset(screenW, screenH / 2f),
+          ResizeHandle.BOTTOM_LEFT to Offset(0f, screenH),
+          ResizeHandle.BOTTOM_CENTER to Offset(screenW / 2f, screenH),
+          ResizeHandle.BOTTOM_RIGHT to Offset(screenW, screenH),
+        )
+      }
 
     handles.forEach { (handle, pos) ->
       val isCorner =
@@ -1621,14 +2288,14 @@ private fun SelectionHandlesVisualOverlay(
 
       val wDp =
         when {
-          isCorner -> 12.dp
+          isCorner -> 13.dp
           isHorizontalPill -> 20.dp
-          else -> 7.dp
+          else -> 6.5.dp
         }
       val hDp =
         when {
-          isCorner -> 12.dp
-          isHorizontalPill -> 7.dp
+          isCorner -> 13.dp
+          isHorizontalPill -> 6.5.dp
           else -> 20.dp
         }
       val halfW =
@@ -1652,7 +2319,7 @@ private fun SelectionHandlesVisualOverlay(
             .shadow(2.dp, CircleShape)
             .clip(CircleShape)
             .background(Color.White)
-            .border(2.dp, TealAccent, CircleShape)
+            .border(1.2.dp, Color(0xFF94A3B8), CircleShape)
       )
     }
   }
@@ -1728,17 +2395,27 @@ private fun hitTestResizeHandle(
   val hw = element.width / 2f
   val hh = element.height / 2f
 
+  val isPointText = element is TextElement && !element.isTextBox
   val localHandles =
-    listOf(
-      ResizeHandle.TOP_LEFT to Offset(-hw, -hh),
-      ResizeHandle.TOP_CENTER to Offset(0f, -hh),
-      ResizeHandle.TOP_RIGHT to Offset(hw, -hh),
-      ResizeHandle.MIDDLE_LEFT to Offset(-hw, 0f),
-      ResizeHandle.MIDDLE_RIGHT to Offset(hw, 0f),
-      ResizeHandle.BOTTOM_LEFT to Offset(-hw, hh),
-      ResizeHandle.BOTTOM_CENTER to Offset(0f, hh),
-      ResizeHandle.BOTTOM_RIGHT to Offset(hw, hh),
-    )
+    if (isPointText) {
+      listOf(
+        ResizeHandle.TOP_LEFT to Offset(-hw, -hh),
+        ResizeHandle.TOP_RIGHT to Offset(hw, -hh),
+        ResizeHandle.BOTTOM_LEFT to Offset(-hw, hh),
+        ResizeHandle.BOTTOM_RIGHT to Offset(hw, hh),
+      )
+    } else {
+      listOf(
+        ResizeHandle.TOP_LEFT to Offset(-hw, -hh),
+        ResizeHandle.TOP_CENTER to Offset(0f, -hh),
+        ResizeHandle.TOP_RIGHT to Offset(hw, -hh),
+        ResizeHandle.MIDDLE_LEFT to Offset(-hw, 0f),
+        ResizeHandle.MIDDLE_RIGHT to Offset(hw, 0f),
+        ResizeHandle.BOTTOM_LEFT to Offset(-hw, hh),
+        ResizeHandle.BOTTOM_CENTER to Offset(0f, hh),
+        ResizeHandle.BOTTOM_RIGHT to Offset(hw, hh),
+      )
+    }
 
   var bestHandle: ResizeHandle? = null
   var bestDist = radiusPx
@@ -1784,4 +2461,180 @@ private fun hitTestElement(
 
   // Pass 2: Fall back to locked elements only when no unlocked element is underneath
   return elements.asReversed().firstOrNull { it.isLocked && matches(it) }
+}
+
+@Composable
+private fun FloatingMoreMenuRow(
+  icon: ImageVector,
+  label: String,
+  shortcut: String? = null,
+  enabled: Boolean = true,
+  textColor: Color,
+  onClick: () -> Unit,
+) {
+  Row(
+    modifier =
+      Modifier.fillMaxWidth()
+        .alpha(if (enabled) 1f else 0.42f)
+        .clickable(enabled = enabled, onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 9.dp)
+        .testTag("floating_more_${label.lowercase().replace(" ", "_")}"),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Icon(
+      imageVector = icon,
+      contentDescription = null,
+      tint = textColor,
+      modifier = Modifier.size(18.dp),
+    )
+    Spacer(Modifier.width(12.dp))
+    Text(
+      text = label,
+      style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+      color = textColor,
+      modifier = Modifier.weight(1f),
+    )
+    if (shortcut != null) {
+      Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = Color(0xFFF3F4F6),
+      ) {
+        Text(
+          text = shortcut,
+          style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+          ),
+          color = Color(0xFF4B5563),
+          modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FloatingAlignPageIcon(
+  action: AlignmentAction = AlignmentAction.LEFT,
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val strokeW = (w * 0.09f).coerceAtLeast(1.4f)
+    val stroke = Stroke(width = strokeW)
+    val r = CornerRadius(w * 0.1f, w * 0.1f)
+    when (action) {
+      AlignmentAction.LEFT -> {
+        drawLine(tint, Offset(w * 0.14f, h * 0.12f), Offset(w * 0.14f, h * 0.88f), strokeW, StrokeCap.Round)
+        drawRoundRect(tint, Offset(w * 0.28f, h * 0.22f), Size(w * 0.58f, h * 0.22f), r, style = stroke)
+        drawRoundRect(tint, Offset(w * 0.28f, h * 0.56f), Size(w * 0.38f, h * 0.22f), r, style = stroke)
+      }
+      AlignmentAction.CENTER_H -> {
+        drawLine(tint, Offset(w * 0.50f, h * 0.08f), Offset(w * 0.50f, h * 0.22f), strokeW, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.50f, h * 0.44f), Offset(w * 0.50f, h * 0.56f), strokeW, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.50f, h * 0.78f), Offset(w * 0.50f, h * 0.92f), strokeW, StrokeCap.Round)
+        drawRoundRect(tint, Offset(w * 0.14f, h * 0.22f), Size(w * 0.72f, h * 0.22f), r, style = stroke)
+        drawRoundRect(tint, Offset(w * 0.27f, h * 0.56f), Size(w * 0.46f, h * 0.22f), r, style = stroke)
+      }
+      AlignmentAction.RIGHT -> {
+        drawLine(tint, Offset(w * 0.86f, h * 0.12f), Offset(w * 0.86f, h * 0.88f), strokeW, StrokeCap.Round)
+        drawRoundRect(tint, Offset(w * 0.14f, h * 0.22f), Size(w * 0.58f, h * 0.22f), r, style = stroke)
+        drawRoundRect(tint, Offset(w * 0.34f, h * 0.56f), Size(w * 0.38f, h * 0.22f), r, style = stroke)
+      }
+      AlignmentAction.TOP -> {
+        drawLine(tint, Offset(w * 0.12f, h * 0.14f), Offset(w * 0.88f, h * 0.14f), strokeW, StrokeCap.Round)
+        drawRoundRect(tint, Offset(w * 0.22f, h * 0.28f), Size(w * 0.22f, h * 0.58f), r, style = stroke)
+        drawRoundRect(tint, Offset(w * 0.56f, h * 0.28f), Size(w * 0.22f, h * 0.38f), r, style = stroke)
+      }
+      AlignmentAction.MIDDLE_V -> {
+        drawLine(tint, Offset(w * 0.08f, h * 0.50f), Offset(w * 0.22f, h * 0.50f), strokeW, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.44f, h * 0.50f), Offset(w * 0.56f, h * 0.50f), strokeW, StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.78f, h * 0.50f), Offset(w * 0.92f, h * 0.50f), strokeW, StrokeCap.Round)
+        drawRoundRect(tint, Offset(w * 0.22f, h * 0.14f), Size(w * 0.22f, h * 0.72f), r, style = stroke)
+        drawRoundRect(tint, Offset(w * 0.56f, h * 0.27f), Size(w * 0.22f, h * 0.46f), r, style = stroke)
+      }
+      AlignmentAction.BOTTOM -> {
+        drawLine(tint, Offset(w * 0.12f, h * 0.86f), Offset(w * 0.88f, h * 0.86f), strokeW, StrokeCap.Round)
+        drawRoundRect(tint, Offset(w * 0.22f, h * 0.14f), Size(w * 0.22f, h * 0.58f), r, style = stroke)
+        drawRoundRect(tint, Offset(w * 0.56f, h * 0.34f), Size(w * 0.22f, h * 0.38f), r, style = stroke)
+      }
+    }
+  }
+}
+
+@Composable
+private fun FloatingHexComponentIcon(
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val cx = w / 2f
+    val cy = h / 2f
+    val r = min(w, h) * 0.42f
+    val strokeW = (w * 0.085f).coerceAtLeast(1.4f)
+    val path = Path()
+    for (i in 0 until 6) {
+      val angle = Math.toRadians((i * 60 - 90).toDouble())
+      val px = cx + (r * cos(angle)).toFloat()
+      val py = cy + (r * sin(angle)).toFloat()
+      if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+    }
+    path.close()
+    drawPath(path, tint, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+    drawCircle(tint, radius = r * 0.36f, center = Offset(cx, cy), style = Stroke(width = strokeW))
+  }
+}
+
+@Composable
+private fun FloatingProCrownIcon(
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val path =
+      Path().apply {
+        moveTo(w * 0.12f, h * 0.78f)
+        lineTo(w * 0.08f, h * 0.30f)
+        lineTo(w * 0.34f, h * 0.52f)
+        lineTo(w * 0.50f, h * 0.20f)
+        lineTo(w * 0.66f, h * 0.52f)
+        lineTo(w * 0.92f, h * 0.30f)
+        lineTo(w * 0.88f, h * 0.78f)
+        close()
+      }
+    drawPath(path, color = color)
+  }
+}
+
+@Composable
+private fun FloatingQuickFlowIcon(
+  tint: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val cx = w / 2f
+    val cy = h / 2f
+    val boxSize = w * 0.36f
+    val strokeW = (w * 0.09f).coerceAtLeast(1.4f)
+    drawRoundRect(
+      color = tint,
+      topLeft = Offset(cx - boxSize / 2f, cy - boxSize / 2f),
+      size = Size(boxSize, boxSize),
+      cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+      style = Stroke(width = strokeW),
+    )
+    val dotR = (w * 0.07f).coerceAtLeast(1.3f)
+    drawCircle(tint, dotR, Offset(cx, h * 0.14f))
+    drawCircle(tint, dotR, Offset(cx, h * 0.86f))
+    drawCircle(tint, dotR, Offset(w * 0.14f, cy))
+    drawCircle(tint, dotR, Offset(w * 0.86f, cy))
+  }
 }

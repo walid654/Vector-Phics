@@ -306,4 +306,22 @@ class EditorUpgradesTest {
     assertTrue("PATHFINDER" in names)
     assertTrue("REFLECT" in names)
   }
+
+  @Test
+  fun customFontsResolutionCleanArtboardDefaultAndMockupsCategory() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val vm = createViewModelWithElements(emptyList())
+    assertFalse("Editor artboard grid should default to clean off state", vm.uiState.value.showGrid)
+
+    val customKey = StudioFonts.customFontKeyForFile("Hind_Siliguri_Custom_1700000000.ttf")
+    assertEquals("Hind Siliguri Custom", StudioFonts.displayNameForKey(context, customKey))
+
+    assertEquals(12, com.example.data.catalog.ElementsCategory.entries.size)
+    assertTrue(
+      com.example.data.catalog.ElementsCategory.entries.any {
+        it == com.example.data.catalog.ElementsCategory.MOCKUPS
+      }
+    )
+    assertTrue(com.example.data.catalog.ElementsCatalog.itemsForCategory(com.example.data.catalog.ElementsCategory.MOCKUPS).isNotEmpty())
+  }
 }

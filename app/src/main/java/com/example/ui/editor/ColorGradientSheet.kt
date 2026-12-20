@@ -32,17 +32,22 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,6 +71,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.model.CanvasElement
 import com.example.model.DrawStrokeElement
 import com.example.model.ImageElement
@@ -246,6 +252,60 @@ fun ColorAndGradientSheet(
             isRadial,
           )
         },
+        onBack = { viewMode = ColorPickerViewMode.QUICK_STRIP },
+      )
+    }
+  }
+}
+
+@Composable
+fun SolidColorPickerSheet(
+  key: String,
+  currentHex: String,
+  onSelectSolidHex: (String) -> Unit,
+) {
+  var viewMode by remember(key) { mutableStateOf(ColorPickerViewMode.QUICK_STRIP) }
+  var selectedCategory by remember { mutableStateOf(GradientCategory.ALL) }
+
+  when (viewMode) {
+    ColorPickerViewMode.QUICK_STRIP -> {
+      QuickColorStripView(
+        currentHex = currentHex,
+        currentStops = emptyList(),
+        supportsGradient = false,
+        onSelectSolidHex = onSelectSolidHex,
+        onSelectGradient = { _, _, _, _, _ -> },
+        onOpenCustomColor = { viewMode = ColorPickerViewMode.CUSTOM_PICKER },
+        onOpenCustomGradient = { viewMode = ColorPickerViewMode.CUSTOM_PICKER },
+        onExpandPalette = { viewMode = ColorPickerViewMode.FULL_PALETTE },
+      )
+    }
+
+    ColorPickerViewMode.FULL_PALETTE -> {
+      FullColorAndGradientPaletteView(
+        currentHex = currentHex,
+        currentStops = emptyList(),
+        supportsGradient = false,
+        selectedCategory = selectedCategory,
+        onCategoryChange = { selectedCategory = it },
+        onSelectSolidHex = onSelectSolidHex,
+        onSelectGradient = { _, _, _, _, _ -> },
+        onOpenCustomPicker = { viewMode = ColorPickerViewMode.CUSTOM_PICKER },
+        onBack = { viewMode = ColorPickerViewMode.QUICK_STRIP },
+      )
+    }
+
+    ColorPickerViewMode.CUSTOM_PICKER -> {
+      CustomColorAndGradientPickerView(
+        initialSolidHex = if (currentHex == "#00000000") "#000000" else currentHex,
+        initialStopsHex = listOf("#000000", "#4F46E5"),
+        initialAngleDeg = 0f,
+        initialIsRadial = false,
+        supportsGradient = false,
+        activeTab = 0,
+        onTabChange = {},
+        onApplySolid = onSelectSolidHex,
+        onApplyGradient = { _, _, _ -> },
         onBack = { viewMode = ColorPickerViewMode.QUICK_STRIP },
       )
     }
@@ -1217,5 +1277,442 @@ private fun hsvAlphaToHex(hue: Float, sat: Float, value: Float, alpha: Float): S
     String.format("#%06X", rgb and 0xFFFFFF)
   } else {
     String.format("#%02X%06X", a, rgb and 0xFFFFFF)
+  }
+}
+
+/**
+ * Dedicated neo-brutalist Custom Gradient editor opened directly from the Gradient tool.
+ * Supports 2–5 editable color stops, reverse/clear actions, Linear/Radial presets,
+ * custom angle slider, quick gradient presets, and live 2D HSV + HEX editing per stop.
+ */
+@Composable
+fun CustomGradientPickerSheet(
+  primary: CanvasElement,
+  onSelectGradient: (startHex: String?, endHex: String?, angleDeg: Float?, stopsHex: List<String>, isRadial: Boolean) -> Unit,
+) {
+  val baseFillHex =
+    when (primary) {
+      is ShapeElement -> primary.fillColorHex
+      is VectorPathElement -> primary.fillColorHex ?: "#4F46E5"
+      is VectorIconElement -> primary.fillColorHex
+      is TextElement -> primary.colorHex
+      else -> "#4F46E5"
+    }.let { if (it.equals("#00000000", ignoreCase = true)) "#4F46E5" else it }
+
+  val initialStops: List<String> =
+    when (primary) {
+      is ShapeElement ->
+        when {
+          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+          !primary.gradientHexEnd.isNullOrBlank() -> listOf(baseFillHex, primary.gradientHexEnd)
+          else -> listOf(baseFillHex, "#FB7185")
+        }
+      is VectorPathElement ->
+        when {
+          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+          !primary.gradientHexEnd.isNullOrBlank() -> listOf(baseFillHex, primary.gradientHexEnd)
+          else -> listOf(baseFillHex, "#FB7185")
+        }
+      is VectorIconElement ->
+        when {
+          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+          !primary.gradientHexEnd.isNullOrBlank() -> listOf(baseFillHex, primary.gradientHexEnd)
+          else -> listOf(baseFillHex, "#FB7185")
+        }
+      is TextElement ->
+        when {
+          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
+          !primary.gradientHexEnd.isNullOrBlank() -> listOf(baseFillHex, primary.gradientHexEnd)
+          else -> listOf(baseFillHex, "#FB7185")
+        }
+      else -> listOf("#4F46E5", "#FB7185")
+    }
+
+  val initialAngle =
+    when (primary) {
+      is ShapeElement -> primary.gradientAngleDeg
+      is VectorPathElement -> primary.gradientAngleDeg
+      is VectorIconElement -> primary.gradientAngleDeg
+      is TextElement -> primary.gradientAngleDeg
+      else -> 45f
+    }
+
+  val initialRadial =
+    when (primary) {
+      is ShapeElement -> primary.isRadialGradient
+      is VectorPathElement -> primary.isRadialGradient
+      is VectorIconElement -> primary.isRadialGradient
+      is TextElement -> primary.isRadialGradient
+      else -> false
+    }
+
+  val gradStops =
+    remember(primary.id) {
+      mutableStateListOf<String>().apply {
+        addAll(initialStops.take(5))
+      }
+    }
+  var activeStopIdx by remember(primary.id) { mutableIntStateOf(0) }
+  var angleDeg by remember(primary.id) { mutableFloatStateOf(initialAngle) }
+  var isRadial by remember(primary.id) { mutableStateOf(initialRadial) }
+
+  val targetHex = gradStops.getOrElse(activeStopIdx.coerceIn(0, gradStops.lastIndex)) { "#4F46E5" }
+  val initialHsv = remember(primary.id, activeStopIdx) { hexToHsvAlpha(targetHex) }
+  var hue by remember(primary.id, activeStopIdx) { mutableFloatStateOf(initialHsv.hue) }
+  var sat by remember(primary.id, activeStopIdx) { mutableFloatStateOf(initialHsv.sat) }
+  var value by remember(primary.id, activeStopIdx) { mutableFloatStateOf(initialHsv.value) }
+  var alpha by remember(primary.id, activeStopIdx) { mutableFloatStateOf(initialHsv.alpha) }
+  var hexField by remember(primary.id, activeStopIdx) { mutableStateOf(hsvAlphaToHex(hue, sat, value, alpha)) }
+
+  fun syncPickerToStop(hex: String) {
+    val parsed = hexToHsvAlpha(hex)
+    hue = parsed.hue
+    sat = parsed.sat
+    value = parsed.value
+    alpha = parsed.alpha
+    hexField = hex
+  }
+
+  fun pushLiveUpdate(newH: Float, newS: Float, newV: Float, newA: Float) {
+    hue = newH.coerceIn(0f, 360f)
+    sat = newS.coerceIn(0f, 1f)
+    value = newV.coerceIn(0f, 1f)
+    alpha = newA.coerceIn(0f, 1f)
+    val hex = hsvAlphaToHex(hue, sat, value, alpha)
+    hexField = hex
+    val safeIdx = activeStopIdx.coerceIn(0, gradStops.lastIndex)
+    gradStops[safeIdx] = hex
+    val stopsList = gradStops.toList()
+    onSelectGradient(stopsList.firstOrNull(), stopsList.lastOrNull(), angleDeg, stopsList, isRadial)
+  }
+
+  fun applyAll(stops: List<String>, angle: Float, radial: Boolean) {
+    onSelectGradient(stops.firstOrNull(), stops.lastOrNull(), angle, stops, radial)
+  }
+
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+        .testTag("custom_gradient_sheet"),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    // Live gradient preview bar + Reverse & Clear actions
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      val previewStops = gradStops.map { parseHexColor(it) }
+      Box(
+        modifier =
+          Modifier.weight(1f)
+            .height(38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .drawWithCache {
+              val brush = previewGradientBrush(previewStops, angleDeg, isRadial, size.width, size.height)
+              onDrawBehind {
+                drawRect(brush = brush)
+              }
+            }
+            .border(2.dp, NeoEdBlack, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Text(
+          text = if (isRadial) "Radial" else "Linear ${angleDeg.roundToInt()}°",
+          fontFamily = NeoEdSpaceGrotesk,
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+          color = Color.White,
+          modifier =
+            Modifier.background(Color.Black.copy(alpha = 0.48f), RoundedCornerShape(99.dp))
+              .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+      }
+
+      NeoEdButton(
+        onClick = {
+          val reversed = gradStops.reversed()
+          gradStops.clear()
+          gradStops.addAll(reversed)
+          val selectedHex = gradStops.getOrElse(activeStopIdx.coerceIn(0, gradStops.lastIndex)) { "#4F46E5" }
+          syncPickerToStop(selectedHex)
+          applyAll(gradStops.toList(), angleDeg, isRadial)
+        },
+        backgroundColor = NeoEdWhite,
+        cornerRadius = 10.dp,
+        shadowHeight = 2.dp,
+        modifier = Modifier.height(38.dp).testTag("custom_gradient_reverse_btn"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Icon(Icons.Rounded.SwapHoriz, contentDescription = "Reverse gradient", tint = NeoEdBlack, modifier = Modifier.size(16.dp))
+          Text(
+            text = "Flip",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = NeoEdBlack,
+          )
+        }
+      }
+
+      NeoEdButton(
+        onClick = {
+          val keepSolid = gradStops.firstOrNull() ?: "#4F46E5"
+          onSelectGradient(keepSolid, null, angleDeg, emptyList(), false)
+        },
+        backgroundColor = NeoEdWhite,
+        cornerRadius = 10.dp,
+        shadowHeight = 2.dp,
+        modifier = Modifier.height(38.dp).testTag("custom_gradient_clear_btn"),
+      ) {
+        Text(
+          text = "Solid",
+          fontFamily = NeoEdSpaceGrotesk,
+          fontWeight = FontWeight.Bold,
+          fontSize = 12.sp,
+          color = NeoEdBlack,
+          modifier = Modifier.padding(horizontal = 10.dp),
+        )
+      }
+    }
+
+    // Color Stops Editor (2 to 5 stops)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(
+        text = "Color Stops (tap a stop to customize)",
+        fontFamily = NeoEdSpaceGrotesk,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        color = NeoEdBlack,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        gradStops.forEachIndexed { idx, stopHex ->
+          val isSel = idx == activeStopIdx
+          Box(contentAlignment = Alignment.TopEnd) {
+            Box(
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .size(38.dp)
+                  .clip(CircleShape)
+                  .background(parseHexColor(stopHex))
+                  .border(
+                    width = if (isSel) 3.dp else 2.dp,
+                    color = if (isSel) NeoEdPurple else NeoEdBlack,
+                    shape = CircleShape,
+                  )
+                  .clickable {
+                    activeStopIdx = idx
+                    syncPickerToStop(stopHex)
+                  }
+                  .testTag("custom_gradient_stop_$idx"),
+            )
+            if (gradStops.size > 2) {
+              Box(
+                modifier =
+                  Modifier.size(18.dp)
+                    .clip(CircleShape)
+                    .background(NeoEdWhite)
+                    .border(1.5.dp, NeoEdBlack, CircleShape)
+                    .clickable {
+                      gradStops.removeAt(idx)
+                      activeStopIdx = activeStopIdx.coerceIn(0, gradStops.lastIndex)
+                      syncPickerToStop(gradStops[activeStopIdx])
+                      applyAll(gradStops.toList(), angleDeg, isRadial)
+                    },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Remove stop", tint = NeoEdBlack, modifier = Modifier.size(11.dp))
+              }
+            }
+          }
+        }
+
+        if (gradStops.size < 5) {
+          Surface(
+            onClick = {
+              val nextStop = listOf("#06B6D4", "#F59E0B", "#EC4899", "#10B981", "#8B5CF6")[gradStops.size % 5]
+              gradStops.add(nextStop)
+              activeStopIdx = gradStops.lastIndex
+              syncPickerToStop(nextStop)
+              applyAll(gradStops.toList(), angleDeg, isRadial)
+            },
+            shape = CircleShape,
+            color = NeoEdYellow,
+            border = androidx.compose.foundation.BorderStroke(2.dp, NeoEdBlack),
+            modifier = Modifier.minimumInteractiveComponentSize().size(38.dp).testTag("custom_gradient_add_stop"),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(Icons.Rounded.Add, contentDescription = "Add gradient color stop", tint = NeoEdBlack, modifier = Modifier.size(20.dp))
+            }
+          }
+        }
+      }
+    }
+
+    // Style & Angle controls
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(
+        text = "Direction & Style",
+        fontFamily = NeoEdSpaceGrotesk,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        color = NeoEdBlack,
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        GradientStyleOptions.forEach { opt ->
+          val isSel =
+            if (opt.isRadial) isRadial
+            else !isRadial && kotlin.math.abs(angleDeg - opt.angleDeg) < 12f
+          GradientRoundedTile(
+            stopsHex = gradStops.toList(),
+            angleDeg = opt.angleDeg,
+            isRadial = opt.isRadial,
+            selected = isSel,
+            onClick = {
+              angleDeg = opt.angleDeg
+              isRadial = opt.isRadial
+              applyAll(gradStops.toList(), opt.angleDeg, opt.isRadial)
+            },
+            modifier = Modifier.weight(1f).height(42.dp),
+          )
+        }
+      }
+
+      if (!isRadial) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            text = "Angle ${angleDeg.roundToInt()}°",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = NeoEdBlack,
+            modifier = Modifier.width(74.dp),
+          )
+          Slider(
+            value = angleDeg.coerceIn(0f, 360f),
+            onValueChange = { deg ->
+              angleDeg = deg
+              applyAll(gradStops.toList(), deg, false)
+            },
+            valueRange = 0f..360f,
+            colors = SliderDefaults.colors(
+              thumbColor = NeoEdYellow,
+              activeTrackColor = NeoEdPurple,
+              inactiveTrackColor = Color(0xFFE5E5E5),
+            ),
+            modifier = Modifier.weight(1f).height(28.dp),
+          )
+        }
+      }
+    }
+
+    // 2D Saturation-Value Box + Hue + Alpha for the selected stop
+    SatValGradientBox(
+      hue = hue,
+      saturation = sat,
+      value = value,
+      onChange = { s, v -> pushLiveUpdate(hue, s, v, alpha) },
+      modifier = Modifier.fillMaxWidth().height(120.dp),
+    )
+
+    HueRainbowBar(
+      hue = hue,
+      onChange = { h -> pushLiveUpdate(h, sat, value, alpha) },
+      modifier = Modifier.fillMaxWidth().height(26.dp),
+    )
+
+    AlphaSliderBar(
+      hue = hue,
+      sat = sat,
+      value = value,
+      alpha = alpha,
+      onChange = { a -> pushLiveUpdate(hue, sat, value, a) },
+      modifier = Modifier.fillMaxWidth().height(24.dp),
+    )
+
+    // HEX Editor Row for active stop
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Box(
+        modifier =
+          Modifier.size(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.hsv(hue, sat, value, alpha))
+            .border(2.dp, NeoEdBlack, RoundedCornerShape(10.dp))
+      )
+      OutlinedTextField(
+        value = hexField,
+        onValueChange = { raw -> hexField = raw.uppercase().take(9) },
+        label = { Text("Stop ${activeStopIdx + 1} HEX") },
+        singleLine = true,
+        modifier = Modifier.weight(1f),
+      )
+      Button(
+        onClick = {
+          val normalized = if (hexField.startsWith("#")) hexField else "#$hexField"
+          val parsed = hexToHsvAlpha(normalized)
+          pushLiveUpdate(parsed.hue, parsed.sat, parsed.value, parsed.alpha)
+        },
+        modifier = Modifier.height(48.dp),
+      ) {
+        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Apply")
+      }
+    }
+
+    // Quick gradient presets row
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(
+        text = "Quick Presets",
+        fontFamily = NeoEdSpaceGrotesk,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        color = NeoEdBlack,
+      )
+      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(StudioGradientLibrary) { grad ->
+          val stops = grad.stopsHex
+          val isSel = gradStops.toList() == stops
+          GradientRoundedTile(
+            stopsHex = stops,
+            angleDeg = grad.defaultAngleDeg,
+            isRadial = grad.isRadial,
+            selected = isSel,
+            onClick = {
+              gradStops.clear()
+              gradStops.addAll(stops.take(5))
+              activeStopIdx = 0
+              angleDeg = grad.defaultAngleDeg
+              isRadial = grad.isRadial
+              syncPickerToStop(stops.first())
+              applyAll(stops.take(5), grad.defaultAngleDeg, grad.isRadial)
+            },
+            modifier = Modifier.minimumInteractiveComponentSize().size(36.dp),
+          )
+        }
+      }
+    }
   }
 }

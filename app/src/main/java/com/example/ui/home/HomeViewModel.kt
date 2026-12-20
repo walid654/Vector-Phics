@@ -194,6 +194,93 @@ class HomeViewModel(
     }
   }
 
+  fun importDocumentUri(context: Context, uri: Uri, onCreated: (String) -> Unit) {
+    if (_isCreating.value) return
+    val mime = runCatching { context.contentResolver.getType(uri).orEmpty().lowercase() }.getOrDefault("")
+    val pathOrName = uri.lastPathSegment.orEmpty().lowercase()
+    val looksLikeVector =
+      mime.contains("svg") ||
+        mime.contains("postscript") ||
+        mime.contains("eps") ||
+        pathOrName.endsWith(".svg") ||
+        pathOrName.endsWith(".eps") ||
+        pathOrName.endsWith(".ps") ||
+        pathOrName.endsWith(".ai")
+
+    if (looksLikeVector) {
+      importVectorFileAsNewDesign(context, uri, onCreated)
+    } else {
+      // Fallback: try sniffing header if MIME is generic octet-stream, otherwise import as image
+      viewModelScope.launch {
+        val sniffVector =
+          withContext(Dispatchers.IO) {
+            runCatching {
+              context.contentResolver.openInputStream(uri)?.use { stream ->
+                val buf = ByteArray(512)
+                val n = stream.read(buf)
+                if (n <= 0) return@use false
+                val head = String(buf, 0, n, Charsets.ISO_8859_1)
+                val isDosEps =
+                  n >= 4 &&
+                    (buf[0].toInt() and 0xFF) == 0xC5 &&
+                    (buf[1].toInt() and 0xFF) == 0xD0 &&
+                    (buf[2].toInt() and 0xFF) == 0xD3 &&
+                    (buf[3].toInt() and 0xFF) == 0xC6
+                isDosEps ||
+                  head.startsWith("%!PS") ||
+                  head.contains("<svg", ignoreCase = true) ||
+                  head.contains("<?xml", ignoreCase = true) && head.contains("svg", ignoreCase = true)
+              } ?: false
+            }.getOrDefault(false)
+          }
+        if (sniffVector) {
+          importVectorFileAsNewDesign(context, uri, onCreated)
+        } else {
+          createDesignWithImageUri(context, uri, onCreated)
+        }
+      }
+    }
+  }
+
+  fun importVectorFileAsNewDesign(context: Context, uri: Uri, onCreated: (String) -> Unit) {
+    if (_isCreating.value) return
+    viewModelScope.launch {
+      _isCreating.value = true
+      val result = com.example.export.VectorFileImporter.importVectorFile(context, uri)
+      result
+        .onSuccess { imported ->
+          val firstPage = imported.pages.firstOrNull()
+            ?: DesignPage(id = newId(), name = "Page 1", backgroundColorHex = "#FFFFFF")
+          val totalElements = imported.pages.sumOf { it.elements.size }
+          val doc =
+            DesignDocument(
+              id = newId(),
+              title = imported.title.ifBlank { "Imported Vector" },
+              presetName = "Imported (${imported.widthPx}×${imported.heightPx})",
+              widthPx = imported.widthPx.coerceIn(50, 8000),
+              heightPx = imported.heightPx.coerceIn(50, 8000),
+              activePageId = firstPage.id,
+              pages = imported.pages.ifEmpty { listOf(firstPage) },
+              elementCount = totalElements,
+            )
+          repository
+            .createDesign(doc)
+            .onSuccess { id ->
+              _isCreating.value = false
+              onCreated(id)
+            }
+            .onFailure { err ->
+              _isCreating.value = false
+              _actionError.value = err.localizedMessage ?: "Could not save imported vector."
+            }
+        }
+        .onFailure { err ->
+          _isCreating.value = false
+          _actionError.value = err.localizedMessage ?: "Could not import SVG or EPS file."
+        }
+    }
+  }
+
   fun createDesignWithImageUri(context: Context, uri: Uri, onCreated: (String) -> Unit) {
     if (_isCreating.value) return
     viewModelScope.launch {
@@ -408,12 +495,18 @@ class HomeViewModel(
     presetName: String,
     widthPx: Int,
     heightPx: Int,
+    backgroundColorHex: String = "#FFFFFF",
     onCreated: (String) -> Unit,
   ) {
     if (_isCreating.value) return
     viewModelScope.launch {
       _isCreating.value = true
-      val page = DesignPage(id = newId(), name = "Page 1", backgroundColorHex = "#FFFFFF")
+      val page =
+        DesignPage(
+          id = newId(),
+          name = "Page 1",
+          backgroundColorHex = backgroundColorHex.ifBlank { "#FFFFFF" },
+        )
       val doc =
         DesignDocument(
           id = newId(),

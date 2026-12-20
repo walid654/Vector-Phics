@@ -21,6 +21,7 @@ import com.example.data.catalog.VectorIconEntry
 import com.example.data.repository.DesignRepository
 import com.example.export.ArtboardExportEngine
 import com.example.export.ExportResult
+import com.example.export.VectorFileImporter
 import com.example.image.BackgroundRemovalEngine
 import com.example.image.EnhancePreset
 import com.example.image.ImageEnhancerEngine
@@ -28,6 +29,7 @@ import com.example.model.BrushKind
 import com.example.model.CanvasElement
 import com.example.model.CanvasTextAlign
 import com.example.model.DesignDocument
+import com.example.model.DesignPage
 import com.example.model.DrawPoint
 import com.example.model.DrawStrokeElement
 import com.example.model.ElementAnimation
@@ -41,6 +43,8 @@ import com.example.model.ShapeKind
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
 import com.example.model.TextElement
+import com.example.model.TextMetricsHelper
+import com.example.model.TightShapeGeometry
 import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
@@ -49,9 +53,12 @@ import com.example.model.recomputeCurvatureHandles
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -68,6 +75,7 @@ enum class EditorToolTab(val label: String) {
   TEXT("Text"),
   GALLERY("Gallery"),
   UPLOADS("Uploads"),
+  IMPORT("Import"),
   TOOLS("Tools"),
   PROJECTS("Projects"),
 }
@@ -76,11 +84,14 @@ enum class ContextSheet {
   SHAPE_SWAP,
   SHAPE_EDIT,
   COLOR,
+  STROKE_COLOR,
   STYLE,
   CORNERS,
   FORMAT,
   ADVANCED,
   EFFECTS,
+  EFFECT_COLOR,
+  EFFECT_SECONDARY_COLOR,
   PATHFINDER,
   REFLECT,
   TRANSPARENCY,
@@ -92,6 +103,7 @@ enum class ContextSheet {
   FONT,
   FONT_SIZE,
   TEXT_STYLES,
+  TOOLS,
   TABLE_EDIT,
   ENHANCE,
   AI_EDIT,
@@ -144,7 +156,7 @@ data class EditorUiState(
   val design: DesignDocument? = null,
   val selectedIds: Set<String> = emptySet(),
   val multiSelectMode: Boolean = false,
-  val activeTab: EditorToolTab = EditorToolTab.ELEMENTS,
+  val activeTab: EditorToolTab = EditorToolTab.TOOLS,
   val isToolPanelOpen: Boolean = false,
   val isToolsDockOpen: Boolean = false,
   val activeToolMode: StudioToolMode = StudioToolMode.SELECT,
@@ -159,16 +171,20 @@ data class EditorUiState(
   val selectedDraftNodeIndex: Int? = null,
   val isDirectNodeEditing: Boolean = false,
   val selectedVectorNodeIndex: Int? = null,
+  val eyedropperTargetIds: Set<String> = emptySet(),
   val zoomScale: Float = 1f,
   val panOffset: Offset = Offset.Zero,
-  val showGrid: Boolean = true,
+  val showGrid: Boolean = false,
   val snapToGuides: Boolean = true,
+  val isQuickFlowEnabled: Boolean = true,
   val highContrastGuides: Boolean = false,
   val activeGuides: List<SnapGuide> = emptyList(),
   val uploadedImagePaths: List<String> = emptyList(),
+  val customFonts: List<com.example.model.CustomFontEntry> = emptyList(),
   val canUndo: Boolean = false,
   val canRedo: Boolean = false,
   val canPaste: Boolean = false,
+  val canPasteStyle: Boolean = false,
   val versionCount: Int = 0,
   val isSaving: Boolean = false,
   val saveStatusLabel: String = "All changes saved",
@@ -183,6 +199,8 @@ data class EditorUiState(
   val aiImageError: String? = null,
   val generatedAiImagePaths: List<String> = emptyList(),
   val isExporting: Boolean = false,
+  val isImporting: Boolean = false,
+  val activeTaskLabel: String? = null,
   val latestExport: ExportResult? = null,
   val savedExportFormat: ExportFormat = ExportFormat.PNG,
   val savedExportScale: Float = 1f,
@@ -225,11 +243,19 @@ class EditorViewModel(
   private val undoStack = ArrayDeque<DesignDocument>()
   private val redoStack = ArrayDeque<DesignDocument>()
   private var clipboardElements: List<CanvasElement> = emptyList()
+  private var copiedStyleElement: CanvasElement? = null
   private var autosaveJob: Job? = null
+  private var exportJob: Job? = null
+  private var importJob: Job? = null
   private var gestureSnapshotBeforeDrag: DesignDocument? = null
   private var dragStartPositions: Map<String, Pair<Float, Float>> = emptyMap()
   private var dragCumDx: Float = 0f
   private var dragCumDy: Float = 0f
+  private var appContext: Context? = null
+
+  fun attachContext(context: Context) {
+    appContext = context.applicationContext
+  }
 
   init {
     loadDesign()
@@ -270,6 +296,7 @@ class EditorViewModel(
   }
 
   fun loadUploadsDirectory(context: Context) {
+    attachContext(context)
     viewModelScope.launch(Dispatchers.IO) {
       val dir = File(context.filesDir, "uploads").apply { mkdirs() }
       val files =
@@ -280,6 +307,106 @@ class EditorViewModel(
           .orEmpty()
       _uiState.update { it.copy(uploadedImagePaths = files) }
     }
+  }
+
+  fun loadCustomFontsDirectory(context: Context) {
+    viewModelScope.launch(Dispatchers.IO) {
+      val loaded = com.example.model.StudioFonts.listCustomFonts(context)
+      _uiState.update { it.copy(customFonts = loaded) }
+    }
+  }
+
+  fun importCustomFont(context: Context, uri: Uri, isBangla: Boolean = false) {
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          try {
+            var rawName: String? = null
+            context.contentResolver.query(
+              uri,
+              arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+              null,
+              null,
+              null,
+            )?.use { cursor ->
+              if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) rawName = cursor.getString(idx)
+              }
+            }
+            val cleanOrig = (rawName ?: "custom_font.ttf").replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val ext =
+              when {
+                cleanOrig.endsWith(".otf", ignoreCase = true) -> "otf"
+                cleanOrig.endsWith(".ttf", ignoreCase = true) -> "ttf"
+                else -> "ttf"
+              }
+            val stem = cleanOrig.substringBeforeLast('.').ifBlank { "CustomFont" }.take(36)
+            val langPrefix = if (isBangla) "bn__" else "en__"
+            val fileName = "${langPrefix}${stem}_${System.currentTimeMillis()}.$ext"
+            val dir = com.example.model.StudioFonts.customFontsDir(context)
+            val outFile = File(dir, fileName)
+            context.contentResolver.openInputStream(uri)?.use { input ->
+              FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            }
+            if (!outFile.exists() || outFile.length() < 64L) {
+              outFile.delete()
+              return@withContext null
+            }
+            val tf = android.graphics.Typeface.createFromFile(outFile)
+            if (tf == null) {
+              outFile.delete()
+              return@withContext null
+            }
+            com.example.model.StudioFonts.customFontKeyForFile(outFile.name) to stem.replace('_', ' ')
+          } catch (_: Exception) {
+            null
+          }
+        }
+
+      if (result == null) {
+        _uiState.update { it.copy(messageBanner = "Please select a valid .ttf or .otf font file") }
+        return@launch
+      }
+
+      val (fontKey, displayTitle) = result
+      loadCustomFontsDirectory(context)
+      val selectedText = _uiState.value.primarySelected as? TextElement
+      if (selectedText != null) {
+        commitMutation { doc ->
+          doc.updateActivePage { page ->
+            page.copy(
+              elements =
+                page.elements.map { el ->
+                  if (el.id == selectedText.id && el is TextElement) {
+                    val updated = el.copy(fontFamilyKey = fontKey)
+                    if (!updated.isTextBox) TextMetricsHelper.fitPointText(context.applicationContext, updated)
+                    else updated
+                  } else el
+                }
+            )
+          }
+        }
+        _uiState.update { it.copy(messageBanner = "Applied font: $displayTitle") }
+      } else {
+        addTextPreset(
+          label = displayTitle,
+          text = "Custom Font Preview",
+          fontSizeSp = 56f,
+          isBold = false,
+          fontKey = fontKey,
+        )
+        _uiState.update { it.copy(messageBanner = "Uploaded font: $displayTitle") }
+      }
+    }
+  }
+
+  fun insertSampleGraphicToCanvas(context: Context) {
+    val sample =
+      ElementsCatalog.graphicItems.firstOrNull { it.id == "gfx_rocket" }
+        ?: ElementsCatalog.graphicItems.firstOrNull()
+        ?: return
+    addCatalogGraphic(context, sample, customTintHex = null)
   }
 
   fun loadAiIconsDirectory(context: Context) {
@@ -408,6 +535,9 @@ class EditorViewModel(
       openBlendFromBottomBar()
       return
     }
+    if (tab == EditorToolTab.ELEMENTS || tab == EditorToolTab.IMPORT) {
+      return
+    }
     if (tab == EditorToolTab.TOOLS) {
       _uiState.update { state ->
         state.copy(
@@ -463,6 +593,10 @@ class EditorViewModel(
     _uiState.update { it.copy(isToolPanelOpen = false) }
   }
 
+  fun dismissToolsPopup() {
+    _uiState.update { it.copy(isToolsDockOpen = false) }
+  }
+
   fun closeToolsDock() {
     if (_uiState.value.draftPathNodes.size >= 2) {
       finishDraftPath(close = false)
@@ -503,6 +637,8 @@ class EditorViewModel(
             multiSelectMode = false,
             isDirectNodeEditing = false,
             selectedVectorNodeIndex = null,
+            activeContextSheet = null,
+            isToolsDockOpen = false,
           )
         }
       }
@@ -518,6 +654,7 @@ class EditorViewModel(
               isEraserActive = false,
               isDirectNodeEditing = true,
               isToolsDockOpen = false,
+              activeContextSheet = null,
               selectedVectorNodeIndex = 0.takeIf { _ -> sel.nodes.isNotEmpty() },
             )
           }
@@ -528,8 +665,36 @@ class EditorViewModel(
               activeBrush = null,
               isEraserActive = false,
               isDirectNodeEditing = true,
-              multiSelectMode = true,
-              messageBanner = "Direct Select: Tap a shape to edit points, or multi-select",
+              multiSelectMode = false,
+              activeContextSheet = null,
+              isToolsDockOpen = false,
+              messageBanner = "Direct Select: Tap a shape or path to edit anchor points",
+            )
+          }
+        }
+      }
+      StudioToolMode.ADD_ANCHOR_POINT,
+      StudioToolMode.DELETE_ANCHOR_POINT,
+      StudioToolMode.ANCHOR_POINT -> {
+        val sel = _uiState.value.primarySelected
+        if (sel is ShapeElement && !sel.isLocked && !sel.isFrame) {
+          convertShapeToEditablePath(sel.id, nextToolMode = mode)
+        } else {
+          val banner =
+            when (mode) {
+              StudioToolMode.ADD_ANCHOR_POINT -> "Add Anchor: Tap any segment of a path to insert a point"
+              StudioToolMode.DELETE_ANCHOR_POINT -> "Delete Anchor: Tap an anchor point to remove it"
+              else -> "Anchor Point: Tap or drag an anchor to convert corner ↔ curve handles"
+            }
+          _uiState.update {
+            it.copy(
+              activeToolMode = mode,
+              activeBrush = null,
+              isEraserActive = false,
+              isDirectNodeEditing = true,
+              isToolsDockOpen = false,
+              activeContextSheet = null,
+              messageBanner = banner,
             )
           }
         }
@@ -571,6 +736,8 @@ class EditorViewModel(
             isDirectNodeEditing = false,
             brushStrokeWidthPx = 5f,
             selectedIds = emptySet(),
+            activeContextSheet = null,
+            isToolsDockOpen = false,
           )
         }
       }
@@ -583,6 +750,8 @@ class EditorViewModel(
             isDirectNodeEditing = false,
             brushStrokeWidthPx = 16f,
             selectedIds = emptySet(),
+            activeContextSheet = null,
+            isToolsDockOpen = false,
           )
         }
       }
@@ -594,12 +763,74 @@ class EditorViewModel(
             isEraserActive = true,
             isDirectNodeEditing = false,
             selectedIds = emptySet(),
+            activeContextSheet = null,
+            isToolsDockOpen = false,
           )
         }
       }
       StudioToolMode.TEXT_TOOL -> {
         _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
-        addTextPreset("Text Box", "Tap to edit text", 48f, false, "plus_jakarta_sans")
+        addTextPreset("Type", "Double-tap to edit", 48f, false, "space_grotesk", isTextBox = false)
+      }
+      StudioToolMode.AREA_TYPE_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        if (sel is TextElement) {
+          updateSelectedText { it.copy(isTextBox = true, isVertical = false, curveDegrees = 0f) }
+        } else {
+          addTextPreset("Area Type", "Area type text box — tap Edit to customize paragraph text", 34f, false, "space_grotesk", isTextBox = true)
+        }
+      }
+      StudioToolMode.TYPE_ON_PATH_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        if (sel is TextElement) {
+          updateSelectedText { it.copy(isVertical = false, isTextBox = false, curveDegrees = if (abs(it.curveDegrees) < 1f) 48f else it.curveDegrees) }
+        } else {
+          addTextPreset("Type on Path", "Type on a Path", 44f, true, "space_grotesk", isTextBox = false, curveDegrees = 48f)
+        }
+      }
+      StudioToolMode.VERTICAL_TYPE_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        if (sel is TextElement) {
+          updateSelectedText { it.copy(isVertical = true, isTextBox = false, curveDegrees = 0f) }
+        } else {
+          addTextPreset("Vertical Type", "VECTOR", 42f, true, "space_grotesk", isTextBox = false, isVertical = true)
+        }
+      }
+      StudioToolMode.VERTICAL_AREA_TYPE_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        if (sel is TextElement) {
+          updateSelectedText { it.copy(isVertical = true, isTextBox = true, curveDegrees = 0f) }
+        } else {
+          addTextPreset("Vertical Area", "VERTICAL\nAREA", 36f, true, "space_grotesk", isTextBox = true, isVertical = true)
+        }
+      }
+      StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        if (sel is TextElement) {
+          updateSelectedText { it.copy(isVertical = true, isTextBox = false, curveDegrees = if (abs(it.curveDegrees) < 1f) 42f else it.curveDegrees) }
+        } else {
+          addTextPreset("Vertical Path", "VECTOR", 40f, true, "space_grotesk", isTextBox = false, isVertical = true, curveDegrees = 42f)
+        }
+      }
+      StudioToolMode.TOUCH_TYPE_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        if (sel !is TextElement) {
+          addTextPreset("Touch Type", "Touch Type", 56f, true, "space_grotesk", isTextBox = false)
+        }
+        _uiState.update {
+          it.copy(
+            activeToolMode = StudioToolMode.SELECT,
+            isToolsDockOpen = false,
+            isDirectNodeEditing = false,
+            activeContextSheet = ContextSheet.FONT_SIZE,
+            messageBanner = "Touch Type: Resize, rotate, or adjust character scale",
+          )
+        }
       }
       StudioToolMode.LINE_TOOL -> {
         _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
@@ -607,7 +838,7 @@ class EditorViewModel(
       }
       StudioToolMode.SHAPE_TOOL -> {
         _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
-        addShape(ShapeKind.RECTANGLE, "#CBD5E1")
+        addShape(ShapeKind.RECTANGLE, "#B4B4B4")
       }
       StudioToolMode.ROTATE_TOOL -> {
         val sel = _uiState.value.primarySelected
@@ -625,6 +856,21 @@ class EditorViewModel(
           _uiState.update { it.copy(messageBanner = "Select an element on the artboard to rotate") }
         }
       }
+      StudioToolMode.REFLECT_TOOL -> {
+        val sel = _uiState.value.selectedElements
+        if (sel.isNotEmpty()) {
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.SELECT,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              activeContextSheet = ContextSheet.REFLECT,
+            )
+          }
+        } else {
+          _uiState.update { it.copy(messageBanner = "Select an element on the artboard to reflect") }
+        }
+      }
       StudioToolMode.STICKY_NOTE -> {
         _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
         addStickyNote()
@@ -633,8 +879,19 @@ class EditorViewModel(
         val sel = _uiState.value.primarySelected
         when (sel) {
           is ShapeElement -> {
-            if (sel.gradientHexEnd == null) {
-              updateSelectedShape { it.copy(fillColorHex = "#4F46E5", gradientHexEnd = "#FB7185") }
+            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
+              val start =
+                if (sel.fillColorHex.equals("#00000000", true) ||
+                  sel.fillColorHex.equals("#B4B4B4", true) ||
+                  sel.fillColorHex.equals("#CBD5E1", true)
+                ) "#4F46E5" else sel.fillColorHex
+              updateSelectedShape {
+                it.copy(
+                  fillColorHex = start,
+                  gradientHexEnd = "#FB7185",
+                  gradientStopsHex = listOf(start, "#FB7185"),
+                )
+              }
             }
             _uiState.update {
               it.copy(
@@ -646,12 +903,14 @@ class EditorViewModel(
             }
           }
           is VectorPathElement -> {
-            if (sel.gradientHexEnd == null) {
+            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
+              val start = sel.fillColorHex?.takeUnless { it.equals("#00000000", true) } ?: "#4F46E5"
               updateSelectedVectorPath {
                 it.copy(
                   isClosed = true,
-                  fillColorHex = it.fillColorHex ?: "#4F46E5",
+                  fillColorHex = start,
                   gradientHexEnd = "#FB7185",
+                  gradientStopsHex = listOf(start, "#FB7185"),
                 )
               }
             }
@@ -664,21 +923,43 @@ class EditorViewModel(
               )
             }
           }
-          is TextElement -> updateSelectedText { it.copy(colorHex = "#4F46E5", gradientHexEnd = "#FB7185") }
-          is VectorIconElement -> {
+          is TextElement -> {
             if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
-              updateSelectedVectorIcon {
+              val start = sel.colorHex.takeUnless { it.equals("#00000000", true) } ?: "#4F46E5"
+              updateSelectedText {
                 it.copy(
-                  fillColorHex = if (it.fillColorHex.equals("#0F172A", true)) "#4F46E5" else it.fillColorHex,
+                  colorHex = start,
                   gradientHexEnd = "#FB7185",
+                  gradientStopsHex = listOf(start, "#FB7185"),
                 )
               }
             }
             _uiState.update {
               it.copy(
-                activeToolMode = StudioToolMode.SELECT,
+                activeToolMode = mode,
+                shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
                 isToolsDockOpen = false,
-                activeContextSheet = ContextSheet.COLOR,
+                activeContextSheet = ContextSheet.SHAPE_EDIT,
+              )
+            }
+          }
+          is VectorIconElement -> {
+            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
+              val start = if (sel.fillColorHex.equals("#0F172A", true)) "#4F46E5" else sel.fillColorHex
+              updateSelectedVectorIcon {
+                it.copy(
+                  fillColorHex = start,
+                  gradientHexEnd = "#FB7185",
+                  gradientStopsHex = listOf(start, "#FB7185"),
+                )
+              }
+            }
+            _uiState.update {
+              it.copy(
+                activeToolMode = mode,
+                shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
+                isToolsDockOpen = false,
+                activeContextSheet = ContextSheet.SHAPE_EDIT,
               )
             }
           }
@@ -713,6 +994,121 @@ class EditorViewModel(
       StudioToolMode.TABLE_TOOL -> {
         _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
         addTable(3, 3)
+      }
+      StudioToolMode.MAGIC_WAND -> {
+        val current = _uiState.value.primarySelected
+        if (current != null) {
+          val targetHex = elementPrimaryHex(current)
+          val pageElements = _uiState.value.design?.activePage?.elements.orEmpty().filter { it.isVisible }
+          val matchedIds =
+            if (targetHex != null) {
+              pageElements.filter { el ->
+                val hex = elementPrimaryHex(el)
+                hex != null && colorDistance(targetHex, hex) <= 55.0
+              }.map { it.id }.toSet()
+            } else {
+              pageElements.filter { it::class == current::class }.map { it.id }.toSet()
+            }
+          _uiState.update {
+            it.copy(
+              activeToolMode = mode,
+              activeBrush = null,
+              isEraserActive = false,
+              isDirectNodeEditing = false,
+              isToolsDockOpen = false,
+              selectedIds = matchedIds.ifEmpty { setOf(current.id) },
+              multiSelectMode = matchedIds.size > 1,
+              messageBanner = "Magic Wand selected ${matchedIds.size.coerceAtLeast(1)} similar object(s)",
+            )
+          }
+        } else {
+          _uiState.update {
+            it.copy(
+              activeToolMode = mode,
+              activeBrush = null,
+              isEraserActive = false,
+              isDirectNodeEditing = false,
+              isToolsDockOpen = false,
+              messageBanner = "Magic Wand: Tap any object to select all similar colors",
+            )
+          }
+        }
+      }
+      StudioToolMode.WIDTH_TOOL -> {
+        _uiState.update {
+          it.copy(
+            activeToolMode = mode,
+            activeBrush = null,
+            isEraserActive = false,
+            isDirectNodeEditing = false,
+            isToolsDockOpen = true,
+            messageBanner =
+              if (it.primarySelected == null) "Select a shape, path, or stroke to adjust width"
+              else null,
+          )
+        }
+      }
+      StudioToolMode.WARP_TOOL,
+      StudioToolMode.TWIRL_TOOL,
+      StudioToolMode.PUCKER_TOOL,
+      StudioToolMode.BLOAT_TOOL,
+      StudioToolMode.SCALLOP_TOOL,
+      StudioToolMode.CRYSTALLIZE_TOOL,
+      StudioToolMode.WRINKLE_TOOL -> {
+        _uiState.update {
+          it.copy(
+            activeToolMode = mode,
+            activeBrush = null,
+            isEraserActive = false,
+            isDirectNodeEditing = false,
+            isToolsDockOpen = false,
+            activeContextSheet = null,
+            messageBanner =
+              if (it.primarySelected == null) "${mode.label}: Drag across any shape or path to deform"
+              else "${mode.label}: Drag across selected shape to deform",
+          )
+        }
+      }
+      StudioToolMode.SHAPE_BUILDER -> {
+        val supportedSelected =
+          _uiState.value.selectedElements.count { !it.isLocked && VectorPathfinderEngine.supportsElement(it) }
+        if (supportedSelected >= 2) {
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.SELECT,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              activeContextSheet = ContextSheet.PATHFINDER,
+            )
+          }
+        } else {
+          _uiState.update {
+            it.copy(
+              activeToolMode = mode,
+              activeBrush = null,
+              isEraserActive = false,
+              isDirectNodeEditing = false,
+              multiSelectMode = true,
+              isToolsDockOpen = false,
+              messageBanner = "Shape Builder: Select 2+ shapes or paths to unite/subtract",
+            )
+          }
+        }
+      }
+      StudioToolMode.EYEDROPPER -> {
+        _uiState.update {
+          it.copy(
+            activeToolMode = mode,
+            activeBrush = null,
+            isEraserActive = false,
+            isDirectNodeEditing = false,
+            eyedropperTargetIds = it.selectedIds,
+            isToolsDockOpen = false,
+            messageBanner =
+              if (it.selectedIds.isNotEmpty()) "Eyedropper: Tap any object to copy its color"
+              else "Eyedropper: Tap any object to sample its color",
+          )
+        }
       }
     }
   }
@@ -783,7 +1179,7 @@ class EditorViewModel(
             if (sel.gradientHexEnd == null) {
               updateSelectedShape {
                 it.copy(
-                  fillColorHex = if (it.fillColorHex.equals("#CBD5E1", true)) "#4F46E5" else it.fillColorHex,
+                  fillColorHex = if (it.fillColorHex.equals("#CBD5E1", true) || it.fillColorHex.equals("#B4B4B4", true)) "#4F46E5" else it.fillColorHex,
                   gradientHexEnd = "#FB7185",
                 )
               }
@@ -899,6 +1295,17 @@ class EditorViewModel(
     _uiState.update { it.copy(snapToGuides = !it.snapToGuides) }
   }
 
+  fun toggleQuickFlow() {
+    _uiState.update { state ->
+      val next = !state.isQuickFlowEnabled
+      state.copy(
+        isQuickFlowEnabled = next,
+        activeGuides = if (next) state.activeGuides else emptyList(),
+        messageBanner = if (next) "Quick Flow enabled" else "Quick Flow disabled",
+      )
+    }
+  }
+
   fun toggleHighContrastGuides() {
     _uiState.update { it.copy(highContrastGuides = !it.highContrastGuides) }
   }
@@ -931,6 +1338,69 @@ class EditorViewModel(
     val doc = _uiState.value.design ?: return
     val elements = doc.activePage.elements
     val clicked = elements.firstOrNull { it.id == elementId } ?: return
+    val currentState = _uiState.value
+
+    // Eyedropper mode: sample color from clicked element and apply to target(s) + brush
+    if (currentState.activeToolMode == StudioToolMode.EYEDROPPER) {
+      val sampledHex = elementPrimaryHex(clicked)
+      if (sampledHex != null) {
+        val targetIds = currentState.eyedropperTargetIds
+        if (targetIds.isNotEmpty()) {
+          commitMutation { d ->
+            d.updateActivePage { page ->
+              page.copy(
+                elements = page.elements.map { el ->
+                  if (el.id in targetIds && !el.isLocked) applyColorToElement(el, sampledHex) else el
+                }
+              )
+            }
+          }
+        }
+        _uiState.update {
+          it.copy(
+            brushColorHex = sampledHex,
+            activeToolMode = StudioToolMode.SELECT,
+            eyedropperTargetIds = emptySet(),
+            selectedIds = targetIds.ifEmpty { setOf(elementId) },
+            messageBanner =
+              if (targetIds.isNotEmpty()) "Applied sampled color $sampledHex"
+              else "Sampled color $sampledHex",
+          )
+        }
+      } else {
+        _uiState.update {
+          it.copy(
+            activeToolMode = StudioToolMode.SELECT,
+            eyedropperTargetIds = emptySet(),
+            messageBanner = "No solid color found on selected item",
+          )
+        }
+      }
+      return
+    }
+
+    // Magic Wand mode: select all visible elements matching similar fill color (or same element type)
+    if (currentState.activeToolMode == StudioToolMode.MAGIC_WAND) {
+      val targetHex = elementPrimaryHex(clicked)
+      val matchedIds =
+        if (targetHex != null) {
+          elements.filter { el ->
+            el.isVisible && elementPrimaryHex(el)?.let { colorDistance(targetHex, it) <= 55.0 } == true
+          }.map { it.id }.toSet()
+        } else {
+          elements.filter { it.isVisible && it::class == clicked::class }.map { it.id }.toSet()
+        }
+      _uiState.update {
+        it.copy(
+          selectedIds = matchedIds.ifEmpty { setOf(elementId) },
+          multiSelectMode = matchedIds.size > 1,
+          activeToolMode = StudioToolMode.SELECT,
+          isToolsDockOpen = false,
+          messageBanner = "Magic Wand selected ${matchedIds.size.coerceAtLeast(1)} similar object(s)",
+        )
+      }
+      return
+    }
 
     _uiState.update { state ->
       val shouldAdd = additive || state.multiSelectMode
@@ -947,15 +1417,238 @@ class EditorViewModel(
         } else {
           groupIds
         }
+      val openShapeBuilder =
+        state.activeToolMode == StudioToolMode.SHAPE_BUILDER &&
+          state.design?.activePage?.elements
+            ?.filter { it.id in nextIds && !it.isLocked }
+            ?.count { VectorPathfinderEngine.supportsElement(it) } ?: 0 >= 2
       state.copy(
         selectedIds = nextIds,
         isToolPanelOpen = false,
         isToolsDockOpen = false,
-        isDirectNodeEditing = state.isDirectNodeEditing && clicked is VectorPathElement,
-        selectedVectorNodeIndex = if (clicked is VectorPathElement && state.isDirectNodeEditing) 0 else null,
-        activeContextSheet = if (nextIds.isEmpty()) null else state.activeContextSheet,
+        activeToolMode = if (openShapeBuilder) StudioToolMode.SELECT else state.activeToolMode,
+        isDirectNodeEditing =
+          state.activeToolMode == StudioToolMode.DIRECT_SELECT &&
+            state.isDirectNodeEditing &&
+            clicked is VectorPathElement,
+        selectedVectorNodeIndex =
+          if (state.activeToolMode == StudioToolMode.DIRECT_SELECT &&
+            clicked is VectorPathElement &&
+            state.isDirectNodeEditing
+          ) 0 else null,
+        activeContextSheet =
+          when {
+            openShapeBuilder -> ContextSheet.PATHFINDER
+            nextIds.isEmpty() -> null
+            else -> state.activeContextSheet
+          },
       )
     }
+  }
+
+  fun selectElementsByMarquee(elementIds: Set<String>) {
+    val doc = _uiState.value.design ?: return
+    val visibleIds =
+      doc.activePage.elements
+        .filter { it.id in elementIds && it.isVisible && !it.isLocked }
+        .map { it.id }
+        .toSet()
+    _uiState.update {
+      it.copy(
+        selectedIds = visibleIds,
+        multiSelectMode = visibleIds.size > 1,
+        isToolPanelOpen = false,
+        isToolsDockOpen = false,
+        isDirectNodeEditing = false,
+        selectedVectorNodeIndex = null,
+        activeContextSheet = null,
+      )
+    }
+  }
+
+  fun swapSelectedFillAndStroke() {
+    val ids = _uiState.value.selectedIds
+    if (ids.isEmpty()) return
+    var changed = false
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id !in ids || el.isLocked) el
+            else when (el) {
+              is ShapeElement -> {
+                changed = true
+                val oldFill = el.fillColorHex
+                val oldStroke = el.strokeColorHex
+                val nextStrokeWidth = if (el.strokeWidthDp <= 0f) 4f else el.strokeWidthDp
+                el.copy(
+                  fillColorHex = oldStroke,
+                  gradientHexEnd = null,
+                  gradientStopsHex = emptyList(),
+                  strokeColorHex = oldFill,
+                  strokeWidthDp = nextStrokeWidth,
+                )
+              }
+              is VectorPathElement -> {
+                changed = true
+                val oldFill = el.fillColorHex ?: "#FFFFFF"
+                val oldStroke = el.strokeColorHex
+                val nextStrokeWidth = if (el.strokeWidthDp <= 0f) 4f else el.strokeWidthDp
+                el.copy(
+                  fillColorHex = oldStroke,
+                  gradientHexEnd = null,
+                  gradientStopsHex = emptyList(),
+                  strokeColorHex = oldFill,
+                  strokeWidthDp = nextStrokeWidth,
+                )
+              }
+              else -> el
+            }
+          }
+        )
+      }
+    }
+    _uiState.update {
+      it.copy(
+        messageBanner =
+          if (changed) "Swapped Fill & Stroke"
+          else "Swap Fill/Stroke works on shapes and vector paths"
+      )
+    }
+  }
+
+  fun clearSelectedFillOrStroke(clearStroke: Boolean) {
+    val ids = _uiState.value.selectedIds
+    if (ids.isEmpty()) {
+      _uiState.update { it.copy(messageBanner = "Select a shape or path first") }
+      return
+    }
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id !in ids || el.isLocked) el
+            else when (el) {
+              is ShapeElement ->
+                if (clearStroke) el.copy(strokeWidthDp = 0f)
+                else el.copy(
+                  fillColorHex = "#00000000",
+                  gradientHexEnd = null,
+                  gradientStopsHex = emptyList(),
+                  strokeWidthDp = if (el.strokeWidthDp <= 0f) 3f else el.strokeWidthDp,
+                )
+              is VectorPathElement ->
+                if (clearStroke) el.copy(strokeWidthDp = 0f)
+                else el.copy(
+                  fillColorHex = null,
+                  gradientHexEnd = null,
+                  gradientStopsHex = emptyList(),
+                  strokeWidthDp = if (el.strokeWidthDp <= 0f) 3f else el.strokeWidthDp,
+                )
+              else -> el
+            }
+          }
+        )
+      }
+    }
+  }
+
+  fun applyDefaultFillAndStroke() {
+    val ids = _uiState.value.selectedIds
+    if (ids.isEmpty()) {
+      _uiState.update { it.copy(brushColorHex = "#0F172A", messageBanner = "Default White Fill / Black Stroke") }
+      return
+    }
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id !in ids || el.isLocked) el
+            else when (el) {
+              is ShapeElement ->
+                el.copy(
+                  fillColorHex = "#FFFFFF",
+                  gradientHexEnd = null,
+                  gradientStopsHex = emptyList(),
+                  isRadialGradient = false,
+                  strokeColorHex = "#0F172A",
+                  strokeWidthDp = 3f,
+                )
+              is VectorPathElement ->
+                el.copy(
+                  fillColorHex = "#FFFFFF",
+                  gradientHexEnd = null,
+                  gradientStopsHex = emptyList(),
+                  isRadialGradient = false,
+                  strokeColorHex = "#0F172A",
+                  strokeWidthDp = 3f,
+                )
+              else -> el
+            }
+          }
+        )
+      }
+    }
+  }
+
+  fun applyWidthToolStroke(widthDp: Float) {
+    val clamped = widthDp.coerceIn(0f, 48f)
+    when (val sel = _uiState.value.primarySelected) {
+      is ShapeElement -> updateSelectedShape { it.copy(strokeWidthDp = clamped) }
+      is VectorPathElement -> updateSelectedVectorPath { it.copy(strokeWidthDp = clamped) }
+      is DrawStrokeElement -> updateSelectedDraw { it.copy(strokeWidthPx = clamped.coerceAtLeast(1f) * 2f) }
+      is VectorIconElement -> updateSelectedVectorIcon { it.copy(strokeWidthScale = (clamped / 4f).coerceIn(0.4f, 4f)) }
+      else -> setBrushWidth(clamped.coerceIn(3f, 42f))
+    }
+  }
+
+  fun openFillOrStrokeColorSheet(forStroke: Boolean) {
+    val sel = _uiState.value.primarySelected
+    if (sel == null) {
+      _uiState.update {
+        it.copy(
+          activeToolMode = StudioToolMode.FILL_TOOL,
+          isToolsDockOpen = true,
+          messageBanner = "Select an object or pick a color for the page/brush",
+        )
+      }
+      return
+    }
+    _uiState.update {
+      it.copy(
+        isToolsDockOpen = false,
+        activeContextSheet = if (forStroke) ContextSheet.STROKE_COLOR else ContextSheet.COLOR,
+      )
+    }
+  }
+
+  private fun elementPrimaryHex(el: CanvasElement): String? =
+    when (el) {
+      is ShapeElement -> el.fillColorHex.takeIf { it.isNotBlank() && !it.equals("#00000000", true) }
+      is VectorPathElement -> (el.fillColorHex ?: el.strokeColorHex).takeIf { it.isNotBlank() }
+      is TextElement -> el.colorHex.takeIf { it.isNotBlank() }
+      is VectorIconElement -> el.fillColorHex.takeIf { it.isNotBlank() }
+      is DrawStrokeElement -> el.colorHex.takeIf { it.isNotBlank() }
+      else -> null
+    }
+
+  private fun applyColorToElement(el: CanvasElement, hex: String): CanvasElement =
+    when (el) {
+      is ShapeElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
+      is VectorPathElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
+      is TextElement -> el.copy(colorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
+      is VectorIconElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
+      is DrawStrokeElement -> el.copy(colorHex = hex)
+      else -> el
+    }
+
+  private fun colorDistance(hexA: String, hexB: String): Double {
+    val ca = runCatching { android.graphics.Color.parseColor(hexA) }.getOrNull() ?: return Double.MAX_VALUE
+    val cb = runCatching { android.graphics.Color.parseColor(hexB) }.getOrNull() ?: return Double.MAX_VALUE
+    val dr = (android.graphics.Color.red(ca) - android.graphics.Color.red(cb)).toDouble()
+    val dg = (android.graphics.Color.green(ca) - android.graphics.Color.green(cb)).toDouble()
+    val db = (android.graphics.Color.blue(ca) - android.graphics.Color.blue(cb)).toDouble()
+    return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
   }
 
   fun clearSelection() {
@@ -967,6 +1660,8 @@ class EditorViewModel(
         selectedVectorNodeIndex = null,
         activeContextSheet = null,
         activeGuides = emptyList(),
+        isToolPanelOpen = false,
+        isToolsDockOpen = false,
       )
     }
   }
@@ -989,6 +1684,105 @@ class EditorViewModel(
 
   fun setPageBackgroundColor(hex: String) {
     commitMutation { doc -> doc.updateActivePage { it.copy(backgroundColorHex = hex) } }
+  }
+
+  fun addArtboardPage(name: String? = null, backgroundColorHex: String? = null) {
+    val cur = _uiState.value.design ?: return
+    val nextNum = cur.pages.size + 1
+    val newPage =
+      DesignPage(
+        id = newId(),
+        name = name?.trim()?.takeIf { it.isNotEmpty() } ?: "Page $nextNum",
+        backgroundColorHex = backgroundColorHex ?: cur.activePage.backgroundColorHex,
+        elements = emptyList(),
+      )
+    commitMutation { doc ->
+      doc.copy(
+        pages = doc.pages + newPage,
+        activePageId = newPage.id,
+        elementCount = doc.pages.sumOf { it.elements.size },
+      )
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = emptySet(),
+        activeContextSheet = null,
+        messageBanner = "Added ${newPage.name}",
+      )
+    }
+  }
+
+  fun duplicateActivePage() {
+    val cur = _uiState.value.design ?: return
+    val active = cur.activePage
+    val clonedElements = active.elements.map { it.duplicateWithOffset(0f) }
+    val copyPage =
+      active.copy(
+        id = newId(),
+        name = "${active.name} Copy",
+        elements = clonedElements,
+      )
+    val insertIdx = (cur.pages.indexOfFirst { it.id == active.id }.takeIf { it >= 0 } ?: cur.pages.lastIndex) + 1
+    commitMutation { doc ->
+      val nextPages = doc.pages.toMutableList().apply { add(insertIdx, copyPage) }
+      doc.copy(
+        pages = nextPages,
+        activePageId = copyPage.id,
+        elementCount = nextPages.sumOf { it.elements.size },
+      )
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = emptySet(),
+        activeContextSheet = null,
+        messageBanner = "Duplicated ${active.name}",
+      )
+    }
+  }
+
+  fun switchPage(pageId: String) {
+    val cur = _uiState.value.design ?: return
+    if (cur.activePageId == pageId || cur.pages.none { it.id == pageId }) return
+    val updated = cur.copy(activePageId = pageId)
+    _uiState.update {
+      it.copy(
+        design = updated,
+        selectedIds = emptySet(),
+        isDirectNodeEditing = false,
+        selectedVectorNodeIndex = null,
+        activeContextSheet = null,
+      )
+    }
+    scheduleAutosave(updated)
+  }
+
+  fun deletePage(pageId: String) {
+    val cur = _uiState.value.design ?: return
+    if (cur.pages.size <= 1) return
+    val idx = cur.pages.indexOfFirst { it.id == pageId }
+    if (idx < 0) return
+    val remaining = cur.pages.filterNot { it.id == pageId }
+    val nextActiveId =
+      if (cur.activePageId == pageId) remaining[idx.coerceAtMost(remaining.lastIndex)].id
+      else cur.activePageId
+    commitMutation { doc ->
+      val nextPages = doc.pages.filterNot { it.id == pageId }
+      if (nextPages.isEmpty()) doc
+      else {
+        doc.copy(
+          pages = nextPages,
+          activePageId = nextActiveId,
+          elementCount = nextPages.sumOf { it.elements.size },
+        )
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = emptySet(),
+        activeContextSheet = null,
+        messageBanner = "Removed artboard page",
+      )
+    }
   }
 
   fun importPickedImage(context: Context, uri: Uri, targetFrameShapeId: String? = null) {
@@ -1112,25 +1906,50 @@ class EditorViewModel(
     fontSizeSp: Float,
     isBold: Boolean,
     fontKey: String = "space_grotesk",
+    isTextBox: Boolean = false,
+    isVertical: Boolean = false,
+    curveDegrees: Float = 0f,
   ) {
     val doc = _uiState.value.design ?: return
-    val w = (doc.widthPx * 0.68f).coerceIn(220f, doc.widthPx * 0.9f)
-    val h = (fontSizeSp * 2.1f).coerceAtLeast(84f)
-    val el =
+    val baseW =
+      if (isVertical && !isTextBox) (fontSizeSp * 2.4f).coerceIn(120f, doc.widthPx * 0.45f)
+      else (doc.widthPx * 0.68f).coerceIn(220f, doc.widthPx * 0.9f)
+    val baseH =
+      if (isVertical) (doc.heightPx * 0.56f).coerceIn(220f, doc.heightPx * 0.85f)
+      else (fontSizeSp * 2.1f).coerceAtLeast(84f)
+    val rawEl =
       TextElement(
         id = newId(),
         name = label,
-        x = (doc.widthPx - w) / 2f,
-        y = (doc.heightPx - h) / 2f,
-        width = w,
-        height = h,
+        x = (doc.widthPx - baseW) / 2f,
+        y = (doc.heightPx - baseH) / 2f,
+        width = baseW,
+        height = baseH,
         text = text,
         fontFamilyKey = fontKey,
         fontSizeSp = fontSizeSp,
         colorHex = "#0F172A",
         isBold = isBold,
         textAlign = CanvasTextAlign.CENTER,
+        isTextBox = isTextBox,
+        isVertical = isVertical,
+        curveDegrees = curveDegrees,
       )
+    val el =
+      if (!isTextBox) {
+        val ctx = appContext
+        if (ctx != null) {
+          val fitted = TextMetricsHelper.fitPointText(ctx, rawEl)
+          fitted.copy(
+            x = (doc.widthPx - fitted.width) / 2f,
+            y = (doc.heightPx - fitted.height) / 2f,
+          )
+        } else {
+          rawEl
+        }
+      } else {
+        rawEl
+      }
     commitMutation { d -> d.updateActivePage { page -> page.copy(elements = page.elements + el) } }
     _uiState.update {
       it.copy(
@@ -1158,7 +1977,7 @@ class EditorViewModel(
     }
   }
 
-  fun addShape(kind: ShapeKind, fillColorHex: String = "#CBD5E1") {
+  fun addShape(kind: ShapeKind, fillColorHex: String = "#B4B4B4") {
     val doc = _uiState.value.design ?: return
     val baseSize = (min(doc.widthPx, doc.heightPx) * 0.34f).coerceIn(140f, 460f)
     val elWidth =
@@ -1173,6 +1992,10 @@ class EditorViewModel(
         ShapeKind.ARROW, ShapeKind.LEFT_ARROW, ShapeKind.DOUBLE_ARROW -> baseSize * 0.65f
         else -> baseSize
       }
+    val isStrokeLine = kind.isStrokeOnlyLineTool
+    val effectiveFill =
+      if (isStrokeLine && fillColorHex == "#B4B4B4") "#0F172A"
+      else fillColorHex
     val el =
       ShapeElement(
         id = newId(),
@@ -1182,9 +2005,21 @@ class EditorViewModel(
         width = elWidth,
         height = elHeight,
         shapeKind = kind,
-        fillColorHex = fillColorHex,
+        fillColorHex = effectiveFill,
+        strokeColorHex = if (isStrokeLine) effectiveFill else "#0F172A",
+        strokeWidthDp = if (isStrokeLine) 4f else 0f,
         cornerRadiusDp = 0f,
-        sides = if (kind == ShapeKind.STAR) 5 else 6,
+        sides =
+          when (kind) {
+            ShapeKind.STAR -> 5
+            ShapeKind.STAR_4 -> 4
+            ShapeKind.STAR_6 -> 6
+            ShapeKind.STAR_7 -> 7
+            ShapeKind.STAR_8 -> 8
+            ShapeKind.STAR_10 -> 10
+            ShapeKind.BURST -> 14
+            else -> 6
+          },
       )
     commitMutation { d -> d.updateActivePage { page -> page.copy(elements = page.elements + el) } }
     _uiState.update {
@@ -1645,24 +2480,26 @@ class EditorViewModel(
         rawNodes
       }
 
-    // Compute snug bounding box around all anchor points & Bezier handles
-    val allX = mutableListOf<Float>()
-    val allY = mutableListOf<Float>()
-    nodes.forEach { n ->
-      allX.add(n.x)
-      allY.add(n.y)
-      allX.add(n.x + n.handleInDx * 0.5f)
-      allY.add(n.y + n.handleInDy * 0.5f)
-      allX.add(n.x + n.handleOutDx * 0.5f)
-      allY.add(n.y + n.handleOutDy * 0.5f)
-    }
-    val pad = max(20f, state.brushStrokeWidthPx * 1.6f)
-    val minX = allX.minOrNull()!! - pad
-    val minY = allY.minOrNull()!! - pad
-    val maxX = allX.maxOrNull()!! + pad
-    val maxY = allY.maxOrNull()!! + pad
-    val boxW = (maxX - minX).coerceAtLeast(48f)
-    val boxH = (maxY - minY).coerceAtLeast(48f)
+    val isClosed = close && nodes.size >= 3
+    val absAsAnchors =
+      nodes.map { n ->
+        VectorAnchorNode(
+          xFraction = n.x,
+          yFraction = n.y,
+          handleInDx = n.handleInDx,
+          handleInDy = n.handleInDy,
+          handleOutDx = n.handleOutDx,
+          handleOutDy = n.handleOutDy,
+          isSmooth = n.isSmooth,
+        )
+      }
+    val tight = TightShapeGeometry.computeTightAnchorBounds(absAsAnchors, isClosed)
+    val spanX = tight[2] - tight[0]
+    val spanY = tight[3] - tight[1]
+    val boxW = spanX.coerceAtLeast(24f)
+    val boxH = spanY.coerceAtLeast(24f)
+    val minX = if (spanX < 24f) (tight[0] + tight[2]) / 2f - boxW / 2f else tight[0]
+    val minY = if (spanY < 24f) (tight[1] + tight[3]) / 2f - boxH / 2f else tight[1]
 
     val normNodes =
       nodes.map { n ->
@@ -1677,8 +2514,7 @@ class EditorViewModel(
         )
       }
 
-    val isClosed = close && normNodes.size >= 3
-    val fillHex = state.draftPathFillHex ?: if (isClosed) "#CBD5E1" else null
+    val fillHex = state.draftPathFillHex ?: if (isClosed) "#B4B4B4" else null
     val pathEl =
       VectorPathElement(
         id = newId(),
@@ -1701,6 +2537,8 @@ class EditorViewModel(
         selectedDraftNodeIndex = null,
         selectedIds = setOf(pathEl.id),
         activeToolMode = StudioToolMode.SELECT,
+        isDirectNodeEditing = false,
+        selectedVectorNodeIndex = null,
       )
     }
   }
@@ -1742,48 +2580,411 @@ class EditorViewModel(
 
   fun convertSelectedShapeToEditablePath() {
     val shape = _uiState.value.primarySelected as? ShapeElement ?: return
-    if (shape.isLocked || shape.isFrame) return
+    convertShapeToEditablePath(shape.id, StudioToolMode.DIRECT_SELECT)
+  }
+
+  private fun buildEditablePathFromShape(shape: ShapeElement): VectorPathElement {
     val nodes = shape.toVectorNodes()
-    val isClosed = shape.shapeKind != ShapeKind.LINE
-    val pathEl =
-      VectorPathElement(
-        id = shape.id,
-        name = "${shape.name} Path",
-        x = shape.x,
-        y = shape.y,
-        width = shape.width,
-        height = shape.height,
-        rotationDeg = shape.rotationDeg,
-        opacity = shape.opacity,
-        isLocked = shape.isLocked,
-        isVisible = shape.isVisible,
-        groupId = shape.groupId,
-        comment = shape.comment,
-        linkUrl = shape.linkUrl,
-        altText = shape.altText,
-        animationKind = shape.animationKind,
-        animationDurationMs = shape.animationDurationMs,
-        nodes = nodes,
-        isClosed = isClosed,
-        fillColorHex = if (isClosed) shape.fillColorHex else null,
-        gradientHexEnd = shape.gradientHexEnd,
-        gradientAngleDeg = shape.gradientAngleDeg,
-        strokeColorHex = if (shape.shapeKind == ShapeKind.LINE) shape.fillColorHex else shape.strokeColorHex,
-        strokeWidthDp = if (shape.shapeKind == ShapeKind.LINE) shape.strokeWidthDp.coerceAtLeast(4f) else shape.strokeWidthDp,
-        strokeStyle = shape.strokeStyle,
-        effect = shape.effect,
-      )
-    commitMutation { doc ->
-      doc.updateActivePage { p ->
+    val isClosed = !shape.shapeKind.isStrokeOnlyLineTool
+    return VectorPathElement(
+      id = shape.id,
+      name = "${shape.name} Path",
+      x = shape.x,
+      y = shape.y,
+      width = shape.width,
+      height = shape.height,
+      rotationDeg = shape.rotationDeg,
+      opacity = shape.opacity,
+      isLocked = shape.isLocked,
+      isVisible = shape.isVisible,
+      groupId = shape.groupId,
+      comment = shape.comment,
+      linkUrl = shape.linkUrl,
+      altText = shape.altText,
+      animationKind = shape.animationKind,
+      animationDurationMs = shape.animationDurationMs,
+      nodes = nodes,
+      isClosed = isClosed,
+      fillColorHex = if (isClosed) shape.fillColorHex else null,
+      gradientHexEnd = shape.gradientHexEnd,
+      gradientAngleDeg = shape.gradientAngleDeg,
+      strokeColorHex = if (shape.shapeKind.isStrokeOnlyLineTool) shape.fillColorHex else shape.strokeColorHex,
+      strokeWidthDp = if (shape.shapeKind.isStrokeOnlyLineTool) shape.strokeWidthDp.coerceAtLeast(4f) else shape.strokeWidthDp,
+      strokeStyle = shape.strokeStyle,
+      effect = shape.effect,
+    )
+  }
+
+  fun convertShapeToEditablePath(
+    shapeId: String,
+    nextToolMode: StudioToolMode = StudioToolMode.DIRECT_SELECT,
+  ): String? {
+    val doc = _uiState.value.design ?: return null
+    val shape = doc.activePage.elements.firstOrNull { it.id == shapeId } as? ShapeElement ?: return null
+    if (shape.isLocked || shape.isFrame) return null
+    val pathEl = buildEditablePathFromShape(shape)
+    commitMutation { d ->
+      d.updateActivePage { p ->
         p.copy(elements = p.elements.map { el -> if (el.id == shape.id) pathEl else el })
       }
     }
     _uiState.update {
       it.copy(
+        selectedIds = setOf(pathEl.id),
         isDirectNodeEditing = true,
-        activeToolMode = StudioToolMode.DIRECT_SELECT,
-        selectedVectorNodeIndex = 0.takeIf { _ -> nodes.isNotEmpty() },
+        activeToolMode = nextToolMode,
+        selectedVectorNodeIndex = 0.takeIf { _ -> pathEl.nodes.isNotEmpty() },
       )
+    }
+    return pathEl.id
+  }
+
+  fun insertVectorNodeOnClosestSegment(elementId: String, artX: Float, artY: Float) {
+    val doc = _uiState.value.design ?: return
+    val target = doc.activePage.elements.firstOrNull { it.id == elementId } ?: return
+    if (target.isLocked) return
+    val pathEl =
+      when (target) {
+        is VectorPathElement -> target
+        is ShapeElement -> if (!target.isFrame) buildEditablePathFromShape(target) else return
+        else -> return
+      }
+    if (pathEl.nodes.size < 2) return
+
+    val cx = pathEl.x + pathEl.width / 2f
+    val cy = pathEl.y + pathEl.height / 2f
+    val rad = Math.toRadians((-pathEl.rotationDeg).toDouble())
+    val dx = artX - cx
+    val dy = artY - cy
+    val localX = cx + (dx * cos(rad) - dy * sin(rad)).toFloat()
+    val localY = cy + (dx * sin(rad) + dy * cos(rad)).toFloat()
+    val fx = (localX - pathEl.x) / pathEl.width.coerceAtLeast(1f)
+    val fy = (localY - pathEl.y) / pathEl.height.coerceAtLeast(1f)
+
+    val segCount = if (pathEl.isClosed) pathEl.nodes.size else pathEl.nodes.lastIndex
+    var bestIdx = 0
+    var bestT = 0.5f
+    var bestDistSq = Float.POSITIVE_INFINITY
+    for (i in 0 until segCount) {
+      val a = pathEl.nodes[i]
+      val b = pathEl.nodes[(i + 1) % pathEl.nodes.size]
+      val vx = b.xFraction - a.xFraction
+      val vy = b.yFraction - a.yFraction
+      val lenSq = vx * vx + vy * vy
+      val t =
+        if (lenSq > 1e-6f) (((fx - a.xFraction) * vx + (fy - a.yFraction) * vy) / lenSq).coerceIn(0.05f, 0.95f)
+        else 0.5f
+      val px = a.xFraction + vx * t
+      val py = a.yFraction + vy * t
+      val dSq = (fx - px) * (fx - px) + (fy - py) * (fy - py)
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq
+        bestIdx = i
+        bestT = t
+      }
+    }
+
+    val list = pathEl.nodes.toMutableList()
+    val a = list[bestIdx]
+    val b = list[(bestIdx + 1) % list.size]
+    val hasCurve =
+      abs(a.handleOutDx) > 0.002f || abs(a.handleOutDy) > 0.002f ||
+        abs(b.handleInDx) > 0.002f || abs(b.handleInDy) > 0.002f
+    val newNode =
+      if (hasCurve) {
+        val x0 = a.xFraction
+        val y0 = a.yFraction
+        val x1 = x0 + a.handleOutDx
+        val y1 = y0 + a.handleOutDy
+        val x3 = b.xFraction
+        val y3 = b.yFraction
+        val x2 = x3 + b.handleInDx
+        val y2 = y3 + b.handleInDy
+        val mt = 1f - bestT
+        val p01x = x0 * mt + x1 * bestT
+        val p01y = y0 * mt + y1 * bestT
+        val p12x = x1 * mt + x2 * bestT
+        val p12y = y1 * mt + y2 * bestT
+        val p23x = x2 * mt + x3 * bestT
+        val p23y = y2 * mt + y3 * bestT
+        val p012x = p01x * mt + p12x * bestT
+        val p012y = p01y * mt + p12y * bestT
+        val p123x = p12x * mt + p23x * bestT
+        val p123y = p12y * mt + p23y * bestT
+        val qx = p012x * mt + p123x * bestT
+        val qy = p012y * mt + p123y * bestT
+        list[bestIdx] = a.copy(handleOutDx = p01x - x0, handleOutDy = p01y - y0)
+        list[(bestIdx + 1) % list.size] = b.copy(handleInDx = p23x - x3, handleInDy = p23y - y3)
+        VectorAnchorNode(
+          xFraction = qx,
+          yFraction = qy,
+          handleInDx = p012x - qx,
+          handleInDy = p012y - qy,
+          handleOutDx = p123x - qx,
+          handleOutDy = p123y - qy,
+          isSmooth = true,
+        )
+      } else {
+        VectorAnchorNode(
+          xFraction = a.xFraction + (b.xFraction - a.xFraction) * bestT,
+          yFraction = a.yFraction + (b.yFraction - a.yFraction) * bestT,
+          isSmooth = a.isSmooth || b.isSmooth,
+        )
+      }
+    val insertAt = bestIdx + 1
+    list.add(insertAt, newNode)
+    val updatedPath = tightlyNormalizedVectorPath(pathEl.copy(nodes = list))
+    commitMutation { d ->
+      d.updateActivePage { p ->
+        p.copy(elements = p.elements.map { el -> if (el.id == pathEl.id) updatedPath else el })
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = setOf(pathEl.id),
+        isDirectNodeEditing = true,
+        selectedVectorNodeIndex = insertAt,
+        messageBanner = "Added anchor point",
+      )
+    }
+  }
+
+  fun deleteVectorNodeAt(elementId: String, nodeIndex: Int) {
+    val pathEl = _uiState.value.design?.activePage?.elements?.firstOrNull { it.id == elementId } as? VectorPathElement ?: return
+    if (pathEl.isLocked || pathEl.nodes.size <= 2 || nodeIndex !in pathEl.nodes.indices) {
+      if (pathEl.nodes.size <= 2) {
+        _uiState.update { it.copy(messageBanner = "Path needs at least 2 anchor points") }
+      }
+      return
+    }
+    val updatedNodes = pathEl.nodes.toMutableList().apply { removeAt(nodeIndex) }
+    val normalized = tightlyNormalizedVectorPath(pathEl.copy(nodes = updatedNodes))
+    commitMutation { d ->
+      d.updateActivePage { p ->
+        p.copy(elements = p.elements.map { el -> if (el.id == elementId) normalized else el })
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = setOf(elementId),
+        isDirectNodeEditing = true,
+        selectedVectorNodeIndex = (nodeIndex - 1).coerceAtLeast(0),
+        messageBanner = "Deleted anchor point",
+      )
+    }
+  }
+
+  fun toggleVectorNodeSmoothAt(elementId: String, nodeIndex: Int) {
+    val pathEl = _uiState.value.design?.activePage?.elements?.firstOrNull { it.id == elementId } as? VectorPathElement ?: return
+    if (pathEl.isLocked || nodeIndex !in pathEl.nodes.indices) return
+    val list = pathEl.nodes.toMutableList()
+    val cur = list[nodeIndex]
+    val nextSmooth = !cur.isSmooth
+    if (!nextSmooth) {
+      list[nodeIndex] = cur.copy(isSmooth = false, handleInDx = 0f, handleInDy = 0f, handleOutDx = 0f, handleOutDy = 0f)
+    } else {
+      list[nodeIndex] = cur.copy(isSmooth = true)
+      val recomputed = recomputeCurvatureHandles(list, pathEl.isClosed)
+      list[nodeIndex] = recomputed[nodeIndex]
+    }
+    val normalized = tightlyNormalizedVectorPath(pathEl.copy(nodes = list))
+    commitMutation { d ->
+      d.updateActivePage { p ->
+        p.copy(elements = p.elements.map { el -> if (el.id == elementId) normalized else el })
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = setOf(elementId),
+        isDirectNodeEditing = true,
+        selectedVectorNodeIndex = nodeIndex,
+        messageBanner = if (nextSmooth) "Converted to Smooth point" else "Converted to Corner point",
+      )
+    }
+  }
+
+  /** Ensures an element is a richly subdivided VectorPathElement ready for live Liquify / Warp brushes. */
+  fun prepareElementForLiquifyLive(elementId: String): String? {
+    val doc = _uiState.value.design ?: return null
+    val el = doc.activePage.elements.firstOrNull { it.id == elementId } ?: return null
+    if (el.isLocked) return null
+    val basePath =
+      when (el) {
+        is VectorPathElement -> el
+        is ShapeElement -> if (!el.isFrame) buildEditablePathFromShape(el) else return null
+        else -> return null
+      }
+    val richNodes = subdivideNodesForLiquify(basePath.nodes, basePath.isClosed, targetCount = 40)
+    val richPath = basePath.copy(nodes = richNodes)
+    updateSingleElementLive(elementId) { richPath }
+    return richPath.id
+  }
+
+  private fun subdivideNodesForLiquify(
+    nodes: List<VectorAnchorNode>,
+    isClosed: Boolean,
+    targetCount: Int,
+  ): List<VectorAnchorNode> {
+    if (nodes.size >= targetCount || nodes.size < 2) return nodes
+    val segCount = if (isClosed) nodes.size else nodes.lastIndex
+    val perSeg = max(2, (targetCount / segCount.coerceAtLeast(1)).coerceAtMost(12))
+    val out = ArrayList<VectorAnchorNode>(segCount * perSeg)
+    for (i in 0 until segCount) {
+      val a = nodes[i]
+      val b = nodes[(i + 1) % nodes.size]
+      val hasCurve =
+        abs(a.handleOutDx) > 0.002f || abs(a.handleOutDy) > 0.002f ||
+          abs(b.handleInDx) > 0.002f || abs(b.handleInDy) > 0.002f
+      val x0 = a.xFraction
+      val y0 = a.yFraction
+      val x1 = x0 + a.handleOutDx
+      val y1 = y0 + a.handleOutDy
+      val x3 = b.xFraction
+      val y3 = b.yFraction
+      val x2 = x3 + b.handleInDx
+      val y2 = y3 + b.handleInDy
+      for (step in 0 until perSeg) {
+        val t = step / perSeg.toFloat()
+        val px: Float
+        val py: Float
+        if (hasCurve) {
+          val mt = 1f - t
+          px = mt * mt * mt * x0 + 3f * mt * mt * t * x1 + 3f * mt * t * t * x2 + t * t * t * x3
+          py = mt * mt * mt * y0 + 3f * mt * mt * t * y1 + 3f * mt * t * t * y2 + t * t * t * y3
+        } else {
+          px = x0 + (x3 - x0) * t
+          py = y0 + (y3 - y0) * t
+        }
+        out.add(VectorAnchorNode(xFraction = px, yFraction = py, isSmooth = a.isSmooth))
+      }
+    }
+    if (!isClosed) {
+      val last = nodes.last()
+      out.add(VectorAnchorNode(xFraction = last.xFraction, yFraction = last.yFraction, isSmooth = last.isSmooth))
+    }
+    return out
+  }
+
+  fun applyLiquifyBrush(
+    elementId: String,
+    mode: StudioToolMode,
+    artCurX: Float,
+    artCurY: Float,
+    deltaArtX: Float,
+    deltaArtY: Float,
+    brushRadiusArt: Float,
+  ) {
+    updateSingleElementLive(elementId) { el ->
+      val pathEl = el as? VectorPathElement ?: return@updateSingleElementLive el
+      if (pathEl.nodes.isEmpty() || !pathEl.compoundSvgPath.isNullOrBlank()) return@updateSingleElementLive el
+
+      val cx = pathEl.x + pathEl.width / 2f
+      val cy = pathEl.y + pathEl.height / 2f
+      val radNeg = Math.toRadians((-pathEl.rotationDeg).toDouble())
+      val cosR = cos(radNeg).toFloat()
+      val sinR = sin(radNeg).toFloat()
+
+      val dcx = artCurX - cx
+      val dcy = artCurY - cy
+      val brushLocalX = cx + (dcx * cosR - dcy * sinR)
+      val brushLocalY = cy + (dcx * sinR + dcy * cosR)
+      val deltaLocalX = deltaArtX * cosR - deltaArtY * sinR
+      val deltaLocalY = deltaArtX * sinR + deltaArtY * cosR
+
+      val w = pathEl.width.coerceAtLeast(1f)
+      val h = pathEl.height.coerceAtLeast(1f)
+      val r = brushRadiusArt.coerceAtLeast(24f)
+
+      val deformed =
+        pathEl.nodes.mapIndexed { idx, n ->
+          val nx = pathEl.x + n.xFraction * w
+          val ny = pathEl.y + n.yFraction * h
+          val rx = nx - brushLocalX
+          val ry = ny - brushLocalY
+          val dist = sqrt(rx * rx + ry * ry)
+          if (dist >= r) {
+            n
+          } else {
+            val falloff = (1f - dist / r)
+            val weight = falloff * falloff
+            val invD = if (dist > 0.001f) 1f / dist else 0f
+            val ux = if (dist > 0.001f) rx * invD else 1f
+            val uy = if (dist > 0.001f) ry * invD else 0f
+
+            var newAbsX = nx
+            var newAbsY = ny
+            var hInX = n.handleInDx * w
+            var hInY = n.handleInDy * h
+            var hOutX = n.handleOutDx * w
+            var hOutY = n.handleOutDy * h
+            var nextSmooth = n.isSmooth
+
+            when (mode) {
+              StudioToolMode.WARP_TOOL -> {
+                newAbsX += deltaLocalX * weight * 0.9f
+                newAbsY += deltaLocalY * weight * 0.9f
+              }
+              StudioToolMode.TWIRL_TOOL -> {
+                val angleRad = weight * 0.20f
+                val c = cos(angleRad)
+                val s = sin(angleRad)
+                newAbsX = brushLocalX + (rx * c - ry * s)
+                newAbsY = brushLocalY + (rx * s + ry * c)
+                val oldHInX = hInX
+                val oldHInY = hInY
+                val oldHOutX = hOutX
+                val oldHOutY = hOutY
+                hInX = oldHInX * c - oldHInY * s
+                hInY = oldHInX * s + oldHInY * c
+                hOutX = oldHOutX * c - oldHOutY * s
+                hOutY = oldHOutX * s + oldHOutY * c
+              }
+              StudioToolMode.PUCKER_TOOL -> {
+                newAbsX -= rx * weight * 0.14f
+                newAbsY -= ry * weight * 0.14f
+              }
+              StudioToolMode.BLOAT_TOOL -> {
+                newAbsX += ux * r * weight * 0.12f
+                newAbsY += uy * r * weight * 0.12f
+              }
+              StudioToolMode.SCALLOP_TOOL -> {
+                val ang = kotlin.math.atan2(ry, rx)
+                val wave = kotlin.math.abs(sin(ang * 4f)) * r * weight * 0.12f
+                newAbsX -= ux * wave
+                newAbsY -= uy * wave
+              }
+              StudioToolMode.CRYSTALLIZE_TOOL -> {
+                val spike = if (idx % 2 == 0) 1f else -0.75f
+                newAbsX += ux * r * weight * 0.14f * spike
+                newAbsY += uy * r * weight * 0.14f * spike
+                hInX = 0f
+                hInY = 0f
+                hOutX = 0f
+                hOutY = 0f
+                nextSmooth = false
+              }
+              StudioToolMode.WRINKLE_TOOL -> {
+                val jitterX = sin(idx * 2.3f + dist * 0.15f) * r * weight * 0.08f
+                val jitterY = cos(idx * 1.9f + dist * 0.15f) * r * weight * 0.08f
+                newAbsX += jitterX
+                newAbsY += jitterY
+              }
+              else -> Unit
+            }
+
+            n.copy(
+              xFraction = (newAbsX - pathEl.x) / w,
+              yFraction = (newAbsY - pathEl.y) / h,
+              handleInDx = hInX / w,
+              handleInDy = hInY / h,
+              handleOutDx = hOutX / w,
+              handleOutDy = hOutY / h,
+              isSmooth = nextSmooth,
+            )
+          }
+        }
+      val nextPath = pathEl.copy(nodes = deformed)
+      if (abs(pathEl.rotationDeg) < 0.05f) tightlyNormalizedVectorPath(nextPath) else nextPath
     }
   }
 
@@ -1800,7 +3001,8 @@ class EditorViewModel(
       val updated = pathEl.nodes.toMutableList()
       val target = updated[nodeIndex]
       updated[nodeIndex] = target.copy(xFraction = fx, yFraction = fy)
-      pathEl.copy(nodes = updated)
+      val nextPath = pathEl.copy(nodes = updated)
+      if (abs(pathEl.rotationDeg) < 0.05f) tightlyNormalizedVectorPath(nextPath) else nextPath
     }
   }
 
@@ -1828,54 +3030,78 @@ class EditorViewModel(
             node.copy(handleInDx = dxFrac, handleInDy = dyFrac)
           }
         }
-      pathEl.copy(nodes = updated)
+      val nextPath = pathEl.copy(nodes = updated)
+      if (abs(pathEl.rotationDeg) < 0.05f) tightlyNormalizedVectorPath(nextPath) else nextPath
     }
   }
 
   fun commitVectorNodeGesture(elementId: String) {
-    // Re-normalize element bounding box if dragged nodes moved outside [0..1]
     val doc = _uiState.value.design
     val pathEl = doc?.activePage?.elements?.firstOrNull { it.id == elementId } as? VectorPathElement
     if (pathEl != null && pathEl.nodes.isNotEmpty()) {
-      val absNodes =
-        pathEl.nodes.map { n ->
-          val ax = pathEl.x + n.xFraction * pathEl.width
-          val ay = pathEl.y + n.yFraction * pathEl.height
-          val inDx = n.handleInDx * pathEl.width
-          val inDy = n.handleInDy * pathEl.height
-          val outDx = n.handleOutDx * pathEl.width
-          val outDy = n.handleOutDy * pathEl.height
-          DraftVectorNode(ax, ay, inDx, inDy, outDx, outDy, n.isSmooth)
-        }
-      val minX = absNodes.minOf { it.x }
-      val minY = absNodes.minOf { it.y }
-      val maxX = absNodes.maxOf { it.x }
-      val maxY = absNodes.maxOf { it.y }
-      val newW = (maxX - minX).coerceAtLeast(24f)
-      val newH = (maxY - minY).coerceAtLeast(24f)
-      val renormalized =
-        absNodes.map { d ->
-          VectorAnchorNode(
-            xFraction = (d.x - minX) / newW,
-            yFraction = (d.y - minY) / newH,
-            handleInDx = d.handleInDx / newW,
-            handleInDy = d.handleInDy / newH,
-            handleOutDx = d.handleOutDx / newW,
-            handleOutDy = d.handleOutDy / newH,
-            isSmooth = d.isSmooth,
-          )
-        }
       updateSingleElementLive(elementId) {
-        (it as? VectorPathElement)?.copy(
-          x = minX,
-          y = minY,
-          width = newW,
-          height = newH,
-          nodes = renormalized,
-        ) ?: it
+        (it as? VectorPathElement)?.let(::tightlyNormalizedVectorPath) ?: it
       }
     }
     commitElementGesture()
+  }
+
+  private fun tightlyNormalizedVectorPath(pathEl: VectorPathElement): VectorPathElement {
+    if (pathEl.nodes.isEmpty() || !pathEl.compoundSvgPath.isNullOrBlank()) return pathEl
+    val absNodes =
+      pathEl.nodes.map { n ->
+        n.copy(
+          xFraction = pathEl.x + n.xFraction * pathEl.width,
+          yFraction = pathEl.y + n.yFraction * pathEl.height,
+          handleInDx = n.handleInDx * pathEl.width,
+          handleInDy = n.handleInDy * pathEl.height,
+          handleOutDx = n.handleOutDx * pathEl.width,
+          handleOutDy = n.handleOutDy * pathEl.height,
+        )
+      }
+    val tight = TightShapeGeometry.computeTightAnchorBounds(absNodes, pathEl.isClosed)
+    val spanX = tight[2] - tight[0]
+    val spanY = tight[3] - tight[1]
+    val newW = spanX.coerceAtLeast(24f)
+    val newH = spanY.coerceAtLeast(24f)
+    val effMinX = if (spanX < 24f) (tight[0] + tight[2]) / 2f - newW / 2f else tight[0]
+    val effMinY = if (spanY < 24f) (tight[1] + tight[3]) / 2f - newH / 2f else tight[1]
+    val newLocalCx = effMinX + newW / 2f
+    val newLocalCy = effMinY + newH / 2f
+    val oldCx = pathEl.x + pathEl.width / 2f
+    val oldCy = pathEl.y + pathEl.height / 2f
+    val finalX: Float
+    val finalY: Float
+    if (abs(pathEl.rotationDeg) > 0.01f) {
+      val dcx = newLocalCx - oldCx
+      val dcy = newLocalCy - oldCy
+      val rad = Math.toRadians(pathEl.rotationDeg.toDouble())
+      val worldCx = oldCx + (dcx * cos(rad) - dcy * sin(rad)).toFloat()
+      val worldCy = oldCy + (dcx * sin(rad) + dcy * cos(rad)).toFloat()
+      finalX = worldCx - newW / 2f
+      finalY = worldCy - newH / 2f
+    } else {
+      finalX = effMinX
+      finalY = effMinY
+    }
+    val renormalized =
+      absNodes.map { d ->
+        d.copy(
+          xFraction = (d.xFraction - effMinX) / newW,
+          yFraction = (d.yFraction - effMinY) / newH,
+          handleInDx = d.handleInDx / newW,
+          handleInDy = d.handleInDy / newH,
+          handleOutDx = d.handleOutDx / newW,
+          handleOutDy = d.handleOutDy / newH,
+        )
+      }
+    return pathEl.copy(
+      x = finalX,
+      y = finalY,
+      width = newW,
+      height = newH,
+      nodes = renormalized,
+    )
   }
 
   fun toggleSelectedVectorNodeSmooth() {
@@ -1886,12 +3112,12 @@ class EditorViewModel(
     val cur = list[idx]
     if (cur.isSmooth) {
       list[idx] = cur.copy(isSmooth = false, handleInDx = 0f, handleInDy = 0f, handleOutDx = 0f, handleOutDy = 0f)
-      updateSelectedVectorPath { it.copy(nodes = list) }
+      updateSelectedVectorPath { tightlyNormalizedVectorPath(it.copy(nodes = list)) }
     } else {
       list[idx] = cur.copy(isSmooth = true)
       val recomputed = recomputeCurvatureHandles(list, pathEl.isClosed)
       list[idx] = recomputed[idx]
-      updateSelectedVectorPath { it.copy(nodes = list) }
+      updateSelectedVectorPath { tightlyNormalizedVectorPath(it.copy(nodes = list)) }
     }
   }
 
@@ -1909,7 +3135,7 @@ class EditorViewModel(
     )
     val updated = pathEl.nodes.toMutableList().apply { add(idx + 1, mid) }
     val finalNodes = if (mid.isSmooth) recomputeCurvatureHandles(updated, pathEl.isClosed) else updated
-    updateSelectedVectorPath { it.copy(nodes = finalNodes) }
+    updateSelectedVectorPath { tightlyNormalizedVectorPath(it.copy(nodes = finalNodes)) }
     _uiState.update { it.copy(selectedVectorNodeIndex = idx + 1) }
   }
 
@@ -1918,16 +3144,18 @@ class EditorViewModel(
     if (pathEl.nodes.size <= 2) return
     val idx = (_uiState.value.selectedVectorNodeIndex ?: pathEl.nodes.lastIndex).coerceIn(0, pathEl.nodes.lastIndex)
     val updated = pathEl.nodes.toMutableList().apply { removeAt(idx) }
-    updateSelectedVectorPath { it.copy(nodes = updated) }
+    updateSelectedVectorPath { tightlyNormalizedVectorPath(it.copy(nodes = updated)) }
     _uiState.update { it.copy(selectedVectorNodeIndex = (idx - 1).coerceAtLeast(0)) }
   }
 
   fun toggleSelectedVectorPathClosed() {
     updateSelectedVectorPath {
       val nextClosed = !it.isClosed
-      it.copy(
-        isClosed = nextClosed,
-        fillColorHex = if (nextClosed) it.fillColorHex ?: "#CBD5E1" else null,
+      tightlyNormalizedVectorPath(
+        it.copy(
+          isClosed = nextClosed,
+          fillColorHex = if (nextClosed) it.fillColorHex ?: "#B4B4B4" else null,
+        )
       )
     }
   }
@@ -1970,49 +3198,52 @@ class EditorViewModel(
       else emptyList()
     val effectiveStart = normalizedStops.firstOrNull() ?: startHex
     val effectiveEnd = normalizedStops.lastOrNull() ?: endHex
-    when (val sel = _uiState.value.primarySelected) {
-      is ShapeElement ->
-        updateSelectedShape {
-          it.copy(
-            fillColorHex = effectiveStart ?: it.fillColorHex,
-            gradientHexEnd = effectiveEnd,
-            gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-            gradientAngleDeg = angleDeg ?: it.gradientAngleDeg,
-            isRadialGradient = isRadial,
-          )
-        }
-      is VectorPathElement ->
-        updateSelectedVectorPath {
-          it.copy(
-            isClosed = true,
-            fillColorHex = effectiveStart ?: it.fillColorHex ?: "#4F46E5",
-            gradientHexEnd = effectiveEnd,
-            gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-            gradientAngleDeg = angleDeg ?: it.gradientAngleDeg,
-            isRadialGradient = isRadial,
-          )
-        }
-      is TextElement ->
-        updateSelectedText {
-          it.copy(
-            colorHex = effectiveStart ?: it.colorHex,
-            gradientHexEnd = effectiveEnd,
-            gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-            gradientAngleDeg = angleDeg ?: it.gradientAngleDeg,
-            isRadialGradient = isRadial,
-          )
-        }
-      is VectorIconElement ->
-        updateSelectedVectorIcon {
-          it.copy(
-            fillColorHex = effectiveStart ?: it.fillColorHex,
-            gradientHexEnd = effectiveEnd,
-            gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-            gradientAngleDeg = angleDeg ?: it.gradientAngleDeg,
-            isRadialGradient = isRadial,
-          )
-        }
-      else -> Unit
+    val ids = _uiState.value.selectedIds
+    if (ids.isEmpty()) return
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id !in ids || el.isLocked) el
+            else when (el) {
+              is ShapeElement ->
+                el.copy(
+                  fillColorHex = effectiveStart ?: el.fillColorHex,
+                  gradientHexEnd = effectiveEnd,
+                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
+                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
+                  isRadialGradient = isRadial,
+                )
+              is VectorPathElement ->
+                el.copy(
+                  isClosed = true,
+                  fillColorHex = effectiveStart ?: el.fillColorHex ?: "#4F46E5",
+                  gradientHexEnd = effectiveEnd,
+                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
+                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
+                  isRadialGradient = isRadial,
+                )
+              is TextElement ->
+                el.copy(
+                  colorHex = effectiveStart ?: el.colorHex,
+                  gradientHexEnd = effectiveEnd,
+                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
+                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
+                  isRadialGradient = isRadial,
+                )
+              is VectorIconElement ->
+                el.copy(
+                  fillColorHex = effectiveStart ?: el.fillColorHex,
+                  gradientHexEnd = effectiveEnd,
+                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
+                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
+                  isRadialGradient = isRadial,
+                )
+              else -> el
+            }
+          }
+        )
+      }
     }
   }
 
@@ -2034,12 +3265,25 @@ class EditorViewModel(
   fun updateSelectedText(transform: (TextElement) -> TextElement) {
     val ids = _uiState.value.selectedIds
     if (ids.isEmpty()) return
+    val ctx = appContext
     commitMutation { doc ->
+      val maxFont = TextMetricsHelper.maxFontSizeForArtboard(doc.widthPx, doc.heightPx)
       doc.updateActivePage { p ->
         p.copy(
           elements =
             p.elements.map { el ->
-              if (el.id in ids && el is TextElement && !el.isLocked) transform(el) else el
+              if (el.id in ids && el is TextElement && !el.isLocked) {
+                val raw = transform(el)
+                val clamped =
+                  if (raw.fontSizeSp < TextMetricsHelper.MIN_FONT_SIZE_SP || raw.fontSizeSp > maxFont) {
+                    raw.copy(fontSizeSp = raw.fontSizeSp.coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFont))
+                  } else raw
+                if (!clamped.isTextBox && ctx != null && TextMetricsHelper.metricsAffectingChanged(el, clamped)) {
+                  TextMetricsHelper.fitPointText(ctx, clamped)
+                } else {
+                  clamped
+                }
+              } else el
             }
         )
       }
@@ -2711,6 +3955,76 @@ class EditorViewModel(
     }
   }
 
+  fun copySelectedStyle() {
+    val primary = _uiState.value.primarySelected ?: return
+    copiedStyleElement = primary
+    _uiState.update { it.copy(canPasteStyle = true, messageBanner = "Style copied") }
+  }
+
+  fun pasteSelectedStyle() {
+    val styleSrc = copiedStyleElement ?: return
+    val ids = _uiState.value.selectedIds
+    if (ids.isEmpty()) return
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements =
+            page.elements.map { target ->
+              if (target.id !in ids || target.isLocked) target
+              else when {
+                target is TextElement && styleSrc is TextElement ->
+                  target.copy(
+                    fontFamilyKey = styleSrc.fontFamilyKey,
+                    fontSizeSp = styleSrc.fontSizeSp,
+                    colorHex = styleSrc.colorHex,
+                    gradientHexEnd = styleSrc.gradientHexEnd,
+                    gradientStopsHex = styleSrc.gradientStopsHex,
+                    gradientAngleDeg = styleSrc.gradientAngleDeg,
+                    isRadialGradient = styleSrc.isRadialGradient,
+                    isBold = styleSrc.isBold,
+                    isItalic = styleSrc.isItalic,
+                    isUnderline = styleSrc.isUnderline,
+                    isStrikethrough = styleSrc.isStrikethrough,
+                    isUppercase = styleSrc.isUppercase,
+                    textAlign = styleSrc.textAlign,
+                    lineHeightMultiplier = styleSrc.lineHeightMultiplier,
+                    letterSpacingEm = styleSrc.letterSpacingEm,
+                    effect = styleSrc.effect,
+                    backgroundColorHex = styleSrc.backgroundColorHex,
+                    backgroundCornerRadiusDp = styleSrc.backgroundCornerRadiusDp,
+                    strokeColorHex = styleSrc.strokeColorHex,
+                    strokeWidthDp = styleSrc.strokeWidthDp,
+                    verticalAnchor = styleSrc.verticalAnchor,
+                    textPosition = styleSrc.textPosition,
+                    curveDegrees = styleSrc.curveDegrees,
+                    opacity = styleSrc.opacity,
+                    blendMode = styleSrc.blendMode,
+                  )
+                target is ShapeElement && styleSrc is ShapeElement ->
+                  target.copy(
+                    fillColorHex = styleSrc.fillColorHex,
+                    gradientHexEnd = styleSrc.gradientHexEnd,
+                    gradientStopsHex = styleSrc.gradientStopsHex,
+                    gradientAngleDeg = styleSrc.gradientAngleDeg,
+                    isRadialGradient = styleSrc.isRadialGradient,
+                    strokeColorHex = styleSrc.strokeColorHex,
+                    strokeWidthDp = styleSrc.strokeWidthDp,
+                    strokeStyle = styleSrc.strokeStyle,
+                    cornerRadiusDp = styleSrc.cornerRadiusDp,
+                    effect = styleSrc.effect,
+                    opacity = styleSrc.opacity,
+                    blendMode = styleSrc.blendMode,
+                  )
+                else ->
+                  target.withOpacity(styleSrc.opacity).withBlendMode(styleSrc.blendMode)
+              }
+            }
+        )
+      }
+    }
+    _uiState.update { it.copy(messageBanner = "Style pasted") }
+  }
+
   fun groupSelected() {
     val ids = _uiState.value.selectedIds
     if (ids.size < 2) return
@@ -2761,6 +4075,36 @@ class EditorViewModel(
     commitMutation { doc ->
       doc.updateActivePage { p ->
         p.copy(elements = p.elements.filterNot { it.id in ids && !it.isLocked })
+      }
+    }
+    _uiState.update { it.copy(selectedIds = emptySet(), activeContextSheet = null) }
+  }
+
+  fun cutSelected() {
+    if (_uiState.value.selectedIds.isEmpty()) return
+    copySelected()
+    deleteSelected()
+  }
+
+  fun selectAllElements() {
+    val elements = _uiState.value.design?.activePage?.elements ?: return
+    val ids = elements.filter { it.isVisible && !it.isLocked }.map { it.id }.toSet()
+    if (ids.isEmpty()) return
+    _uiState.update { it.copy(selectedIds = ids, multiSelectMode = ids.size > 1) }
+  }
+
+  fun toggleHideSelected() {
+    val ids = _uiState.value.selectedIds
+    if (ids.isEmpty()) return
+    commitMutation { doc ->
+      doc.updateActivePage { p ->
+        val anyVisible = p.elements.any { it.id in ids && it.isVisible }
+        p.copy(
+          elements =
+            p.elements.map { el ->
+              if (el.id in ids) el.withVisibility(!anyVisible) else el
+            }
+        )
       }
     }
     _uiState.update { it.copy(selectedIds = emptySet(), activeContextSheet = null) }
@@ -2945,13 +4289,40 @@ class EditorViewModel(
 
   fun createNewBlankDesign(onCreated: (String) -> Unit) {
     val cur = _uiState.value.design
+    createCustomBlankDesign(
+      title = "Untitled design",
+      presetName = cur?.presetName ?: "Instagram Post",
+      widthPx = cur?.widthPx ?: 1080,
+      heightPx = cur?.heightPx ?: 1080,
+      backgroundColorHex = "#FFFFFF",
+      onCreated = onCreated,
+    )
+  }
+
+  fun createCustomBlankDesign(
+    title: String,
+    presetName: String,
+    widthPx: Int,
+    heightPx: Int,
+    backgroundColorHex: String = "#FFFFFF",
+    onCreated: (String) -> Unit,
+  ) {
+    val page =
+      DesignPage(
+        id = newId(),
+        name = "Page 1",
+        backgroundColorHex = backgroundColorHex.ifBlank { "#FFFFFF" },
+      )
     val newDoc =
       DesignDocument(
         id = newId(),
-        title = "Untitled design",
-        presetName = cur?.presetName ?: "Instagram Post",
-        widthPx = cur?.widthPx ?: 1080,
-        heightPx = cur?.heightPx ?: 1080,
+        title = title.trim().ifEmpty { "Custom Artboard" },
+        presetName = presetName.trim().ifEmpty { "Custom" },
+        widthPx = widthPx.coerceIn(50, 8000),
+        heightPx = heightPx.coerceIn(50, 8000),
+        activePageId = page.id,
+        pages = listOf(page),
+        elementCount = 0,
       )
     viewModelScope.launch {
       repository.createDesign(newDoc).onSuccess { id -> onCreated(id) }
@@ -2995,7 +4366,10 @@ class EditorViewModel(
               when {
                 el is TextElement && el.text.contains(find, ignoreCase = true) -> {
                   replacedCount++
-                  el.copy(text = el.text.replace(find, replace, ignoreCase = true))
+                  val updated = el.copy(text = el.text.replace(find, replace, ignoreCase = true))
+                  val ctx = appContext
+                  if (!updated.isTextBox && ctx != null) TextMetricsHelper.fitPointText(ctx, updated)
+                  else updated
                 }
                 el is ShapeElement && el.labelText.contains(find, ignoreCase = true) -> {
                   replacedCount++
@@ -3031,52 +4405,68 @@ class EditorViewModel(
     qualityOption: ExportQualityOption,
     transparentBackground: Boolean,
     saveSettings: Boolean,
+    customFileName: String? = null,
     onCompleted: ((ExportResult) -> Unit)? = null,
   ) {
     val doc = _uiState.value.design ?: return
     if (_uiState.value.isExporting) return
-    viewModelScope.launch {
-      if (saveSettings) {
+    exportJob?.cancel()
+    val scaleLabel =
+      if (scaleMultiplier == scaleMultiplier.toInt().toFloat()) "${scaleMultiplier.toInt()}x"
+      else "${"%.1f".format(scaleMultiplier)}x"
+    val taskLabel = "Exporting ${format.title} · $scaleLabel (300 DPI)…"
+    exportJob =
+      viewModelScope.launch {
+        if (saveSettings) {
+          _uiState.update {
+            it.copy(
+              savedExportFormat = format,
+              savedExportScale = scaleMultiplier,
+              savedExportQuality = qualityOption,
+              savedTransparentBg = transparentBackground,
+            )
+          }
+        }
         _uiState.update {
-          it.copy(
-            savedExportFormat = format,
-            savedExportScale = scaleMultiplier,
-            savedExportQuality = qualityOption,
-            savedTransparentBg = transparentBackground,
+          it.copy(isExporting = true, activeTaskLabel = taskLabel, messageBanner = null)
+        }
+        try {
+          ArtboardExportEngine.exportDesign(
+            context = context,
+            design = doc,
+            format = format,
+            scaleMultiplier = scaleMultiplier,
+            qualityOption = qualityOption,
+            transparentBackground = transparentBackground,
+            customFileName = customFileName,
           )
+            .onSuccess { res ->
+              val updatedDoc = doc.copy(exportCount = doc.exportCount + 1)
+              _uiState.update {
+                it.copy(
+                  design = updatedDoc,
+                  isExporting = false,
+                  activeTaskLabel = null,
+                  latestExport = res,
+                  messageBanner = "Saved ${format.title} (${res.fileName}) to Gallery / Downloads",
+                )
+              }
+              scheduleAutosave(updatedDoc)
+              onCompleted?.invoke(res)
+            }
+            .onFailure { err ->
+              _uiState.update {
+                it.copy(
+                  isExporting = false,
+                  activeTaskLabel = null,
+                  messageBanner = err.localizedMessage ?: "Export failed.",
+                )
+              }
+            }
+        } catch (_: CancellationException) {
+          _uiState.update { it.copy(isExporting = false, activeTaskLabel = null) }
         }
       }
-      _uiState.update { it.copy(isExporting = true, messageBanner = null) }
-      ArtboardExportEngine.exportDesign(
-        context = context,
-        design = doc,
-        format = format,
-        scaleMultiplier = scaleMultiplier,
-        qualityOption = qualityOption,
-        transparentBackground = transparentBackground,
-      )
-        .onSuccess { res ->
-          val updatedDoc = doc.copy(exportCount = doc.exportCount + 1)
-          _uiState.update {
-            it.copy(
-              design = updatedDoc,
-              isExporting = false,
-              latestExport = res,
-              messageBanner = "Saved ${format.title} (${res.fileName}) to Gallery / Downloads",
-            )
-          }
-          scheduleAutosave(updatedDoc)
-          onCompleted?.invoke(res)
-        }
-        .onFailure { err ->
-          _uiState.update {
-            it.copy(
-              isExporting = false,
-              messageBanner = err.localizedMessage ?: "Export failed.",
-            )
-          }
-        }
-    }
   }
 
   fun quickDownloadPngToGallery(context: Context) {
@@ -3088,6 +4478,178 @@ class EditorViewModel(
       transparentBackground = false,
       saveSettings = false,
     )
+  }
+
+  fun importVectorFileToCanvas(context: Context, uri: Uri) {
+    val doc = _uiState.value.design ?: return
+    importJob?.cancel()
+    importJob =
+      viewModelScope.launch {
+        _uiState.update {
+          it.copy(isImporting = true, activeTaskLabel = "Importing SVG / EPS / PDF…", messageBanner = null)
+        }
+        try {
+          VectorFileImporter.importVectorFile(context, uri)
+            .onSuccess { imported ->
+              val srcPage = imported.pages.firstOrNull()
+              val rawEls = srcPage?.elements.orEmpty()
+              if (rawEls.isEmpty()) {
+                _uiState.update {
+                  it.copy(isImporting = false, activeTaskLabel = null, messageBanner = "No layers found in file.")
+                }
+                return@onSuccess
+              }
+              val scale =
+                if (imported.widthPx != doc.widthPx || imported.heightPx != doc.heightPx) {
+                  min(
+                    doc.widthPx.toFloat() / imported.widthPx.coerceAtLeast(1),
+                    doc.heightPx.toFloat() / imported.heightPx.coerceAtLeast(1),
+                  ).coerceAtMost(1f)
+                } else 1f
+              val offsetX = (doc.widthPx - imported.widthPx * scale) / 2f
+              val offsetY = (doc.heightPx - imported.heightPx * scale) / 2f
+              val placed =
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                  val groupMap = mutableMapOf<String, String>()
+                  rawEls.map { el ->
+                    val nx = el.x * scale + offsetX
+                    val ny = el.y * scale + offsetY
+                    val nw = (el.width * scale).coerceAtLeast(12f)
+                    val nh = (el.height * scale).coerceAtLeast(12f)
+                    val freshId = newId()
+                    val freshGroup = el.groupId?.let { gid -> groupMap.getOrPut(gid) { newId() } }
+                    val resized = el.withBounds(nx, ny, nw, nh, el.rotationDeg)
+                    when (resized) {
+                      is ShapeElement -> resized.copy(id = freshId, groupId = freshGroup)
+                      is TextElement ->
+                        resized.copy(
+                          id = freshId,
+                          groupId = freshGroup,
+                          fontSizeSp = (resized.fontSizeSp * scale).coerceAtLeast(8f),
+                        )
+                      is ImageElement -> resized.copy(id = freshId, groupId = freshGroup)
+                      is DrawStrokeElement -> resized.copy(id = freshId, groupId = freshGroup)
+                      is TableElement -> resized.copy(id = freshId, groupId = freshGroup)
+                      is VectorPathElement -> resized.copy(id = freshId, groupId = freshGroup)
+                      is VectorIconElement -> resized.copy(id = freshId, groupId = freshGroup)
+                    }
+                  }
+                }
+              commitMutation { current ->
+                current.updateActivePage { page ->
+                  page.copy(elements = page.elements + placed)
+                }
+              }
+              _uiState.update {
+                it.copy(
+                  isImporting = false,
+                  activeTaskLabel = null,
+                  selectedIds = placed.map { el -> el.id }.toSet(),
+                  messageBanner =
+                    if (imported.restoredLossless) "Restored ${placed.size} editable layers (100% lossless)"
+                    else "Imported ${placed.size} layers from ${imported.title}",
+                )
+              }
+            }
+            .onFailure { err ->
+              _uiState.update {
+                it.copy(
+                  isImporting = false,
+                  activeTaskLabel = null,
+                  messageBanner = err.localizedMessage ?: "Failed to import SVG / EPS / PDF file.",
+                )
+              }
+            }
+        } catch (_: CancellationException) {
+          _uiState.update { it.copy(isImporting = false, activeTaskLabel = null) }
+        }
+      }
+  }
+
+  fun importVectorFileAsNewDesign(context: Context, uri: Uri, onCreated: (String) -> Unit) {
+    importJob?.cancel()
+    importJob =
+      viewModelScope.launch {
+        _uiState.update {
+          it.copy(isImporting = true, activeTaskLabel = "Opening SVG / EPS…", messageBanner = null)
+        }
+        try {
+          VectorFileImporter.importVectorFile(context, uri)
+            .onSuccess { imported ->
+              val pages = imported.pages.ifEmpty { listOf(DesignPage()) }
+              val totalEls = pages.sumOf { it.elements.size }
+              val newDoc =
+                DesignDocument(
+                  id = newId(),
+                  title = imported.title,
+                  presetName = "Imported Vector",
+                  widthPx = imported.widthPx,
+                  heightPx = imported.heightPx,
+                  activePageId = pages.first().id,
+                  pages = pages,
+                  elementCount = totalEls,
+                )
+              repository.createDesign(newDoc)
+                .onSuccess { createdId ->
+                  _uiState.update {
+                    it.copy(
+                      isImporting = false,
+                      activeTaskLabel = null,
+                      messageBanner =
+                        if (imported.restoredLossless) "Opened ${imported.title} losslessly"
+                        else "Opened ${imported.title} as editable vector design",
+                    )
+                  }
+                  onCreated(createdId)
+                }
+                .onFailure { err ->
+                  _uiState.update {
+                    it.copy(
+                      isImporting = false,
+                      activeTaskLabel = null,
+                      messageBanner = err.localizedMessage ?: "Could not save imported design.",
+                    )
+                  }
+                }
+            }
+            .onFailure { err ->
+              _uiState.update {
+                it.copy(
+                  isImporting = false,
+                  activeTaskLabel = null,
+                  messageBanner = err.localizedMessage ?: "Failed to open SVG / EPS file.",
+                )
+              }
+            }
+        } catch (_: CancellationException) {
+          _uiState.update { it.copy(isImporting = false, activeTaskLabel = null) }
+        }
+      }
+  }
+
+  fun cancelBackgroundTask() {
+    val hadActive = _uiState.value.isExporting || _uiState.value.isImporting
+    exportJob?.cancel()
+    importJob?.cancel()
+    exportJob = null
+    importJob = null
+    if (hadActive) {
+      _uiState.update {
+        it.copy(
+          isExporting = false,
+          isImporting = false,
+          activeTaskLabel = null,
+          messageBanner = "Cancelled",
+        )
+      }
+    }
+  }
+
+  override fun onCleared() {
+    autosaveJob?.cancel()
+    exportJob?.cancel()
+    importJob?.cancel()
+    super.onCleared()
   }
 
   fun clearMessageBanner() {

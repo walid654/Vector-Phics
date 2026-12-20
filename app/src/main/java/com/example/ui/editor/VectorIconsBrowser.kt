@@ -56,6 +56,9 @@ import com.example.data.catalog.VectorIconEntry
 import com.example.data.catalog.VectorIconLibrary
 import com.example.model.parseHexColor
 import com.example.ui.components.drawVectorIconPrimitives
+import com.example.ui.theme.IndigoBorder
+import com.example.ui.theme.IndigoCard
+import com.example.ui.theme.IndigoDeep
 import com.example.ui.theme.IndigoPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -291,14 +294,11 @@ private fun VectorCategoryCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val primary = remember(category) { parseHexColor(category.primaryHex) }
-  val secondary = remember(category) { parseHexColor(category.secondaryHex) }
-
   Card(
     onClick = onClick,
     shape = RoundedCornerShape(16.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)),
-    modifier = modifier.defaultMinSize(minHeight = 48.dp),
+    colors = CardDefaults.cardColors(containerColor = Color(0xFFF3F4F6)),
+    modifier = modifier.defaultMinSize(minHeight = 48.dp).border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(16.dp)),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().padding(10.dp),
@@ -309,12 +309,12 @@ private fun VectorCategoryCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        val cardBrush = remember(primary, secondary) { Brush.linearGradient(listOf(primary, secondary)) }
         Box(
           modifier =
             Modifier.size(44.dp)
               .clip(RoundedCornerShape(12.dp))
-              .background(cardBrush)
+              .background(IndigoCard)
+              .border(1.dp, IndigoBorder, RoundedCornerShape(12.dp))
               .padding(6.dp),
         ) {
           if (previewEntries.isNotEmpty()) {
@@ -328,12 +328,12 @@ private fun VectorCategoryCard(
               ) {
                 previewEntries.getOrNull(0)?.let { e ->
                   Canvas(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    drawVectorIconPrimitives(e.primitives, Color.White, strokeWidthScale = 1.1f)
+                    drawVectorIconPrimitives(e.primitives, IndigoDeep, strokeWidthScale = 1.1f)
                   }
                 }
                 previewEntries.getOrNull(1)?.let { e ->
                   Canvas(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    drawVectorIconPrimitives(e.primitives, Color.White, strokeWidthScale = 1.1f)
+                    drawVectorIconPrimitives(e.primitives, IndigoDeep, strokeWidthScale = 1.1f)
                   }
                 }
               }
@@ -343,18 +343,18 @@ private fun VectorCategoryCard(
               ) {
                 previewEntries.getOrNull(2)?.let { e ->
                   Canvas(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    drawVectorIconPrimitives(e.primitives, Color.White, strokeWidthScale = 1.1f)
+                    drawVectorIconPrimitives(e.primitives, IndigoDeep, strokeWidthScale = 1.1f)
                   }
                 }
                 previewEntries.getOrNull(3)?.let { e ->
                   Canvas(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    drawVectorIconPrimitives(e.primitives, Color.White, strokeWidthScale = 1.1f)
+                    drawVectorIconPrimitives(e.primitives, IndigoDeep, strokeWidthScale = 1.1f)
                   }
                 }
               }
             }
           } else {
-            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.align(Alignment.Center))
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = IndigoDeep, modifier = Modifier.align(Alignment.Center))
           }
         }
 

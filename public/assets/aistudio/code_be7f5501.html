@@ -1,0 +1,224 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vectorphics — Text Bottom Sheet</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'electric-indigo': '#6366F1',
+        'indigo-deep': '#4F46E5',
+        'indigo-tint': '#EEF2FF',
+        'indigo-card': '#F5F6FF',
+        'indigo-border': '#E0E7FF',
+        'indigo-soft': '#C7D2FE',
+        'light-primary': '#4F46E5',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#EEF2FF',
+        'light-on-primary-container': '#1E1B4B',
+        'light-surface': '#F3F4F6',
+        'light-surface-container': '#FFFFFF',
+        'light-surface-container-high': '#E5E7EB',
+        'light-on-surface': '#111827',
+        'light-on-surface-variant': '#6A707E',
+        'light-outline': '#D1D5DB',
+        'light-outline-variant': '#E5E7EB',
+        'dark-primary': '#6366F1',
+        'dark-on-primary': '#070707',
+        'dark-primary-container': '#1E2246',
+        'dark-on-primary-container': '#E0E7FF',
+        'dark-surface': '#0B0E17',
+        'dark-surface-container': '#131829',
+        'dark-surface-container-high': '#1C233B',
+        'dark-on-surface': '#F9FAFB',
+        'dark-on-surface-variant': '#9CA3AF',
+        'dark-outline': '#28314D',
+        'dark-outline-variant': '#1E253D',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'bangla': ['"Hind Siliguri"', 'sans-serif'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-lg-mobile': ['20px', { lineHeight: '28px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'bangla-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'bangla-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@500;600&amp;family=Noto+Sans+Bengali:wght@500;600&amp;family=Noto+Serif+Bengali:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .font-noto-sans-bn { font-family: "Noto Sans Bengali", sans-serif; }
+    .font-noto-serif-bn { font-family: "Noto Serif Bengali", serif; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-light-surface relative flex flex-col justify-end overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Background Canvas Editor Peek (Dimmed) -->
+    <div aria-hidden="true" class="absolute inset-0 px-gutter-lg pt-gutter-lg flex flex-col items-center opacity-45 pointer-events-none">
+      <div class="w-full rounded-full bg-light-surface-container border border-light-outline-variant px-gutter-md py-2 flex items-center justify-between">
+        <span class="font-title text-title-sm text-light-on-surface">Social Media Post</span>
+        <span class="px-gutter-md py-1 rounded-full bg-electric-indigo text-light-on-primary font-label text-label-sm">Export</span>
+      </div>
+    </div>
+    <div aria-hidden="true" class="absolute inset-0 bg-dark-surface/25"></div>
+
+    <!-- Rounded White Bottom Sheet -->
+    <section role="dialog" aria-label="Text" class="relative z-10 w-full rounded-t-xl bg-light-surface-container border-t border-light-outline-variant shadow-[0_-8px_32px_rgba(17,24,39,0.12)] px-gutter-lg pt-gutter-md pb-gutter-xl flex flex-col gap-gutter-lg">
+      <!-- Drag Handle -->
+      <div class="w-full flex justify-center">
+        <div class="w-10 h-1 rounded-full bg-light-outline"></div>
+      </div>
+
+      <!-- Header -->
+      <header class="flex items-center justify-between">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Text</h1>
+        <button type="button" aria-label="Close Text sheet" class="w-8 h-8 rounded-full bg-light-surface flex items-center justify-center text-light-on-surface hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <!-- Dual Top Action Buttons -->
+      <div class="grid grid-cols-2 gap-gutter-sm">
+        <button type="button" class="py-gutter-md px-gutter-md rounded-DEFAULT bg-indigo-deep text-light-on-primary flex items-center justify-center gap-gutter-xs hover:bg-electric-indigo transition-colors duration-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">TT</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Add Text</span>
+        </button>
+
+        <button type="button" class="py-gutter-md px-gutter-md rounded-DEFAULT bg-indigo-card border border-electric-indigo text-indigo-deep flex items-center justify-center gap-gutter-xs hover:bg-indigo-tint transition-colors duration-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">T</span>
+          <span data-design-text-token="bangla-md" class="font-bangla text-bangla-md">বাংলা টেক্সট</span>
+        </button>
+      </div>
+
+      <!-- Highlighted Upload Font Card -->
+      <div data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-md bg-indigo-tint border border-indigo-border p-gutter-md flex items-center justify-between gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs min-w-0">
+          <div class="flex flex-wrap items-center gap-gutter-xs">
+            <h2 data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-primary-container whitespace-nowrap">Upload Font</h2>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm bg-light-surface-container text-indigo-deep border border-indigo-border px-2 py-0.5 rounded-full whitespace-nowrap">TTF • OTF • WOFF</span>
+          </div>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-primary-container text-balance">Import downloaded Bangla or English fonts</p>
+        </div>
+        <button type="button" class="shrink-0 px-gutter-md py-gutter-sm rounded-full bg-indigo-deep text-light-on-primary hover:bg-electric-indigo transition-colors duration-state-change">
+          <span data-design-text-token="label-md" class="font-label text-label-md">Upload Font</span>
+        </button>
+      </div>
+
+      <!-- Bangla Typography Section -->
+      <div class="flex flex-col gap-gutter-sm">
+        <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">বাংলা টাইপোগ্রাফি (Bangla Text)</h2>
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" class="w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-surface border border-light-outline-variant hover:border-electric-indigo transition-colors duration-state-change">
+            <span data-design-text-token="bangla-lg" class="font-bangla text-bangla-lg text-light-on-surface">বাংলা হেডিং যোগ করুন (শিরোনাম)</span>
+          </button>
+          <button type="button" class="w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-surface border border-light-outline-variant hover:border-electric-indigo transition-colors duration-state-change">
+            <span data-design-text-token="bangla-md" class="font-bangla text-bangla-md text-light-on-surface">বাংলা উপশিরোনাম যোগ করুন</span>
+          </button>
+          <button type="button" class="w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-surface border border-light-outline-variant hover:border-electric-indigo transition-colors duration-state-change">
+            <span data-design-text-token="bangla-md" class="font-bangla text-bangla-md text-light-on-surface-variant">বাংলা অনুচ্ছেদ (বডি টেক্সট)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bangla Fonts Horizontal Preview Cards -->
+      <div class="flex flex-col gap-gutter-sm">
+        <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">বাংলা ফন্ট সমূহ (Bangla Fonts)</h2>
+        <div class="flex gap-gutter-sm overflow-x-auto no-scrollbar pb-1">
+          <button type="button" class="shrink-0 w-36 rounded-DEFAULT bg-indigo-card border border-electric-indigo p-gutter-sm flex flex-col items-start gap-gutter-xs">
+            <span data-design-text-token="bangla-lg" class="font-bangla text-bangla-lg text-light-on-surface">সোনার বাংলা</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-indigo-deep whitespace-nowrap">Hind Siliguri</span>
+          </button>
+
+          <button type="button" class="shrink-0 w-36 rounded-DEFAULT bg-light-surface border border-light-outline-variant p-gutter-sm flex flex-col items-start gap-gutter-xs hover:border-electric-indigo">
+            <span data-design-text-token="bangla-lg" class="font-noto-sans-bn text-bangla-lg text-light-on-surface">সোনার বাংলা</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">Noto Sans Bengali</span>
+          </button>
+
+          <button type="button" class="shrink-0 w-36 rounded-DEFAULT bg-light-surface border border-light-outline-variant p-gutter-sm flex flex-col items-start gap-gutter-xs hover:border-electric-indigo">
+            <span data-design-text-token="bangla-lg" class="font-noto-serif-bn text-bangla-lg text-light-on-surface">সোনার বাংলা</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">Noto Serif Bengali</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Default English Text Styles -->
+      <div class="flex flex-col gap-gutter-sm">
+        <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Default English text styles</h2>
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" class="w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-surface border border-light-outline-variant hover:border-electric-indigo">
+            <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Add a heading</span>
+          </button>
+          <button type="button" class="w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-surface border border-light-outline-variant hover:border-electric-indigo">
+            <span data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface">Add a subheading</span>
+          </button>
+          <button type="button" class="w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-surface border border-light-outline-variant hover:border-electric-indigo">
+            <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Add a little bit of body text</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+
+</body></html>

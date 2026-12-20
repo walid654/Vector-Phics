@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Vector Phics"
+rootProject.name = "Vectorphic"
 
 include(":app")

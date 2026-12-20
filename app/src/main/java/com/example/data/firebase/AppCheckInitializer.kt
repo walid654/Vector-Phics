@@ -16,14 +16,27 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+fun isFirebaseConfigured(context: Context): Boolean =
+  try {
+    FirebaseApp.getApps(context).isNotEmpty() || FirebaseApp.initializeApp(context) != null
+  } catch (_: Exception) {
+    false
+  }
+
 fun configureAppCheck(context: Context, intent: Intent?) {
   try {
-    if (FirebaseApp.getApps(context).isEmpty()) {
+    val firebaseApp = if (FirebaseApp.getApps(context).isEmpty()) {
       FirebaseApp.initializeApp(context)
+    } else {
+      FirebaseApp.getInstance()
+    }
+    if (firebaseApp == null) {
+      if (BuildConfig.DEBUG) Log.i(TAG, "FirebaseApp is not configured; skipping App Check initialization.")
+      return
     }
 
     if (BuildConfig.DEBUG) {
-      val persistenceKey = FirebaseApp.getInstance().persistenceKey
+      val persistenceKey = firebaseApp.persistenceKey
       val prefs =
         context.getSharedPreferences(
           "$DEBUG_STORE_PREFIX$persistenceKey",
@@ -60,7 +73,6 @@ fun configureAppCheck(context: Context, intent: Intent?) {
       if (!siteKey.isNullOrBlank()) {
         FirebaseAppCheck.getInstance()
           .installAppCheckProviderFactory(RecaptchaAppCheckProviderFactory.getInstance(siteKey))
-        Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
       } else {
         Log.e(TAG, "recaptcha_site_key string resource not found or blank.")
       }

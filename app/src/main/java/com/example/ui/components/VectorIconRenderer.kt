@@ -49,6 +49,17 @@ object VectorIconPathCache {
   private val transformedComposeCache = LruCache<TransformedPathKey, androidx.compose.ui.graphics.Path>(1800)
   private val strokeCache = LruCache<Int, Stroke>(160)
 
+  fun trimCaches(fullClear: Boolean = false) {
+    if (fullClear) {
+      cache.evictAll()
+      transformedComposeCache.evictAll()
+      strokeCache.evictAll()
+    } else {
+      transformedComposeCache.trimToSize(450)
+      strokeCache.trimToSize(64)
+    }
+  }
+
   fun androidPathFor(d: String): Path {
     cache.get(d)?.let { return it }
     val parsed = SvgPathParser.parse(d)
@@ -100,7 +111,7 @@ object VectorIconPathCache {
   }
 }
 
-private const val ICON_VIEWBOX = 24f
+internal const val ICON_VIEWBOX = 24f
 
 fun DrawScope.drawVectorIconElement(
   element: VectorIconElement,

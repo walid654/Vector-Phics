@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -88,12 +90,14 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -104,10 +108,17 @@ import androidx.compose.ui.unit.dp
 import com.example.export.ExportResult
 import com.example.model.CanvasElement
 import com.example.model.DesignDocument
+import com.example.model.ElementAnimation
 import com.example.model.ExportFormat
 import com.example.model.ExportQualityOption
 import com.example.model.ShapeElement
 import com.example.ui.theme.CoralAccent
+import com.example.ui.theme.ElectricIndigo
+import com.example.ui.theme.IndigoDeep
+import com.example.ui.theme.IndigoTint
+import com.example.ui.theme.LocalStudioPalette
+import com.example.ui.theme.StudioIndigo
+import com.example.ui.theme.StudioViolet
 import com.example.ui.theme.TealAccent
 import com.example.ui.theme.TealContainerLight
 import com.example.ui.theme.TealOnContainerLight
@@ -122,6 +133,7 @@ fun FileMenuBottomSheet(
   onDismiss: () -> Unit,
   onRenameClick: () -> Unit,
   onCreateNewDesign: () -> Unit,
+  onAddArtboardPage: () -> Unit = {},
   onUploadFiles: () -> Unit,
   onMakeCopy: () -> Unit,
   onOpenResize: () -> Unit,
@@ -141,13 +153,14 @@ fun FileMenuBottomSheet(
   onOpenAnalytics: () -> Unit,
   onOpenHelp: () -> Unit,
 ) {
+  val palette = LocalStudioPalette.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var expandedSection by remember { mutableStateOf<String?>(null) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = palette.drawerBg,
   ) {
     Column(
       modifier =
@@ -204,7 +217,7 @@ fun FileMenuBottomSheet(
 
       LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
         item {
-          FileRowItem(Icons.Rounded.AddBox, "Create new design") {
+          FileRowItem(Icons.Rounded.AddBox, "Create custom artboard") {
             onDismiss()
             onCreateNewDesign()
           }
@@ -217,7 +230,7 @@ fun FileMenuBottomSheet(
             onMakeCopy()
           }
           // Resize is 100% free (no crown!)
-          FileRowItem(Icons.Rounded.AspectRatio, "Resize") {
+          FileRowItem(Icons.Rounded.AspectRatio, "Resize artboard") {
             onDismiss()
             onOpenResize()
           }
@@ -279,7 +292,7 @@ fun FileMenuBottomSheet(
           FileRowItem(
             icon = if (design.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
             title = if (design.isStarred) "Starred" else "Star",
-            iconTint = if (design.isStarred) Color(0xFFF59E0B) else MaterialTheme.colorScheme.onSurface,
+            iconTint = if (design.isStarred) TealAccent else MaterialTheme.colorScheme.onSurface,
             onClick = onToggleStar,
           )
           FileRowItem(
@@ -451,6 +464,7 @@ fun ShareDesignBottomSheet(
   onQuickSharePng: (String) -> Unit,
   onNotify: (String) -> Unit,
 ) {
+  val palette = LocalStudioPalette.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var personInput by remember { mutableStateOf("") }
   var accessMenuOpen by remember { mutableStateOf(false) }
@@ -458,7 +472,7 @@ fun ShareDesignBottomSheet(
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = palette.drawerBg,
   ) {
     Column(
       modifier =
@@ -668,37 +682,45 @@ fun DownloadOptionsBottomSheet(
   onBack: () -> Unit,
   onOpenShare: () -> Unit = {},
   onDismiss: () -> Unit,
-  onDownload: (ExportFormat, Float, ExportQualityOption, Boolean, Boolean) -> Unit,
+  onDownload: (ExportFormat, Float, ExportQualityOption, Boolean, Boolean, String) -> Unit,
   onShareUri: (Uri, String) -> Unit,
 ) {
+  val palette = LocalStudioPalette.current
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   var selectedFormat by remember { mutableStateOf(uiState.savedExportFormat) }
   var scaleMultiplier by remember { mutableFloatStateOf(uiState.savedExportScale) }
   var qualityOption by remember { mutableStateOf(uiState.savedExportQuality) }
-  var transparentBg by remember { mutableStateOf(uiState.savedTransparentBg) }
+  var transparentBg by remember {
+    mutableStateOf(
+      if (uiState.savedExportFormat == ExportFormat.SVG || uiState.savedExportFormat == ExportFormat.EPS) true
+      else uiState.savedTransparentBg
+    )
+  }
+  var customFileName by remember(design.id) { mutableStateOf(design.title) }
   var saveSettings by remember { mutableStateOf(false) }
 
   val row1Formats = remember {
-    listOf(ExportFormat.PNG, ExportFormat.JPG, ExportFormat.SVG, ExportFormat.PDF)
+    listOf(ExportFormat.PNG, ExportFormat.JPG, ExportFormat.PDF)
   }
   val row2Formats = remember {
-    listOf(ExportFormat.WEBP, ExportFormat.GIF, ExportFormat.MP4, ExportFormat.PPTX)
+    listOf(ExportFormat.SVG, ExportFormat.EPS)
   }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     sheetState = sheetState,
-    containerColor = Color.White,
+    containerColor = palette.drawerBg,
   ) {
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
           .navigationBarsPadding()
           .padding(horizontal = 20.dp)
           .padding(bottom = 24.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-      // Header "< Download" with quick Share action matching reference mockup in Light Mode
+      // Header "< Download" with quick Share action
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -715,31 +737,31 @@ fun DownloadOptionsBottomSheet(
           Icon(
             Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
             contentDescription = "Back",
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = palette.textPrimary,
           )
           Text(
             text = "Download",
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = palette.textPrimary,
           )
         }
         TextButton(onClick = {
           onDismiss()
           onOpenShare()
         }) {
-          Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealPrimary)
+          Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = TealAccent)
           Spacer(Modifier.width(4.dp))
-          Text("Share", color = TealPrimary, style = MaterialTheme.typography.labelLarge)
+          Text("Share", color = TealAccent, style = MaterialTheme.typography.labelLarge)
         }
       }
 
       Text(
         text = "File type",
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = palette.textSecondary,
       )
 
-      // 2-row Export Format Pill Grid matching reference mockup (image_288e8444) in Light Mode
+      // 2-row Export Format Pill Grid
       Column(
         modifier = Modifier.fillMaxWidth().testTag("export_format_selector"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -752,22 +774,26 @@ fun DownloadOptionsBottomSheet(
             rowFormats.forEach { fmt ->
               val isSel = selectedFormat == fmt
               val label =
-                when {
-                  fmt == ExportFormat.PNG -> "PNG · Suggested"
-                  fmt == ExportFormat.MP4 -> "MP4 · Video"
+                when (fmt) {
+                  ExportFormat.PNG -> "PNG · Suggested"
                   else -> fmt.title
                 }
               Surface(
-                onClick = { selectedFormat = fmt },
+                onClick = {
+                  selectedFormat = fmt
+                  if (fmt == ExportFormat.SVG || fmt == ExportFormat.EPS) {
+                    transparentBg = true
+                  }
+                },
                 shape = RoundedCornerShape(10.dp),
-                color = if (isSel) TealContainerLight.copy(alpha = 0.45f) else Color(0xFFF8FAFC),
+                color = if (isSel) TealAccent.copy(alpha = 0.16f) else palette.drawerCard,
                 modifier =
                   Modifier
-                    .then(if (fmt == ExportFormat.PNG || fmt == ExportFormat.MP4) Modifier.weight(1.45f) else Modifier.weight(1f))
-                    .height(42.dp)
+                    .then(if (fmt == ExportFormat.PNG) Modifier.weight(1.35f) else Modifier.weight(1f))
+                    .height(48.dp)
                     .border(
                       width = if (isSel) 1.5.dp else 1.dp,
-                      color = if (isSel) TealAccent else Color(0xFFE2E8F0),
+                      color = if (isSel) TealAccent else palette.drawerCardBorder,
                       shape = RoundedCornerShape(10.dp),
                     ),
               ) {
@@ -777,7 +803,7 @@ fun DownloadOptionsBottomSheet(
                     style = MaterialTheme.typography.labelMedium.copy(
                       fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                     ),
-                    color = if (isSel) TealOnContainerLight else MaterialTheme.colorScheme.onSurface,
+                    color = if (isSel) TealAccent else palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -789,31 +815,58 @@ fun DownloadOptionsBottomSheet(
         }
       }
 
-      // Size Slider + Resolution caption matching mockup
+      // Custom File Name Input (works for PNG, JPG, PDF, SVG, EPS)
+      OutlinedTextField(
+        value = customFileName,
+        onValueChange = { customFileName = it },
+        label = { Text("File name") },
+        placeholder = { Text(design.title.ifBlank { "vectorphics_design" }) },
+        suffix = {
+          Text(
+            text = ".${selectedFormat.extension}",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = TealAccent,
+          )
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().testTag("export_filename_input"),
+      )
+
+      // Size Slider + Resolution caption
       val outW = (design.widthPx * scaleMultiplier).roundToInt()
       val outH = (design.heightPx * scaleMultiplier).roundToInt()
       val scaleText = if (scaleMultiplier % 1f == 0f) "${scaleMultiplier.toInt()}x" else "${scaleMultiplier}x"
+      val detailCaption =
+        when (selectedFormat) {
+          ExportFormat.SVG, ExportFormat.EPS -> "$outW × $outH px · $scaleText · Editable Vector · Illustrator Ready"
+          ExportFormat.PDF -> "$outW × $outH px · $scaleText · Crisp Vector PDF"
+          ExportFormat.PNG -> "$outW × $outH px · $scaleText · 300 DPI · Lossless"
+          ExportFormat.JPG ->
+            if (qualityOption == ExportQualityOption.HIGH) "$outW × $outH px · $scaleText · 300 DPI · Max Quality"
+            else "$outW × $outH px · $scaleText · ${qualityOption.qualityPercent}% Quality"
+        }
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = "Size",
           style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = palette.textSecondary,
         )
         Slider(
           value = scaleMultiplier,
-          onValueChange = { scaleMultiplier = ((it * 4f).roundToInt() / 4f).coerceIn(0.5f, 3f) },
-          valueRange = 0.5f..3f,
+          onValueChange = { scaleMultiplier = ((it * 4f).roundToInt() / 4f).coerceIn(0.5f, 4f) },
+          valueRange = 0.5f..4f,
           colors = SliderDefaults.colors(
             thumbColor = TealAccent,
             activeTrackColor = TealAccent,
-            inactiveTrackColor = Color(0xFFE2E8F0),
+            inactiveTrackColor = palette.drawerCardBorder,
           ),
           modifier = Modifier.fillMaxWidth(),
         )
         Text(
-          text = "$outW × $outH px · $scaleText",
+          text = detailCaption,
           style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = palette.textSecondary,
         )
       }
 
@@ -821,7 +874,7 @@ fun DownloadOptionsBottomSheet(
       Text(
         text = "Quality",
         style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = palette.textSecondary,
       )
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -832,13 +885,13 @@ fun DownloadOptionsBottomSheet(
           Surface(
             onClick = { qualityOption = opt },
             shape = RoundedCornerShape(10.dp),
-            color = if (isSel) TealContainerLight.copy(alpha = 0.4f) else Color(0xFFF8FAFC),
+            color = if (isSel) TealAccent.copy(alpha = 0.16f) else palette.drawerCard,
             modifier =
               Modifier.weight(1f)
-                .height(42.dp)
+                .height(48.dp)
                 .border(
                   width = if (isSel) 1.5.dp else 1.dp,
-                  color = if (isSel) TealAccent else Color(0xFFE2E8F0),
+                  color = if (isSel) TealAccent else palette.drawerCardBorder,
                   shape = RoundedCornerShape(10.dp),
                 ),
           ) {
@@ -848,7 +901,7 @@ fun DownloadOptionsBottomSheet(
                 style = MaterialTheme.typography.labelLarge.copy(
                   fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                 ),
-                color = if (isSel) TealOnContainerLight else MaterialTheme.colorScheme.onSurface,
+                color = if (isSel) TealAccent else palette.textPrimary,
                 textAlign = TextAlign.Center,
               )
             }
@@ -860,7 +913,7 @@ fun DownloadOptionsBottomSheet(
       val supportsAlpha =
         selectedFormat == ExportFormat.PNG ||
           selectedFormat == ExportFormat.SVG ||
-          selectedFormat == ExportFormat.WEBP
+          selectedFormat == ExportFormat.EPS
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -870,8 +923,8 @@ fun DownloadOptionsBottomSheet(
           text = "Transparent background",
           style = MaterialTheme.typography.bodyLarge,
           color =
-            if (supportsAlpha) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            if (supportsAlpha) palette.textPrimary
+            else palette.textSecondary.copy(alpha = 0.5f),
         )
         Switch(
           checked = transparentBg && supportsAlpha,
@@ -886,7 +939,7 @@ fun DownloadOptionsBottomSheet(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text("Save download settings", style = MaterialTheme.typography.bodyLarge)
+        Text("Save download settings", style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
         Switch(
           checked = saveSettings,
           onCheckedChange = { saveSettings = it },
@@ -899,8 +952,8 @@ fun DownloadOptionsBottomSheet(
       if (latest != null) {
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = TealContainerLight.copy(alpha = 0.6f),
-          modifier = Modifier.fillMaxWidth(),
+          color = TealAccent.copy(alpha = 0.14f),
+          modifier = Modifier.fillMaxWidth().border(1.dp, TealAccent.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
         ) {
           Row(
             modifier = Modifier.padding(12.dp),
@@ -908,10 +961,16 @@ fun DownloadOptionsBottomSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Column(modifier = Modifier.weight(1f)) {
-              Text("Saved ${latest.format.title}", style = MaterialTheme.typography.titleSmall, color = TealOnContainerLight)
+              val sizeLabel = formatFileSizeLabel(latest.fileSizeBytes)
               Text(
-                latest.fileName,
+                text = if (sizeLabel.isNotEmpty()) "Saved ${latest.format.title} · $sizeLabel" else "Saved ${latest.format.title}",
+                style = MaterialTheme.typography.titleSmall,
+                color = TealAccent,
+              )
+              Text(
+                "${latest.widthPx}×${latest.heightPx} px · ${latest.fileName}",
                 style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -923,26 +982,49 @@ fun DownloadOptionsBottomSheet(
         }
       }
 
-      Button(
+      Surface(
         onClick = {
-          onDownload(selectedFormat, scaleMultiplier, qualityOption, transparentBg && supportsAlpha, saveSettings)
+          if (!uiState.isExporting) {
+            onDownload(
+              selectedFormat,
+              scaleMultiplier,
+              qualityOption,
+              transparentBg && supportsAlpha,
+              saveSettings,
+              customFileName.trim(),
+            )
+          }
         },
         enabled = !uiState.isExporting,
         shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = TealPrimary),
-        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_download_format_button"),
+        color = TealPrimary,
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(50.dp)
+            .testTag("confirm_download_format_button"),
       ) {
-        if (uiState.isExporting) {
-          CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-        } else {
-          Text(
-            text = "Download ${selectedFormat.title}",
-            color = Color.White,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-          )
+        Box(contentAlignment = Alignment.Center) {
+          if (uiState.isExporting) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
+          } else {
+            Text(
+              text = "Download ${selectedFormat.title}",
+              color = Color.White,
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            )
+          }
         }
       }
     }
+  }
+}
+
+private fun formatFileSizeLabel(bytes: Long): String {
+  if (bytes <= 0L) return ""
+  return when {
+    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.2f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> "$bytes B"
   }
 }
 
@@ -951,11 +1033,8 @@ private fun formatIcon(format: ExportFormat): ImageVector =
     ExportFormat.JPG,
     ExportFormat.PNG,
     ExportFormat.SVG,
-    ExportFormat.WEBP -> Icons.Rounded.Image
+    ExportFormat.EPS -> Icons.Rounded.Image
     ExportFormat.PDF -> Icons.Rounded.Description
-    ExportFormat.MP4 -> Icons.Rounded.Movie
-    ExportFormat.GIF -> Icons.Rounded.History
-    ExportFormat.PPTX -> Icons.Rounded.Slideshow
   }
 
 @Composable
@@ -979,6 +1058,131 @@ fun CommentEditDialog(
     },
     confirmButton = { Button(onClick = { onSave(comment) }) { Text("Save") } },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
+@Composable
+fun ElementLinkDialog(
+  element: CanvasElement,
+  onDismiss: () -> Unit,
+  onSave: (String) -> Unit,
+) {
+  var link by remember(element.id) { mutableStateOf(element.linkUrl) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Link Element") },
+    text = {
+      OutlinedTextField(
+        value = link,
+        onValueChange = { link = it },
+        label = { Text("https://example.com") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag("element_link_input"),
+      )
+    },
+    confirmButton = { Button(onClick = { onSave(link.trim()) }) { Text("Apply") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
+@Composable
+fun ElementAltTextDialog(
+  element: CanvasElement,
+  onDismiss: () -> Unit,
+  onSave: (String) -> Unit,
+) {
+  var altText by remember(element.id) { mutableStateOf(element.altText) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Alternative Text") },
+    text = {
+      OutlinedTextField(
+        value = altText,
+        onValueChange = { altText = it },
+        label = { Text("Describe element for accessibility") },
+        maxLines = 4,
+        modifier = Modifier.fillMaxWidth().testTag("element_alt_text_input"),
+      )
+    },
+    confirmButton = { Button(onClick = { onSave(altText.trim()) }) { Text("Save") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
+@Composable
+fun ElementTimingDialog(
+  element: CanvasElement,
+  onDismiss: () -> Unit,
+  onSave: (ElementAnimation, Int) -> Unit,
+) {
+  var selectedAnim by remember(element.id) { mutableStateOf(element.animationKind) }
+  var durationMs by remember(element.id) { mutableIntStateOf(element.animationDurationMs.coerceIn(200, 3000)) }
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Element Timing") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+          text = "Animation & Duration",
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          items(ElementAnimation.entries) { anim ->
+            val selected = selectedAnim == anim
+            Surface(
+              onClick = { selectedAnim = anim },
+              shape = RoundedCornerShape(10.dp),
+              color = if (selected) IndigoTint else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              modifier =
+                Modifier.border(
+                  width = if (selected) 1.5.dp else 1.dp,
+                  color = if (selected) ElectricIndigo else MaterialTheme.colorScheme.outlineVariant,
+                  shape = RoundedCornerShape(10.dp),
+                ),
+            ) {
+              Text(
+                text = anim.label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                  fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (selected) IndigoDeep else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              )
+            }
+          }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text("Duration", style = MaterialTheme.typography.labelMedium)
+            Text(
+              text = "${durationMs} ms",
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = IndigoDeep,
+            )
+          }
+          Slider(
+            value = durationMs.toFloat(),
+            onValueChange = { durationMs = (it / 50f).toInt() * 50 },
+            valueRange = 200f..3000f,
+            colors =
+              SliderDefaults.colors(
+                thumbColor = IndigoDeep,
+                activeTrackColor = ElectricIndigo,
+              ),
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(onClick = { onSave(selectedAnim, durationMs) }) { Text("Apply") }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancel") }
+    },
   )
 }
 
@@ -1163,7 +1367,7 @@ fun HelpGesturesDialog(onDismiss: () -> Unit) {
         Text("• Double-tap text / shape / table: Edit content inline")
         Text("• Corner & edge pills: Resize; bottom handle: Rotate")
         Text("• Top Download icon: Instant 1-tap PNG save to Gallery")
-        Text("• Share icon: Copy link or export PNG, JPG, PDF, SVG, MP4, GIF, PPTX, WebP")
+        Text("• Share icon: Copy link or export PNG, JPG, PDF, SVG, EPS")
       }
     },
     confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },

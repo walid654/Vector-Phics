@@ -22,9 +22,9 @@ object AppBitmapCache {
   )
 
   private val maxCacheKb: Int =
-    ((Runtime.getRuntime().maxMemory() / 1024L) / 8L)
+    ((Runtime.getRuntime().maxMemory() / 1024L) / 10L)
       .toInt()
-      .coerceIn(12 * 1024, 48 * 1024)
+      .coerceIn(12 * 1024, 36 * 1024)
 
   private val lru =
     object : LruCache<String, CachedEntry>(maxCacheKb) {
@@ -52,6 +52,28 @@ object AppBitmapCache {
     val prefix = "$path|"
     val keys = lru.snapshot().keys.filter { it.startsWith(prefix) }
     keys.forEach { lru.remove(it) }
+  }
+
+  /**
+   * Evicts cached bitmaps gracefully under Android memory pressure.
+   */
+  fun trimMemory(level: Int) {
+    when {
+      level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+        level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+        lru.evictAll()
+        lastSignatureByPath.clear()
+      }
+      level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+        level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
+        lru.trimToSize(maxCacheKb / 2)
+      }
+    }
+  }
+
+  fun clearAll() {
+    lru.evictAll()
+    lastSignatureByPath.clear()
   }
 
   /**
