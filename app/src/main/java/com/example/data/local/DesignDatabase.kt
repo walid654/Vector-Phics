@@ -32,6 +32,7 @@ import com.example.model.VectorIconFillMode
 import com.example.model.VectorIconPrimitive
 import com.example.model.VectorIconPrimitiveKind
 import com.example.model.VectorPathElement
+import com.example.model.WidthProfilePoint
 import com.example.model.newId
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
@@ -268,6 +269,29 @@ object DesignJsonCodec {
           if (element.isVertical) {
             put("isVertical", true)
           }
+          if (!element.pathSvgD.isNullOrBlank()) {
+            put("pathSvgD", element.pathSvgD)
+            put("pathStartOffsetFraction", element.pathStartOffsetFraction.toDouble())
+            put("isPathClosed", element.isPathClosed)
+          }
+          if (element.charTransforms.isNotEmpty()) {
+            val ctObj = JSONObject()
+            element.charTransforms.forEach { (idx, tr) ->
+              if (!tr.isIdentity) {
+                ctObj.put(
+                  idx.toString(),
+                  JSONObject().apply {
+                    put("sx", tr.scaleX.toDouble())
+                    put("sy", tr.scaleY.toDouble())
+                    put("ox", tr.offsetXEm.toDouble())
+                    put("oy", tr.offsetYEm.toDouble())
+                    put("r", tr.rotationDeg.toDouble())
+                  }
+                )
+              }
+            }
+            if (ctObj.length() > 0) put("charTransforms", ctObj)
+          }
         }
         is ShapeElement -> {
           put("type", "shape")
@@ -339,6 +363,8 @@ object DesignJsonCodec {
           put("brushKind", element.brushKind.name)
           put("colorHex", element.colorHex)
           put("strokeWidthPx", element.strokeWidthPx.toDouble())
+          put("nibAngleDeg", element.nibAngleDeg.toDouble())
+          put("nibRoundnessPct", element.nibRoundnessPct.toDouble())
           val pts = JSONArray()
           element.points.forEach { p ->
             pts.put(
@@ -378,6 +404,18 @@ object DesignJsonCodec {
           put("effect", element.effect.name)
           if (!element.compoundSvgPath.isNullOrBlank()) {
             put("compoundSvgPath", element.compoundSvgPath)
+          }
+          if (element.widthProfile.isNotEmpty()) {
+            val wpArr = JSONArray()
+            element.widthProfile.forEach { wp ->
+              wpArr.put(
+                JSONObject().apply {
+                  put("t", wp.t.toDouble())
+                  put("w", wp.widthScale.toDouble())
+                }
+              )
+            }
+            put("widthProfile", wpArr)
           }
           val nodesArr = JSONArray()
           element.nodes.forEach { node ->
@@ -515,6 +553,29 @@ object DesignJsonCodec {
           curveDegrees = obj.optDouble("curveDegrees", 0.0).toFloat(),
           isTextBox = obj.optBoolean("isTextBox", false),
           isVertical = obj.optBoolean("isVertical", false),
+          pathSvgD = obj.optString("pathSvgD").takeIf { it.isNotBlank() },
+          pathStartOffsetFraction = obj.optDouble("pathStartOffsetFraction", 0.0).toFloat(),
+          isPathClosed = obj.optBoolean("isPathClosed", false),
+          charTransforms =
+            buildMap {
+              val ctObj = obj.optJSONObject("charTransforms") ?: return@buildMap
+              val keys = ctObj.keys()
+              while (keys.hasNext()) {
+                val k = keys.next()
+                val idx = k.toIntOrNull() ?: continue
+                val tObj = ctObj.optJSONObject(k) ?: continue
+                put(
+                  idx,
+                  com.example.model.CharTransform(
+                    scaleX = tObj.optDouble("sx", 1.0).toFloat().coerceIn(0.25f, 4f),
+                    scaleY = tObj.optDouble("sy", 1.0).toFloat().coerceIn(0.25f, 4f),
+                    offsetXEm = tObj.optDouble("ox", 0.0).toFloat().coerceIn(-5f, 5f),
+                    offsetYEm = tObj.optDouble("oy", 0.0).toFloat().coerceIn(-5f, 5f),
+                    rotationDeg = tObj.optDouble("r", 0.0).toFloat().coerceIn(-180f, 180f),
+                  ),
+                )
+              }
+            },
         )
       }
       "shape" -> {
@@ -641,6 +702,8 @@ object DesignJsonCodec {
           brushKind = brush,
           colorHex = obj.optString("colorHex", "#0F172A"),
           strokeWidthPx = obj.optDouble("strokeWidthPx", 10.0).toFloat(),
+          nibAngleDeg = obj.optDouble("nibAngleDeg", brush.defaultNibAngleDeg.toDouble()).toFloat(),
+          nibRoundnessPct = obj.optDouble("nibRoundnessPct", brush.defaultNibRoundnessPct.toDouble()).toFloat(),
           points = points,
         )
       }
@@ -727,6 +790,16 @@ object DesignJsonCodec {
           strokeStyle = strokeStyle,
           effect = effect,
           compoundSvgPath = obj.optString("compoundSvgPath").takeIf { it.isNotBlank() },
+          widthProfile =
+            (obj.optJSONArray("widthProfile") ?: JSONArray()).let { wpArr ->
+              (0 until wpArr.length()).mapNotNull { i ->
+                val wpObj = wpArr.optJSONObject(i) ?: return@mapNotNull null
+                WidthProfilePoint(
+                  t = wpObj.optDouble("t", 0.0).toFloat().coerceIn(0f, 1f),
+                  widthScale = wpObj.optDouble("w", 1.0).toFloat().coerceIn(0.05f, 6f),
+                )
+              }
+            },
         )
       }
       "vector_icon" -> {

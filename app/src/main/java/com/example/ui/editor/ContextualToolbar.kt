@@ -188,6 +188,11 @@ import com.example.model.TextPositionMode
 import com.example.model.TextVerticalAnchor
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
+import com.example.ui.components.PhotoshopBlendEngine
+import com.example.ui.components.toComposeBlendMode
+import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.model.parseHexColor
 import com.example.ui.components.drawVectorShape
 import com.example.ui.theme.ElectricIndigo
@@ -352,12 +357,6 @@ fun BottomContextualDock(
               !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.colorHex, primary.gradientHexEnd)
               else -> emptyList()
             }
-          PillTextButton(
-            label = "Edit",
-            selected = false,
-            testTag = "ctx_edit_button",
-            onClick = { onEditText(primary) },
-          )
           PillColorSwatchIconButton(
             hex = primary.colorHex,
             gradientStopsHex = textGradColors,
@@ -4791,7 +4790,7 @@ private fun OpacityAndBlendPanel(
     }
 
     Text(
-      text = "Blend Mode",
+      text = "Photoshop Blend Modes",
       style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
     )
 
@@ -4819,6 +4818,21 @@ private fun OpacityAndBlendPanel(
     ) {
       items(filteredModes, key = { it.name }) { mode ->
         val sel = currentBlendMode == mode
+        val baseC = Color(0xFF3B82F6)
+        val topC = Color(0xFFF59E0B)
+        val isCustom = PhotoshopBlendEngine.isCustomPhotoshopMode(mode)
+        val overlapC =
+          remember(mode) {
+            if (isCustom) {
+              Color(
+                red = PhotoshopBlendEngine.blendChannel(baseC.red, topC.red, mode),
+                green = PhotoshopBlendEngine.blendChannel(baseC.green, topC.green, mode),
+                blue = PhotoshopBlendEngine.blendChannel(baseC.blue, topC.blue, mode),
+              )
+            } else {
+              topC
+            }
+          }
         Surface(
           onClick = { onSelectBlendMode(mode) },
           shape = RoundedCornerShape(12.dp),
@@ -4834,10 +4848,32 @@ private fun OpacityAndBlendPanel(
               )
               .testTag("blend_mode_${mode.name.lowercase()}"),
         ) {
-          Box(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            contentAlignment = Alignment.Center,
+          Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
+            Canvas(
+              modifier =
+                Modifier.size(22.dp)
+                  .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            ) {
+              val r = size.minDimension * 0.34f
+              drawCircle(color = baseC, radius = r, center = Offset(size.width * 0.34f, size.height * 0.5f))
+              drawCircle(
+                color = if (isCustom) topC else overlapC,
+                radius = r,
+                center = Offset(size.width * 0.66f, size.height * 0.5f),
+                blendMode = if (isCustom) ComposeBlendMode.SrcOver else mode.toComposeBlendMode(),
+              )
+              if (isCustom) {
+                drawCircle(
+                  color = overlapC,
+                  radius = r * 0.52f,
+                  center = Offset(size.width * 0.50f, size.height * 0.5f),
+                )
+              }
+            }
             Text(
               text = mode.label,
               style =

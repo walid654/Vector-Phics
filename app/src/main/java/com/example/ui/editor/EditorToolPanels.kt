@@ -781,11 +781,12 @@ private fun ElementsTabContent(
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
           )
         }
-        val count =
-          shapeCategoryDrilldown?.let { cat -> ShapeKind.entries.count { it.category == cat } }
-            ?: ShapeKind.entries.size
+        val countLabel =
+          shapeCategoryDrilldown?.let { cat ->
+            "${ShapeKind.entries.count { it.category == cat }} items"
+          } ?: "5 shapes • 5 lines"
         Text(
-          text = "$count shapes",
+          text = countLabel,
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

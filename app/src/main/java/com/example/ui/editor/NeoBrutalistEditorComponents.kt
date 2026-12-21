@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -81,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.DrawStrokeElement
 import com.example.model.ShapeElement
+import com.example.model.ShapeKind
 import com.example.model.StudioToolMode
 import com.example.model.TextElement
 import com.example.model.VectorIconElement
@@ -172,6 +174,7 @@ internal enum class EditorTopMenu(val label: String, val items: List<EditorMenuI
       EditorMenuItem("Paste"),
       EditorMenuItem("Duplicate"),
       EditorMenuItem("Delete"),
+      EditorMenuItem("Create outlines", accent = EditorMenuAccent.PURPLE),
       EditorMenuItem("Select all"),
     ),
   ),
@@ -513,11 +516,11 @@ private data class NeoTrayTool(
 private val NEO_UNIFIED_STRIP_TOOLS = listOf(
   NeoTrayTool("Select", StudioToolMode.SELECT),
   NeoTrayTool("Pen", StudioToolMode.PEN),
-  NeoTrayTool("Text", StudioToolMode.TEXT_TOOL),
+  NeoTrayTool("Type", StudioToolMode.TEXT_TOOL),
   NeoTrayTool("Shape", StudioToolMode.SHAPE_TOOL),
   NeoTrayTool("Brush", StudioToolMode.PAINT_BRUSH),
   NeoTrayTool("Rotate", StudioToolMode.ROTATE_TOOL),
-  NeoTrayTool("Width", StudioToolMode.WIDTH_TOOL),
+  NeoTrayTool("Warp", StudioToolMode.WIDTH_TOOL),
   NeoTrayTool("Builder", StudioToolMode.SHAPE_BUILDER),
   NeoTrayTool("Gradient", StudioToolMode.GRADIENT_TOOL),
   NeoTrayTool("Dropper", StudioToolMode.EYEDROPPER),
@@ -532,12 +535,17 @@ private val NEO_UNIFIED_STRIP_TOOLS = listOf(
 internal fun NeoEditorBottomToolStrip(
   uiState: EditorUiState,
   textSheetOpen: Boolean,
-  showSelectSubMenu: Boolean,
+  activeToolFlyout: EditorToolFlyout?,
   prefersReducedMotion: Boolean,
   onSelectTool: (StudioToolMode) -> Unit,
-  onToggleSelectSubMenu: (Boolean) -> Unit,
+  onChangeToolFlyout: (EditorToolFlyout?) -> Unit,
+  onAddShape: (ShapeKind) -> Unit,
   onOpenTextSheet: () -> Unit,
   onSetElementStrokeWidth: (Float) -> Unit,
+  onApplyWidthProfilePreset: (String) -> Unit = {},
+  onSetLiquifyBrushSize: (Float) -> Unit = {},
+  onSetLiquifyIntensity: (Float) -> Unit = {},
+  onSetLiquifyDetail: (Float) -> Unit = {},
   onSetBrushColor: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -557,100 +565,38 @@ internal fun NeoEditorBottomToolStrip(
     verticalArrangement = Arrangement.spacedBy(8.dp),
     horizontalAlignment = Alignment.Start,
   ) {
-    // Nested Selection / Direct Selection switcher directly above Select when toggled
-    AnimatedVisibility(
-      visible = showSelectSubMenu,
-      enter = if (prefersReducedMotion) fadeIn(snap()) else fadeIn(tween(120)),
-      exit = if (prefersReducedMotion) fadeOut(snap()) else fadeOut(tween(100)),
-    ) {
-      Row(
-        modifier =
-          Modifier
-            .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 14.dp, color = NeoEdBlack)
-            .background(NeoEdWhite, RoundedCornerShape(14.dp))
-            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(14.dp))
-            .padding(6.dp)
-            .testTag("select_submenu_popover"),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        val isSel = activeToolMode == StudioToolMode.SELECT
-        val isDir = activeToolMode == StudioToolMode.DIRECT_SELECT
-        NeoEdButton(
-          onClick = {
-            onToggleSelectSubMenu(false)
-            onSelectTool(StudioToolMode.SELECT)
-          },
-          backgroundColor = if (isSel) NeoEdYellow else NeoEdWhite,
-          cornerRadius = 10.dp,
-          shadowHeight = 2.dp,
-          prefersReducedMotion = prefersReducedMotion,
-          modifier = Modifier.testTag("submenu_selection_button"),
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            TrayToolSvgIcon(mode = StudioToolMode.SELECT, color = NeoEdBlack, filled = isSel)
-            Text(
-              text = "Selection",
-              fontFamily = NeoEdSpaceGrotesk,
-              fontWeight = FontWeight.Bold,
-              fontSize = 13.sp,
-              color = NeoEdBlack,
-            )
-          }
-        }
-        NeoEdButton(
-          onClick = {
-            onToggleSelectSubMenu(false)
-            onSelectTool(StudioToolMode.DIRECT_SELECT)
-          },
-          backgroundColor = if (isDir) NeoEdPurple else NeoEdWhite,
-          cornerRadius = 10.dp,
-          shadowHeight = 2.dp,
-          prefersReducedMotion = prefersReducedMotion,
-          modifier = Modifier.testTag("submenu_direct_selection_button"),
-        ) {
-          val fg = if (isDir) NeoEdWhite else NeoEdBlack
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            TrayToolSvgIcon(mode = StudioToolMode.DIRECT_SELECT, color = fg, filled = isDir)
-            Text(
-              text = "Direct",
-              fontFamily = NeoEdSpaceGrotesk,
-              fontWeight = FontWeight.Bold,
-              fontSize = 13.sp,
-              color = fg,
-            )
-          }
-        }
-      }
-    }
+    // Grouped tool flyout popover (Select, Pen, Type, Shape+Line, Rotate+Reflect, Warp+Width)
+    NeoToolFlyoutPopover(
+      activeFlyout = activeToolFlyout,
+      activeToolMode = activeToolMode,
+      prefersReducedMotion = prefersReducedMotion,
+      onSelectTool = onSelectTool,
+      onAddShape = onAddShape,
+      onOpenTextSheet = onOpenTextSheet,
+      onDismiss = { onChangeToolFlyout(null) },
+    )
 
-    // Optional Width or Fill swatch strip above scrollable tool bar
-    if (activeToolMode == StudioToolMode.WIDTH_TOOL || activeToolMode == StudioToolMode.FILL_TOOL) {
-      Row(
+    // Mobile Width Tool Options Bar (Stroke pt + local variable-width profile presets)
+    if (activeToolFlyout == null && activeToolMode == StudioToolMode.WIDTH_TOOL) {
+      Column(
         modifier =
           Modifier.fillMaxWidth()
             .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 16.dp, color = NeoEdBlack)
             .background(NeoEdWhite, RoundedCornerShape(16.dp))
             .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        if (activeToolMode == StudioToolMode.WIDTH_TOOL) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           Text(
-            text = "${activeWidthDp.roundToInt()} pt",
+            text = "Width ${activeWidthDp.roundToInt()} pt",
             fontFamily = NeoEdSpaceGrotesk,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             color = NeoEdBlack,
           )
           Slider(
@@ -662,30 +608,185 @@ internal fun NeoEditorBottomToolStrip(
               activeTrackColor = NeoEdPurple,
               inactiveTrackColor = Color(0xFFE5E5E5),
             ),
-            modifier = Modifier.width(190.dp).height(26.dp),
+            modifier = Modifier.weight(1f).height(24.dp),
           )
-        } else {
-          StudioSwatchHexes.take(10).forEach { hex ->
-            val sel = hex.equals(uiState.brushColorHex, ignoreCase = true)
-            Box(
+          Surface(
+            onClick = { onSelectTool(StudioToolMode.SELECT) },
+            shape = RoundedCornerShape(999.dp),
+            color = NeoEdBlack,
+            modifier = Modifier.minimumInteractiveComponentSize(),
+          ) {
+            Text(
+              text = "Done",
+              fontFamily = NeoEdSpaceGrotesk,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              color = NeoEdWhite,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          listOf("Reset", "Taper", "Wedge", "Wave").forEach { preset ->
+            Surface(
+              onClick = { onApplyWidthProfilePreset(preset) },
+              shape = RoundedCornerShape(10.dp),
+              color = if (preset == "Reset") Color(0xFFF3F4F6) else NeoEdYellow.copy(alpha = 0.35f),
               modifier =
                 Modifier.minimumInteractiveComponentSize()
-                  .size(26.dp)
-                  .clip(CircleShape)
-                  .background(parseHexColor(hex))
-                  .border(
-                    width = if (sel) 3.dp else 2.dp,
-                    color = if (sel) NeoEdPurple else NeoEdBlack,
-                    shape = CircleShape,
-                  )
-                  .clickable { onSetBrushColor(hex) },
-            )
+                  .border(1.5.dp, NeoEdBlack, RoundedCornerShape(10.dp))
+                  .testTag("width_preset_${preset.lowercase()}"),
+            ) {
+              Text(
+                text = preset,
+                fontFamily = NeoEdSpaceGrotesk,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                color = NeoEdBlack,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              )
+            }
           }
         }
       }
     }
 
-    // Horizontal scrollable neo-brutalist pill container matching image_813880c9.png
+    // Mobile Warp/Liquify Tool Options Bar (Size, Intensity, Detail — mobile equivalent of Illustrator Tool Options)
+    if (activeToolFlyout == null && activeToolMode.isLiquifyTool) {
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 16.dp, color = NeoEdBlack)
+            .background(NeoEdWhite, RoundedCornerShape(16.dp))
+            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = "${activeToolMode.label} Options",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = NeoEdBlack,
+          )
+          Surface(
+            onClick = { onSelectTool(StudioToolMode.SELECT) },
+            shape = RoundedCornerShape(999.dp),
+            color = NeoEdBlack,
+            modifier = Modifier.minimumInteractiveComponentSize(),
+          ) {
+            Text(
+              text = "Done",
+              fontFamily = NeoEdSpaceGrotesk,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              color = NeoEdWhite,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = "Size ${uiState.liquifyBrushSizeDp.roundToInt()}",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = NeoEdBlack,
+            modifier = Modifier.width(52.dp),
+          )
+          Slider(
+            value = uiState.liquifyBrushSizeDp,
+            onValueChange = onSetLiquifyBrushSize,
+            valueRange = 16f..110f,
+            colors = SliderDefaults.colors(thumbColor = NeoEdYellow, activeTrackColor = NeoEdPurple, inactiveTrackColor = Color(0xFFE5E5E5)),
+            modifier = Modifier.weight(1f).height(22.dp),
+          )
+          Text(
+            text = "Power ${uiState.liquifyIntensityPct.roundToInt()}%",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = NeoEdBlack,
+            modifier = Modifier.width(66.dp),
+          )
+          Slider(
+            value = uiState.liquifyIntensityPct,
+            onValueChange = onSetLiquifyIntensity,
+            valueRange = 10f..100f,
+            colors = SliderDefaults.colors(thumbColor = NeoEdYellow, activeTrackColor = NeoEdPurple, inactiveTrackColor = Color(0xFFE5E5E5)),
+            modifier = Modifier.weight(1f).height(22.dp),
+          )
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text(
+            text = "Detail ${uiState.liquifyDetailLevel.roundToInt()}",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            color = NeoEdBlack,
+            modifier = Modifier.width(52.dp),
+          )
+          Slider(
+            value = uiState.liquifyDetailLevel,
+            onValueChange = onSetLiquifyDetail,
+            valueRange = 1f..10f,
+            colors = SliderDefaults.colors(thumbColor = NeoEdYellow, activeTrackColor = NeoEdPurple, inactiveTrackColor = Color(0xFFE5E5E5)),
+            modifier = Modifier.weight(1f).height(22.dp),
+          )
+        }
+      }
+    }
+
+    // Optional Fill swatch strip above scrollable tool bar
+    if (activeToolFlyout == null && activeToolMode == StudioToolMode.FILL_TOOL) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 16.dp, color = NeoEdBlack)
+            .background(NeoEdWhite, RoundedCornerShape(16.dp))
+            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        StudioSwatchHexes.take(10).forEach { hex ->
+          val sel = hex.equals(uiState.brushColorHex, ignoreCase = true)
+          Box(
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .size(26.dp)
+                .clip(CircleShape)
+                .background(parseHexColor(hex))
+                .border(
+                  width = if (sel) 3.dp else 2.dp,
+                  color = if (sel) NeoEdPurple else NeoEdBlack,
+                  shape = CircleShape,
+                )
+                .clickable { onSetBrushColor(hex) },
+          )
+        }
+      }
+    }
+
+    // Horizontal scrollable neo-brutalist pill container
     LazyRow(
       modifier =
         Modifier.fillMaxWidth()
@@ -699,17 +800,85 @@ internal fun NeoEditorBottomToolStrip(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       items(NEO_UNIFIED_STRIP_TOOLS, key = { it.mode.name }) { tool ->
-        val isSelectSlot = tool.mode == StudioToolMode.SELECT
-        val isDirectActive = isSelectSlot && activeToolMode == StudioToolMode.DIRECT_SELECT
-        val effectiveMode = if (isDirectActive) StudioToolMode.DIRECT_SELECT else tool.mode
-        val effectiveLabel = if (isDirectActive) "Direct" else tool.label
-        val isOn =
-          when {
-            isSelectSlot ->
-              activeToolMode == StudioToolMode.SELECT || activeToolMode == StudioToolMode.DIRECT_SELECT
-            tool.mode == StudioToolMode.TEXT_TOOL -> textSheetOpen || activeToolMode == StudioToolMode.TEXT_TOOL
-            else -> activeToolMode == tool.mode
+        val flyoutForSlot =
+          when (tool.mode) {
+            StudioToolMode.SELECT -> EditorToolFlyout.SELECT
+            StudioToolMode.PEN -> EditorToolFlyout.PEN
+            StudioToolMode.TEXT_TOOL -> EditorToolFlyout.TYPE
+            StudioToolMode.SHAPE_TOOL -> EditorToolFlyout.SHAPE
+            StudioToolMode.ROTATE_TOOL -> EditorToolFlyout.ROTATE
+            StudioToolMode.WIDTH_TOOL -> EditorToolFlyout.WARP
+            else -> null
           }
+        val isSelectSlot = flyoutForSlot == EditorToolFlyout.SELECT
+        val isFlyoutOpen = flyoutForSlot != null && activeToolFlyout == flyoutForSlot
+        val effectiveMode =
+          when (flyoutForSlot) {
+            EditorToolFlyout.SELECT ->
+              if (activeToolMode == StudioToolMode.DIRECT_SELECT) StudioToolMode.DIRECT_SELECT
+              else StudioToolMode.SELECT
+            EditorToolFlyout.PEN ->
+              if (activeToolMode.isPenFamilyTool && activeToolMode != StudioToolMode.CURVATURE) activeToolMode
+              else StudioToolMode.PEN
+            EditorToolFlyout.TYPE ->
+              if (activeToolMode.isTypeFamilyTool) activeToolMode else StudioToolMode.TEXT_TOOL
+            EditorToolFlyout.ROTATE ->
+              if (activeToolMode == StudioToolMode.REFLECT_TOOL) StudioToolMode.REFLECT_TOOL
+              else StudioToolMode.ROTATE_TOOL
+            EditorToolFlyout.WARP ->
+              if (activeToolMode.isWarpFamilyTool) activeToolMode else StudioToolMode.WARP_TOOL
+            else -> tool.mode
+          }
+        val effectiveLabel =
+          when (flyoutForSlot) {
+            EditorToolFlyout.SELECT ->
+              if (activeToolMode == StudioToolMode.DIRECT_SELECT) "Direct" else "Select"
+            EditorToolFlyout.PEN ->
+              when (activeToolMode) {
+                StudioToolMode.ADD_ANCHOR_POINT -> "Add Pt"
+                StudioToolMode.DELETE_ANCHOR_POINT -> "Del Pt"
+                StudioToolMode.ANCHOR_POINT -> "Anchor"
+                else -> "Pen"
+              }
+            EditorToolFlyout.TYPE ->
+              when (activeToolMode) {
+                StudioToolMode.AREA_TYPE_TOOL -> "Area"
+                StudioToolMode.TYPE_ON_PATH_TOOL -> "Path"
+                StudioToolMode.VERTICAL_TYPE_TOOL -> "V.Type"
+                StudioToolMode.VERTICAL_AREA_TYPE_TOOL -> "V.Area"
+                StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL -> "V.Path"
+                StudioToolMode.TOUCH_TYPE_TOOL -> "Touch"
+                else -> "Type"
+              }
+            EditorToolFlyout.ROTATE ->
+              if (activeToolMode == StudioToolMode.REFLECT_TOOL) "Reflect" else "Rotate"
+            EditorToolFlyout.WARP ->
+              when (activeToolMode) {
+                StudioToolMode.WIDTH_TOOL -> "Width"
+                StudioToolMode.TWIRL_TOOL -> "Twirl"
+                StudioToolMode.PUCKER_TOOL -> "Pucker"
+                StudioToolMode.BLOAT_TOOL -> "Bloat"
+                StudioToolMode.SCALLOP_TOOL -> "Scallop"
+                StudioToolMode.CRYSTALLIZE_TOOL -> "Crystal"
+                StudioToolMode.WRINKLE_TOOL -> "Wrinkle"
+                else -> "Warp"
+              }
+            else -> tool.label
+          }
+        val isOn =
+          isFlyoutOpen ||
+            when (flyoutForSlot) {
+              EditorToolFlyout.SELECT ->
+                activeToolMode == StudioToolMode.SELECT || activeToolMode == StudioToolMode.DIRECT_SELECT
+              EditorToolFlyout.PEN -> activeToolMode.isPenFamilyTool
+              EditorToolFlyout.TYPE -> textSheetOpen || activeToolMode.isTypeFamilyTool
+              EditorToolFlyout.SHAPE ->
+                activeToolMode == StudioToolMode.SHAPE_TOOL || activeToolMode == StudioToolMode.LINE_TOOL
+              EditorToolFlyout.ROTATE ->
+                activeToolMode == StudioToolMode.ROTATE_TOOL || activeToolMode == StudioToolMode.REFLECT_TOOL
+              EditorToolFlyout.WARP -> activeToolMode.isWarpFamilyTool
+              null -> activeToolMode == tool.mode
+            }
         val bg =
           when {
             isOn && isSelectSlot -> NeoEdYellow
@@ -720,23 +889,11 @@ internal fun NeoEditorBottomToolStrip(
 
         NeoEdButton(
           onClick = {
-            when {
-              isSelectSlot -> {
-                if (activeToolMode == StudioToolMode.SELECT || activeToolMode == StudioToolMode.DIRECT_SELECT) {
-                  onToggleSelectSubMenu(!showSelectSubMenu)
-                } else {
-                  onToggleSelectSubMenu(false)
-                  onSelectTool(StudioToolMode.SELECT)
-                }
-              }
-              tool.mode == StudioToolMode.TEXT_TOOL -> {
-                onToggleSelectSubMenu(false)
-                onOpenTextSheet()
-              }
-              else -> {
-                onToggleSelectSubMenu(false)
-                onSelectTool(tool.mode)
-              }
+            if (flyoutForSlot != null) {
+              onChangeToolFlyout(if (activeToolFlyout == flyoutForSlot) null else flyoutForSlot)
+            } else {
+              onChangeToolFlyout(null)
+              onSelectTool(tool.mode)
             }
           },
           backgroundColor = bg,
@@ -759,9 +916,9 @@ internal fun NeoEditorBottomToolStrip(
               color = fg,
               maxLines = 1,
             )
-            if (isSelectSlot) {
+            if (flyoutForSlot != null) {
               Text(
-                text = "▾",
+                text = if (isFlyoutOpen) "▴" else "▾",
                 fontFamily = NeoEdSpaceGrotesk,
                 fontWeight = FontWeight.Bold,
                 fontSize = 11.sp,
@@ -781,61 +938,25 @@ internal fun TrayToolSvgIcon(
   color: Color,
   filled: Boolean,
 ) {
-  when (mode) {
-    StudioToolMode.SELECT,
-    StudioToolMode.DIRECT_SELECT,
-    StudioToolMode.MAGIC_WAND,
-    StudioToolMode.PEN -> {
+  when {
+    mode == StudioToolMode.SELECT ||
+      mode == StudioToolMode.DIRECT_SELECT ||
+      mode == StudioToolMode.ROTATE_TOOL ||
+      mode == StudioToolMode.REFLECT_TOOL ||
+      mode.isPenFamilyTool && mode != StudioToolMode.CURVATURE ||
+      mode.isTypeFamilyTool ||
+      mode.isWarpFamilyTool -> {
+      NeoSubToolIcon(mode = mode, color = color, filled = filled)
+    }
+    mode == StudioToolMode.MAGIC_WAND -> {
       Canvas(modifier = Modifier.size(18.dp)) {
         val sx = size.width / 24f
         val sy = size.height / 24f
-        val st = Stroke(width = 2.4f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        when (mode) {
-          StudioToolMode.SELECT -> {
-            val p = Path().apply {
-              moveTo(4f * sx, 3f * sy)
-              lineTo(20f * sx, 10f * sy)
-              lineTo(13f * sx, 13f * sy)
-              lineTo(10f * sx, 20f * sy)
-              close()
-            }
-            drawPath(p, color, style = if (filled) Fill else st)
-            if (filled) drawPath(p, color, style = st)
-          }
-          StudioToolMode.DIRECT_SELECT -> {
-            val p = Path().apply {
-              moveTo(5f * sx, 3f * sy)
-              lineTo(19f * sx, 11f * sy)
-              lineTo(12.2f * sx, 13f * sy)
-              lineTo(9f * sx, 20f * sy)
-              close()
-            }
-            drawPath(p, color, style = st)
-            drawRect(
-              color = color,
-              topLeft = Offset(17.5f * sx, 17.5f * sy),
-              size = androidx.compose.ui.geometry.Size(3.5f * sx, 3.5f * sy),
-            )
-          }
-          StudioToolMode.MAGIC_WAND -> {
-            drawLine(color, Offset(4f * sx, 20f * sy), Offset(15f * sx, 9f * sy), 2.4f * sx, StrokeCap.Round)
-            drawLine(color, Offset(15f * sx, 4f * sy), Offset(15f * sx, 8f * sy), 2.4f * sx, StrokeCap.Round)
-            drawLine(color, Offset(13f * sx, 6f * sy), Offset(17f * sx, 6f * sy), 2.4f * sx, StrokeCap.Round)
-            drawLine(color, Offset(19f * sx, 12f * sy), Offset(19f * sx, 15f * sy), 2.4f * sx, StrokeCap.Round)
-            drawLine(color, Offset(17.5f * sx, 13.5f * sy), Offset(20.5f * sx, 13.5f * sy), 2.4f * sx, StrokeCap.Round)
-          }
-          else -> {
-            val p = Path().apply {
-              moveTo(4f * sx, 20f * sy)
-              lineTo(5f * sx, 15f * sy)
-              lineTo(16f * sx, 4f * sy)
-              lineTo(20f * sx, 8f * sy)
-              lineTo(9f * sx, 19f * sy)
-              close()
-            }
-            drawPath(p, color, style = st)
-          }
-        }
+        drawLine(color, Offset(4f * sx, 20f * sy), Offset(15f * sx, 9f * sy), 2.4f * sx, StrokeCap.Round)
+        drawLine(color, Offset(15f * sx, 4f * sy), Offset(15f * sx, 8f * sy), 2.4f * sx, StrokeCap.Round)
+        drawLine(color, Offset(13f * sx, 6f * sy), Offset(17f * sx, 6f * sy), 2.4f * sx, StrokeCap.Round)
+        drawLine(color, Offset(19f * sx, 12f * sy), Offset(19f * sx, 15f * sy), 2.4f * sx, StrokeCap.Round)
+        drawLine(color, Offset(17.5f * sx, 13.5f * sy), Offset(20.5f * sx, 13.5f * sy), 2.4f * sx, StrokeCap.Round)
       }
     }
     else -> {

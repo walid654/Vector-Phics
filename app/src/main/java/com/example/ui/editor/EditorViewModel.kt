@@ -48,6 +48,8 @@ import com.example.model.TightShapeGeometry
 import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
+import com.example.model.VariableWidthHelper
+import com.example.model.WidthProfilePoint
 import com.example.model.newId
 import com.example.model.recomputeCurvatureHandles
 import java.io.File
@@ -166,11 +168,17 @@ data class EditorUiState(
   val isEraserActive: Boolean = false,
   val brushColorHex: String = "#0F172A",
   val brushStrokeWidthPx: Float = 10f,
+  val brushNibAngleDeg: Float = 0f,
+  val brushNibRoundnessPct: Float = 100f,
   val draftPathNodes: List<DraftVectorNode> = emptyList(),
   val draftPathFillHex: String? = null,
   val selectedDraftNodeIndex: Int? = null,
   val isDirectNodeEditing: Boolean = false,
   val selectedVectorNodeIndex: Int? = null,
+  val selectedTouchCharIndex: Int? = null,
+  val liquifyBrushSizeDp: Float = 44f,
+  val liquifyIntensityPct: Float = 55f,
+  val liquifyDetailLevel: Float = 4f,
   val eyedropperTargetIds: Set<String> = emptySet(),
   val zoomScale: Float = 1f,
   val panOffset: Offset = Offset.Zero,
@@ -255,6 +263,30 @@ class EditorViewModel(
 
   fun attachContext(context: Context) {
     appContext = context.applicationContext
+    tightenLoadedPointTextsIfReady()
+  }
+
+  private fun tightenLoadedPointTextsIfReady() {
+    val ctx = appContext ?: return
+    val currentDoc = _uiState.value.design ?: return
+    var changed = false
+    val newPages =
+      currentDoc.pages.map { page ->
+        val newEls =
+          page.elements.map { el ->
+            if (el is TextElement && !el.isTextBox && kotlin.math.abs(el.curveDegrees) < 1f) {
+              val fitted = TextMetricsHelper.fitPointText(ctx, el)
+              if (kotlin.math.abs(fitted.width - el.width) > 1.5f || kotlin.math.abs(fitted.height - el.height) > 1.5f) {
+                changed = true
+                fitted
+              } else el
+            } else el
+          }
+        page.copy(elements = newEls)
+      }
+    if (changed) {
+      _uiState.update { it.copy(design = currentDoc.copy(pages = newPages)) }
+    }
   }
 
   init {
@@ -282,6 +314,7 @@ class EditorViewModel(
                 saveStatusLabel = "All changes saved",
               )
             }
+            tightenLoadedPointTextsIfReady()
           }
         }
         .onFailure { err ->
@@ -769,67 +802,112 @@ class EditorViewModel(
         }
       }
       StudioToolMode.TEXT_TOOL -> {
-        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false, selectedTouchCharIndex = null) }
         addTextPreset("Type", "Double-tap to edit", 48f, false, "space_grotesk", isTextBox = false)
       }
       StudioToolMode.AREA_TYPE_TOOL -> {
         val sel = _uiState.value.primarySelected
-        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
-        if (sel is TextElement) {
-          updateSelectedText { it.copy(isTextBox = true, isVertical = false, curveDegrees = 0f) }
+        if (sel is ShapeElement || sel is VectorPathElement) {
+          attachAreaTypeToElement(sel.id, isVertical = false)
+        } else if (sel is TextElement) {
+          _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false, selectedTouchCharIndex = null) }
+          updateSelectedText { it.copy(isTextBox = true, isVertical = false, curveDegrees = 0f, pathSvgD = null) }
         } else {
-          addTextPreset("Area Type", "Area type text box — tap Edit to customize paragraph text", 34f, false, "space_grotesk", isTextBox = true)
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.AREA_TYPE_TOOL,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              selectedTouchCharIndex = null,
+              messageBanner = "Area Type: Tap any shape to fill with text, or tap canvas",
+            )
+          }
         }
       }
       StudioToolMode.TYPE_ON_PATH_TOOL -> {
         val sel = _uiState.value.primarySelected
-        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
-        if (sel is TextElement) {
-          updateSelectedText { it.copy(isVertical = false, isTextBox = false, curveDegrees = if (abs(it.curveDegrees) < 1f) 48f else it.curveDegrees) }
+        if (sel is ShapeElement || sel is VectorPathElement) {
+          attachTypeOnPathToElement(sel.id, isVertical = false)
         } else {
-          addTextPreset("Type on Path", "Type on a Path", 44f, true, "space_grotesk", isTextBox = false, curveDegrees = 48f)
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.TYPE_ON_PATH_TOOL,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              selectedTouchCharIndex = null,
+              messageBanner = "Type on a Path: Tap any shape, line, or Pen path",
+            )
+          }
         }
       }
       StudioToolMode.VERTICAL_TYPE_TOOL -> {
         val sel = _uiState.value.primarySelected
-        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
+        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false, selectedTouchCharIndex = null) }
         if (sel is TextElement) {
-          updateSelectedText { it.copy(isVertical = true, isTextBox = false, curveDegrees = 0f) }
+          updateSelectedText { it.copy(isVertical = true, isTextBox = false, curveDegrees = 0f, pathSvgD = null) }
         } else {
           addTextPreset("Vertical Type", "VECTOR", 42f, true, "space_grotesk", isTextBox = false, isVertical = true)
         }
       }
       StudioToolMode.VERTICAL_AREA_TYPE_TOOL -> {
         val sel = _uiState.value.primarySelected
-        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
-        if (sel is TextElement) {
-          updateSelectedText { it.copy(isVertical = true, isTextBox = true, curveDegrees = 0f) }
+        if (sel is ShapeElement || sel is VectorPathElement) {
+          attachAreaTypeToElement(sel.id, isVertical = true)
+        } else if (sel is TextElement) {
+          _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false, selectedTouchCharIndex = null) }
+          updateSelectedText { it.copy(isVertical = true, isTextBox = true, curveDegrees = 0f, pathSvgD = null) }
         } else {
-          addTextPreset("Vertical Area", "VERTICAL\nAREA", 36f, true, "space_grotesk", isTextBox = true, isVertical = true)
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.VERTICAL_AREA_TYPE_TOOL,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              selectedTouchCharIndex = null,
+              messageBanner = "Vertical Area Type: Tap any shape to fill with vertical text",
+            )
+          }
         }
       }
       StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL -> {
         val sel = _uiState.value.primarySelected
-        _uiState.update { it.copy(activeToolMode = StudioToolMode.SELECT, isToolsDockOpen = false, isDirectNodeEditing = false) }
-        if (sel is TextElement) {
-          updateSelectedText { it.copy(isVertical = true, isTextBox = false, curveDegrees = if (abs(it.curveDegrees) < 1f) 42f else it.curveDegrees) }
+        if (sel is ShapeElement || sel is VectorPathElement) {
+          attachTypeOnPathToElement(sel.id, isVertical = true)
         } else {
-          addTextPreset("Vertical Path", "VECTOR", 40f, true, "space_grotesk", isTextBox = false, isVertical = true, curveDegrees = 42f)
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              selectedTouchCharIndex = null,
+              messageBanner = "Vertical Type on Path: Tap any shape, line, or Pen path",
+            )
+          }
         }
       }
       StudioToolMode.TOUCH_TYPE_TOOL -> {
         val sel = _uiState.value.primarySelected
-        if (sel !is TextElement) {
-          addTextPreset("Touch Type", "Touch Type", 56f, true, "space_grotesk", isTextBox = false)
-        }
-        _uiState.update {
-          it.copy(
-            activeToolMode = StudioToolMode.SELECT,
-            isToolsDockOpen = false,
-            isDirectNodeEditing = false,
-            activeContextSheet = ContextSheet.FONT_SIZE,
-            messageBanner = "Touch Type: Resize, rotate, or adjust character scale",
-          )
+        if (sel is TextElement) {
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.TOUCH_TYPE_TOOL,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              activeContextSheet = null,
+              selectedTouchCharIndex = null,
+              messageBanner = "Touch Type: Tap any letter to resize, move, or rotate it",
+            )
+          }
+        } else {
+          _uiState.update {
+            it.copy(
+              activeToolMode = StudioToolMode.TOUCH_TYPE_TOOL,
+              isToolsDockOpen = false,
+              isDirectNodeEditing = false,
+              activeContextSheet = null,
+              selectedTouchCharIndex = null,
+              messageBanner = "Touch Type: Tap a text object, then tap any letter",
+            )
+          }
         }
       }
       StudioToolMode.LINE_TOOL -> {
@@ -1041,10 +1119,11 @@ class EditorViewModel(
             activeBrush = null,
             isEraserActive = false,
             isDirectNodeEditing = false,
-            isToolsDockOpen = true,
+            isToolsDockOpen = false,
+            activeContextSheet = null,
             messageBanner =
-              if (it.primarySelected == null) "Select a shape, path, or stroke to adjust width"
-              else null,
+              if (it.primarySelected == null) "Width: Drag across any stroke or shape to widen/narrow locally"
+              else "Width: Drag on stroke edge to pull wider or pinch narrower",
           )
         }
       }
@@ -1064,8 +1143,8 @@ class EditorViewModel(
             isToolsDockOpen = false,
             activeContextSheet = null,
             messageBanner =
-              if (it.primarySelected == null) "${mode.label}: Drag across any shape or path to deform"
-              else "${mode.label}: Drag across selected shape to deform",
+              if (it.primarySelected == null) "${mode.label}: Drag or hold on any stroke or shape"
+              else "${mode.label}: Drag or hold to deform • Adjust Size/Intensity below",
           )
         }
       }
@@ -1157,16 +1236,13 @@ class EditorViewModel(
         }
         val pathEl = _uiState.value.primarySelected as? VectorPathElement
         if (pathEl != null) {
-          val smoothed = recomputeCurvatureHandles(
-            pathEl.nodes.map { it.copy(isSmooth = true) },
-            pathEl.isClosed,
-          )
-          updateSelectedVectorPath { it.copy(nodes = smoothed) }
+          // Do NOT auto-curve the entire shape; enter per-anchor mode so tapping any single node curves/sharpens just that node.
           _uiState.update {
             it.copy(
               isDirectNodeEditing = true,
-              activeToolMode = StudioToolMode.DIRECT_SELECT,
-              selectedVectorNodeIndex = it.selectedVectorNodeIndex ?: 0.takeIf { _ -> smoothed.isNotEmpty() },
+              activeToolMode = StudioToolMode.ANCHOR_POINT,
+              selectedVectorNodeIndex = null,
+              messageBanner = "Curve: Tap any anchor point to curve or sharpen it",
             )
           }
         } else {
@@ -1252,12 +1328,22 @@ class EditorViewModel(
     _uiState.update {
       it.copy(
         activeBrush = brush,
+        brushNibAngleDeg = brush?.defaultNibAngleDeg ?: it.brushNibAngleDeg,
+        brushNibRoundnessPct = brush?.defaultNibRoundnessPct ?: it.brushNibRoundnessPct,
         isEraserActive = false,
         selectedIds = emptySet(),
         activeContextSheet = null,
         isToolPanelOpen = false,
       )
     }
+  }
+
+  fun setBrushNibAngle(angleDeg: Float) {
+    _uiState.update { it.copy(brushNibAngleDeg = angleDeg.coerceIn(-180f, 180f)) }
+  }
+
+  fun setBrushNibRoundness(roundnessPct: Float) {
+    _uiState.update { it.copy(brushNibRoundnessPct = roundnessPct.coerceIn(5f, 100f)) }
   }
 
   fun setEraserMode(enabled: Boolean) {
@@ -1277,7 +1363,211 @@ class EditorViewModel(
   }
 
   fun setBrushWidth(widthPx: Float) {
-    _uiState.update { it.copy(brushStrokeWidthPx = widthPx.coerceIn(3f, 48f)) }
+    _uiState.update { it.copy(brushStrokeWidthPx = widthPx.coerceIn(2f, 72f)) }
+  }
+
+  /**
+   * Illustrator-style Create Outlines: replaces selected TextElement(s) with individual filled
+   * VectorPathElement glyph objects so every letter can be moved, styled, or edited independently.
+   */
+  fun createOutlinesFromSelectedText(): Int {
+    val ctx = appContext ?: return 0
+    val selectedTexts = _uiState.value.selectedElements.filterIsInstance<TextElement>().filter { !it.isLocked }
+    if (selectedTexts.isEmpty()) return 0
+
+    val removeIds = mutableSetOf<String>()
+    val replacementsByTextId = mutableMapOf<String, List<VectorPathElement>>()
+    var totalGlyphs = 0
+    selectedTexts.forEach { textEl ->
+      val glyphs = TextMetricsHelper.createOutlinesForText(ctx, textEl)
+      if (glyphs.isNotEmpty()) {
+        removeIds.add(textEl.id)
+        replacementsByTextId[textEl.id] = glyphs
+        totalGlyphs += glyphs.size
+      }
+    }
+    if (totalGlyphs == 0) return 0
+
+    val createdIds = replacementsByTextId.values.flatten().map { it.id }.toSet()
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        val nextElements = mutableListOf<CanvasElement>()
+        page.elements.forEach { el ->
+          val glyphs = replacementsByTextId[el.id]
+          if (glyphs != null) {
+            nextElements.addAll(glyphs)
+          } else if (el.id !in removeIds) {
+            nextElements.add(el)
+          }
+        }
+        page.copy(elements = nextElements)
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = createdIds,
+        activeContextSheet = null,
+        messageBanner = "Created $totalGlyphs letter outlines",
+      )
+    }
+    return totalGlyphs
+  }
+
+  /**
+   * Attaches Illustrator-style Type on a Path directly onto the contour of ANY tapped
+   * [ShapeElement] (line, rectangle, rounded rect, circle, polygon, star) or [VectorPathElement]
+   * (Pen curve, open/closed vector path). Replaces the source shape/path cleanly just like Illustrator.
+   */
+  fun attachTypeOnPathToElement(targetId: String, isVertical: Boolean): String? {
+    val doc = _uiState.value.design ?: return null
+    val target = doc.activePage.elements.firstOrNull { it.id == targetId } ?: return null
+    val pathInfo = com.example.model.TextPathAndTouchHelper.extractNormalizedPath(target) ?: return null
+    val (svgD, isClosed) = pathInfo
+    val defaultFontSize = (kotlin.math.min(target.width, target.height) * 0.16f).coerceIn(24f, 52f)
+    val defaultText =
+      if (isVertical) "VECTOR"
+      else if (isClosed) "Type on a Path • Type on a Path"
+      else "Type on a Path"
+    val pathTextEl =
+      TextElement(
+        id = newId(),
+        name = if (isVertical) "Vertical Type on Path" else "Type on a Path",
+        x = target.x,
+        y = target.y,
+        width = target.width.coerceAtLeast(48f),
+        height = target.height.coerceAtLeast(48f),
+        rotationDeg = target.rotationDeg,
+        opacity = target.opacity,
+        blendMode = target.blendMode,
+        isLocked = false,
+        isVisible = true,
+        text = defaultText,
+        fontFamilyKey = "space_grotesk",
+        fontSizeSp = if (target is ShapeElement && (target.shapeKind == ShapeKind.LINE || target.shapeKind == ShapeKind.DASHED_LINE || target.shapeKind == ShapeKind.DOTTED_LINE)) 38f else defaultFontSize,
+        colorHex = "#0F172A",
+        isBold = true,
+        textAlign = if (isClosed) CanvasTextAlign.LEFT else CanvasTextAlign.CENTER,
+        isTextBox = false,
+        isVertical = isVertical,
+        pathSvgD = svgD,
+        pathStartOffsetFraction = 0f,
+        isPathClosed = isClosed,
+      )
+    commitMutation { d ->
+      d.updateActivePage { page ->
+        val updated = page.elements.map { if (it.id == targetId) pathTextEl else it }
+        page.copy(elements = updated)
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = setOf(pathTextEl.id),
+        activeToolMode = StudioToolMode.SELECT,
+        activeContextSheet = null,
+        selectedTouchCharIndex = null,
+        messageBanner = "Double-tap the path text to edit",
+      )
+    }
+    return pathTextEl.id
+  }
+
+  /**
+   * Converts any tapped [ShapeElement] or [VectorPathElement] into an Area Type box bounded by that shape.
+   */
+  fun attachAreaTypeToElement(targetId: String, isVertical: Boolean): String? {
+    val doc = _uiState.value.design ?: return null
+    val target = doc.activePage.elements.firstOrNull { it.id == targetId } ?: return null
+    val pathInfo = com.example.model.TextPathAndTouchHelper.extractNormalizedPath(target)
+    val areaTextEl =
+      TextElement(
+        id = newId(),
+        name = if (isVertical) "Vertical Area Type" else "Area Type",
+        x = target.x,
+        y = target.y,
+        width = target.width.coerceAtLeast(80f),
+        height = target.height.coerceAtLeast(60f),
+        rotationDeg = target.rotationDeg,
+        opacity = target.opacity,
+        blendMode = target.blendMode,
+        text = if (isVertical) "VERTICAL\nAREA" else "Lorem ipsum dolor sit amet, double-tap to edit text inside this shape.",
+        fontFamilyKey = "space_grotesk",
+        fontSizeSp = (kotlin.math.min(target.width, target.height) * 0.13f).coerceIn(18f, 36f),
+        colorHex = "#0F172A",
+        textAlign = CanvasTextAlign.CENTER,
+        verticalAnchor = com.example.model.TextVerticalAnchor.MIDDLE,
+        isTextBox = true,
+        isVertical = isVertical,
+        pathSvgD = pathInfo?.first,
+        isPathClosed = pathInfo?.second ?: true,
+      )
+    commitMutation { d ->
+      d.updateActivePage { page ->
+        val updated = page.elements.map { if (it.id == targetId) areaTextEl else it }
+        page.copy(elements = updated)
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = setOf(areaTextEl.id),
+        activeToolMode = StudioToolMode.SELECT,
+        activeContextSheet = null,
+        selectedTouchCharIndex = null,
+        messageBanner = "Double-tap to edit Area Type",
+      )
+    }
+    return areaTextEl.id
+  }
+
+  fun selectTouchChar(charIndex: Int?) {
+    _uiState.update { it.copy(selectedTouchCharIndex = charIndex) }
+  }
+
+  fun updateTouchCharTransformLive(
+    elementId: String,
+    charIndex: Int,
+    transform: com.example.model.CharTransform,
+  ) {
+    updateSingleElementLive(elementId) { el ->
+      if (el is TextElement) {
+        val nextMap = el.charTransforms.toMutableMap()
+        if (transform.isIdentity) nextMap.remove(charIndex) else nextMap[charIndex] = transform
+        el.copy(charTransforms = nextMap)
+      } else el
+    }
+  }
+
+  fun updateTouchCharTransform(
+    elementId: String,
+    charIndex: Int,
+    transform: com.example.model.CharTransform,
+  ) {
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements =
+            page.elements.map { el ->
+              if (el.id == elementId && el is TextElement) {
+                val nextMap = el.charTransforms.toMutableMap()
+                if (transform.isIdentity) nextMap.remove(charIndex) else nextMap[charIndex] = transform
+                el.copy(charTransforms = nextMap)
+              } else el
+            }
+        )
+      }
+    }
+  }
+
+  fun resetTouchCharTransform(elementId: String, charIndex: Int) {
+    updateTouchCharTransform(elementId, charIndex, com.example.model.CharTransform())
+  }
+
+  fun exitTouchTypeMode() {
+    _uiState.update {
+      it.copy(
+        activeToolMode = StudioToolMode.SELECT,
+        selectedTouchCharIndex = null,
+      )
+    }
   }
 
   fun toggleMultiSelectMode(force: Boolean? = null) {
@@ -1591,6 +1881,18 @@ class EditorViewModel(
     }
   }
 
+  fun setLiquifyBrushSize(sizeDp: Float) {
+    _uiState.update { it.copy(liquifyBrushSizeDp = sizeDp.coerceIn(16f, 110f)) }
+  }
+
+  fun setLiquifyIntensity(intensityPct: Float) {
+    _uiState.update { it.copy(liquifyIntensityPct = intensityPct.coerceIn(10f, 100f)) }
+  }
+
+  fun setLiquifyDetail(detail: Float) {
+    _uiState.update { it.copy(liquifyDetailLevel = detail.coerceIn(1f, 10f)) }
+  }
+
   fun applyWidthToolStroke(widthDp: Float) {
     val clamped = widthDp.coerceIn(0f, 48f)
     when (val sel = _uiState.value.primarySelected) {
@@ -1600,6 +1902,76 @@ class EditorViewModel(
       is VectorIconElement -> updateSelectedVectorIcon { it.copy(strokeWidthScale = (clamped / 4f).coerceIn(0.4f, 4f)) }
       else -> setBrushWidth(clamped.coerceIn(3f, 42f))
     }
+  }
+
+  fun applyWidthProfilePreset(presetName: String) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val pathEl =
+      when (sel) {
+        is VectorPathElement -> sel
+        is ShapeElement -> if (!sel.isFrame) buildEditablePathFromShape(sel) else return
+        else -> return
+      }
+    val nextProfile = VariableWidthHelper.presetProfile(presetName, pathEl.isClosed)
+    val baseStroke = if (pathEl.strokeWidthDp < 2f) 10f else pathEl.strokeWidthDp
+    val updated = pathEl.copy(widthProfile = nextProfile, strokeWidthDp = baseStroke)
+    commitMutation { d ->
+      d.updateActivePage { p ->
+        p.copy(elements = p.elements.map { el -> if (el.id == sel.id) updated else el })
+      }
+    }
+    _uiState.update {
+      it.copy(
+        selectedIds = setOf(updated.id),
+        messageBanner = if (presetName == "Reset") "Uniform stroke width restored" else "Width profile: $presetName",
+      )
+    }
+  }
+
+  /** Ensures a shape or path is ready for local Width Tool variable-width dragging. */
+  fun prepareElementForWidthTool(elementId: String): String? {
+    val doc = _uiState.value.design ?: return null
+    val el = doc.activePage.elements.firstOrNull { it.id == elementId } ?: return null
+    if (el.isLocked) return null
+    val pathEl =
+      when (el) {
+        is VectorPathElement -> if (el.compoundSvgPath.isNullOrBlank()) el else return null
+        is ShapeElement -> if (!el.isFrame) buildEditablePathFromShape(el) else return null
+        else -> return null
+      }
+    val ensured =
+      if (pathEl.strokeWidthDp < 1.5f) pathEl.copy(strokeWidthDp = 8f) else pathEl
+    updateSingleElementLive(elementId) { ensured }
+    return ensured.id
+  }
+
+  /**
+   * Adjusts local stroke width at [anchorT] ∈ [0, 1] based on perpendicular distance from the path centerline.
+   * Returns the effective width in `pt` for the live canvas HUD badge.
+   */
+  fun applyWidthToolAtPoint(
+    elementId: String,
+    anchorT: Float,
+    targetWidthPx: Float,
+  ): Float? {
+    var resultPt: Float? = null
+    updateSingleElementLive(elementId) { el ->
+      val pathEl = el as? VectorPathElement ?: return@updateSingleElementLive el
+      if (pathEl.nodes.size < 2 || !pathEl.compoundSvgPath.isNullOrBlank()) return@updateSingleElementLive el
+      val baseStrokePx = (pathEl.strokeWidthDp.coerceAtLeast(2f)) * 2f
+      val nextScale = (targetWidthPx / baseStrokePx).coerceIn(0.06f, 5.5f)
+      val nextProfile =
+        VariableWidthHelper.upsertProfilePoint(
+          existing = pathEl.widthProfile,
+          t = anchorT,
+          newScale = nextScale,
+          isClosed = pathEl.isClosed,
+        )
+      resultPt = (baseStrokePx * nextScale) * 0.5f
+      pathEl.copy(widthProfile = nextProfile)
+    }
+    return resultPt
   }
 
   fun openFillOrStrokeColorSheet(forStroke: Boolean) {
@@ -2199,6 +2571,8 @@ class EditorViewModel(
         brushKind = brush,
         colorHex = state.brushColorHex,
         strokeWidthPx = state.brushStrokeWidthPx,
+        nibAngleDeg = state.brushNibAngleDeg,
+        nibRoundnessPct = state.brushNibRoundnessPct,
         points = normPoints,
       )
     commitMutation { doc -> doc.updateActivePage { page -> page.copy(elements = page.elements + strokeEl) } }
@@ -2595,6 +2969,7 @@ class EditorViewModel(
       height = shape.height,
       rotationDeg = shape.rotationDeg,
       opacity = shape.opacity,
+      blendMode = shape.blendMode,
       isLocked = shape.isLocked,
       isVisible = shape.isVisible,
       groupId = shape.groupId,
@@ -2603,11 +2978,15 @@ class EditorViewModel(
       altText = shape.altText,
       animationKind = shape.animationKind,
       animationDurationMs = shape.animationDurationMs,
+      flipX = shape.flipX,
+      flipY = shape.flipY,
       nodes = nodes,
       isClosed = isClosed,
       fillColorHex = if (isClosed) shape.fillColorHex else null,
       gradientHexEnd = shape.gradientHexEnd,
+      gradientStopsHex = shape.gradientStopsHex,
       gradientAngleDeg = shape.gradientAngleDeg,
+      isRadialGradient = shape.isRadialGradient,
       strokeColorHex = if (shape.shapeKind.isStrokeOnlyLineTool) shape.fillColorHex else shape.strokeColorHex,
       strokeWidthDp = if (shape.shapeKind.isStrokeOnlyLineTool) shape.strokeWidthDp.coerceAtLeast(4f) else shape.strokeWidthDp,
       strokeStyle = shape.strokeStyle,
@@ -2803,18 +3182,27 @@ class EditorViewModel(
     }
   }
 
-  /** Ensures an element is a richly subdivided VectorPathElement ready for live Liquify / Warp brushes. */
+  /** Ensures an element is a richly subdivided VectorPathElement ready for silky Illustrator-style Liquify / Warp brushes. */
   fun prepareElementForLiquifyLive(elementId: String): String? {
     val doc = _uiState.value.design ?: return null
     val el = doc.activePage.elements.firstOrNull { it.id == elementId } ?: return null
     if (el.isLocked) return null
     val basePath =
       when (el) {
-        is VectorPathElement -> el
+        is VectorPathElement -> if (el.compoundSvgPath.isNullOrBlank()) el else return null
         is ShapeElement -> if (!el.isFrame) buildEditablePathFromShape(el) else return null
         else -> return null
       }
-    val richNodes = subdivideNodesForLiquify(basePath.nodes, basePath.isClosed, targetCount = 40)
+    val detail = _uiState.value.liquifyDetailLevel.coerceIn(1f, 10f)
+    val targetCount = (56 + (detail * 12f).toInt()).coerceIn(64, 180)
+    val richNodes =
+      subdivideNodesForLiquify(
+        nodes = basePath.nodes,
+        isClosed = basePath.isClosed,
+        width = basePath.width,
+        height = basePath.height,
+        targetCount = targetCount,
+      )
     val richPath = basePath.copy(nodes = richNodes)
     updateSingleElementLive(elementId) { richPath }
     return richPath.id
@@ -2823,18 +3211,36 @@ class EditorViewModel(
   private fun subdivideNodesForLiquify(
     nodes: List<VectorAnchorNode>,
     isClosed: Boolean,
+    width: Float,
+    height: Float,
     targetCount: Int,
   ): List<VectorAnchorNode> {
     if (nodes.size >= targetCount || nodes.size < 2) return nodes
     val segCount = if (isClosed) nodes.size else nodes.lastIndex
-    val perSeg = max(2, (targetCount / segCount.coerceAtLeast(1)).coerceAtMost(12))
-    val out = ArrayList<VectorAnchorNode>(segCount * perSeg)
+    val segLengths = FloatArray(segCount)
+    var totalLen = 0f
+    for (i in 0 until segCount) {
+      val a = nodes[i]
+      val b = nodes[(i + 1) % nodes.size]
+      val dx = (b.xFraction - a.xFraction) * width
+      val dy = (b.yFraction - a.yFraction) * height
+      val hasCurve =
+        abs(a.handleOutDx) > 0.002f || abs(a.handleOutDy) > 0.002f ||
+          abs(b.handleInDx) > 0.002f || abs(b.handleInDy) > 0.002f
+      val est = kotlin.math.hypot(dx, dy) * (if (hasCurve) 1.3f else 1f)
+      segLengths[i] = est.coerceAtLeast(1f)
+      totalLen += segLengths[i]
+    }
+    totalLen = totalLen.coerceAtLeast(1f)
+
+    val out = ArrayList<VectorAnchorNode>(targetCount + 4)
     for (i in 0 until segCount) {
       val a = nodes[i]
       val b = nodes[(i + 1) % nodes.size]
       val hasCurve =
         abs(a.handleOutDx) > 0.002f || abs(a.handleOutDy) > 0.002f ||
           abs(b.handleInDx) > 0.002f || abs(b.handleInDy) > 0.002f
+      val perSeg = max(2, ((segLengths[i] / totalLen) * targetCount).toInt().coerceAtLeast(2)).coerceAtMost(40)
       val x0 = a.xFraction
       val y0 = a.yFraction
       val x1 = x0 + a.handleOutDx
@@ -2855,14 +3261,14 @@ class EditorViewModel(
           px = x0 + (x3 - x0) * t
           py = y0 + (y3 - y0) * t
         }
-        out.add(VectorAnchorNode(xFraction = px, yFraction = py, isSmooth = a.isSmooth))
+        out.add(VectorAnchorNode(xFraction = px, yFraction = py, isSmooth = true))
       }
     }
     if (!isClosed) {
       val last = nodes.last()
       out.add(VectorAnchorNode(xFraction = last.xFraction, yFraction = last.yFraction, isSmooth = last.isSmooth))
     }
-    return out
+    return recomputeCurvatureHandles(out, isClosed)
   }
 
   fun applyLiquifyBrush(
@@ -2874,6 +3280,8 @@ class EditorViewModel(
     deltaArtY: Float,
     brushRadiusArt: Float,
   ) {
+    val intensity = (_uiState.value.liquifyIntensityPct / 55f).coerceIn(0.18f, 2.0f)
+    val detail = _uiState.value.liquifyDetailLevel.coerceIn(1f, 10f)
     updateSingleElementLive(elementId) { el ->
       val pathEl = el as? VectorPathElement ?: return@updateSingleElementLive el
       if (pathEl.nodes.isEmpty() || !pathEl.compoundSvgPath.isNullOrBlank()) return@updateSingleElementLive el
@@ -2894,6 +3302,8 @@ class EditorViewModel(
       val w = pathEl.width.coerceAtLeast(1f)
       val h = pathEl.height.coerceAtLeast(1f)
       val r = brushRadiusArt.coerceAtLeast(24f)
+      val count = pathEl.nodes.size
+      val isClosed = pathEl.isClosed
 
       val deformed =
         pathEl.nodes.mapIndexed { idx, n ->
@@ -2905,11 +3315,27 @@ class EditorViewModel(
           if (dist >= r) {
             n
           } else {
-            val falloff = (1f - dist / r)
+            val falloff = (1f - dist / r).coerceIn(0f, 1f)
             val weight = falloff * falloff
             val invD = if (dist > 0.001f) 1f / dist else 0f
             val ux = if (dist > 0.001f) rx * invD else 1f
             val uy = if (dist > 0.001f) ry * invD else 0f
+
+            // Compute local path normal for Scallop, Crystallize, and Wrinkle
+            val prevN = pathEl.nodes[if (idx > 0) idx - 1 else if (isClosed) count - 1 else idx]
+            val nextN = pathEl.nodes[if (idx < count - 1) idx + 1 else if (isClosed) 0 else idx]
+            var tx = (nextN.xFraction - prevN.xFraction) * w
+            var ty = (nextN.yFraction - prevN.yFraction) * h
+            val tLen = sqrt(tx * tx + ty * ty)
+            if (tLen > 0.001f) {
+              tx /= tLen
+              ty /= tLen
+            } else {
+              tx = -uy
+              ty = ux
+            }
+            val normX = -ty
+            val normY = tx
 
             var newAbsX = nx
             var newAbsY = ny
@@ -2921,11 +3347,14 @@ class EditorViewModel(
 
             when (mode) {
               StudioToolMode.WARP_TOOL -> {
-                newAbsX += deltaLocalX * weight * 0.9f
-                newAbsY += deltaLocalY * weight * 0.9f
+                // Smooth Gaussian push along finger drag direction
+                val push = weight * (0.85f * intensity)
+                newAbsX += deltaLocalX * push
+                newAbsY += deltaLocalY * push
               }
               StudioToolMode.TWIRL_TOOL -> {
-                val angleRad = weight * 0.20f
+                // Smooth spiral vortex swirl around touch center
+                val angleRad = weight * 0.22f * intensity
                 val c = cos(angleRad)
                 val s = sin(angleRad)
                 newAbsX = brushLocalX + (rx * c - ry * s)
@@ -2940,23 +3369,34 @@ class EditorViewModel(
                 hOutY = oldHOutX * s + oldHOutY * c
               }
               StudioToolMode.PUCKER_TOOL -> {
-                newAbsX -= rx * weight * 0.14f
-                newAbsY -= ry * weight * 0.14f
+                // Pulls path vertices inward sharply toward touch center (concave spikes)
+                val pull = falloff * weight.coerceAtLeast(falloff * 0.55f) * 0.14f * intensity
+                newAbsX -= rx * pull
+                newAbsY -= ry * pull
               }
               StudioToolMode.BLOAT_TOOL -> {
-                newAbsX += ux * r * weight * 0.12f
-                newAbsY += uy * r * weight * 0.12f
+                // Pushes path vertices outward smoothly from touch center (convex lobes)
+                val push = (falloff * (0.4f + 0.6f * falloff)) * r * 0.085f * intensity
+                newAbsX += ux * push
+                newAbsY += uy * push
               }
               StudioToolMode.SCALLOP_TOOL -> {
-                val ang = kotlin.math.atan2(ry, rx)
-                val wave = kotlin.math.abs(sin(ang * 4f)) * r * weight * 0.12f
-                newAbsX -= ux * wave
-                newAbsY -= uy * wave
+                // Organic wavy scalloped notches radiating along stroke edges (matches video)
+                val freq = 1.6f + detail * 0.28f
+                val wave = sin(idx * freq + dist * 0.06f)
+                val notch = (0.35f + 0.65f * kotlin.math.abs(wave)) * r * weight * 0.085f * intensity
+                val pullSign = if (wave >= 0f) -1f else 0.35f
+                newAbsX += (ux * pullSign * 0.6f + normX * wave * 0.4f) * notch
+                newAbsY += (uy * pullSign * 0.6f + normY * wave * 0.4f) * notch
+                nextSmooth = true
               }
               StudioToolMode.CRYSTALLIZE_TOOL -> {
-                val spike = if (idx % 2 == 0) 1f else -0.75f
-                newAbsX += ux * r * weight * 0.14f * spike
-                newAbsY += uy * r * weight * 0.14f * spike
+                // Sharp jagged crystal needles radiating out/in along stroke edges
+                val stepPeriod = (1 + (detail < 3f).compareTo(false)).coerceAtLeast(1)
+                val spike = if ((idx / stepPeriod) % 2 == 0) 1.0f else -0.82f
+                val amp = r * weight * 0.105f * intensity * (0.7f + 0.3f * kotlin.math.abs(sin(idx * 1.7f)))
+                newAbsX += (normX * 0.72f + ux * 0.28f) * amp * spike
+                newAbsY += (normY * 0.72f + uy * 0.28f) * amp * spike
                 hInX = 0f
                 hInY = 0f
                 hOutX = 0f
@@ -2964,10 +3404,15 @@ class EditorViewModel(
                 nextSmooth = false
               }
               StudioToolMode.WRINKLE_TOOL -> {
-                val jitterX = sin(idx * 2.3f + dist * 0.15f) * r * weight * 0.08f
-                val jitterY = cos(idx * 1.9f + dist * 0.15f) * r * weight * 0.08f
-                newAbsX += jitterX
-                newAbsY += jitterY
+                // Organic ruffled micro-jitter along the path edge normal
+                val freqA = 2.1f + detail * 0.55f
+                val freqB = 3.7f + detail * 0.35f
+                val jitterN =
+                  (sin(idx * freqA + dist * 0.18f) * 0.6f + cos(idx * freqB - brushLocalX * 0.05f) * 0.4f) *
+                    r * weight * 0.055f * intensity
+                val jitterT = sin(idx * (freqA * 0.7f) + brushLocalY * 0.05f) * r * weight * 0.025f * intensity
+                newAbsX += normX * jitterN + tx * jitterT
+                newAbsY += normY * jitterN + ty * jitterT
               }
               else -> Unit
             }
@@ -2983,7 +3428,13 @@ class EditorViewModel(
             )
           }
         }
-      val nextPath = pathEl.copy(nodes = deformed)
+      val smoothed =
+        if (mode == StudioToolMode.WARP_TOOL || mode == StudioToolMode.SCALLOP_TOOL || mode == StudioToolMode.BLOAT_TOOL) {
+          recomputeCurvatureHandles(deformed, isClosed)
+        } else {
+          deformed
+        }
+      val nextPath = pathEl.copy(nodes = smoothed)
       if (abs(pathEl.rotationDeg) < 0.05f) tightlyNormalizedVectorPath(nextPath) else nextPath
     }
   }

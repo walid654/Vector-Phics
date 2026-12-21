@@ -187,14 +187,24 @@ enum class ElementBlendMode(val label: String, val group: String) {
   DARKEN("Darken", "Darken"),
   MULTIPLY("Multiply", "Darken"),
   COLOR_BURN("Color Burn", "Darken"),
+  LINEAR_BURN("Linear Burn", "Darken"),
+  DARKER_COLOR("Darker Color", "Darken"),
   LIGHTEN("Lighten", "Lighten"),
   SCREEN("Screen", "Lighten"),
   COLOR_DODGE("Color Dodge", "Lighten"),
+  LINEAR_DODGE("Linear Dodge", "Lighten"),
+  LIGHTER_COLOR("Lighter Color", "Lighten"),
   OVERLAY("Overlay", "Contrast"),
   SOFT_LIGHT("Soft Light", "Contrast"),
   HARD_LIGHT("Hard Light", "Contrast"),
+  VIVID_LIGHT("Vivid Light", "Contrast"),
+  LINEAR_LIGHT("Linear Light", "Contrast"),
+  PIN_LIGHT("Pin Light", "Contrast"),
+  HARD_MIX("Hard Mix", "Contrast"),
   DIFFERENCE("Difference", "Inversion"),
   EXCLUSION("Exclusion", "Inversion"),
+  SUBTRACT("Subtract", "Inversion"),
+  DIVIDE("Divide", "Inversion"),
   HUE("Hue", "Color"),
   SATURATION("Saturation", "Color"),
   COLOR("Color", "Color"),
@@ -292,10 +302,32 @@ enum class ElementAnimation(val label: String) {
   PULSE("Pulse"),
 }
 
-enum class BrushKind(val label: String) {
-  PEN("Pen"),
-  MARKER("Marker"),
-  HIGHLIGHTER("Highlighter"),
+enum class BrushCategory(val label: String) {
+  CALLIGRAPHIC("Calligraphic"),
+  ARTISTIC("Artistic"),
+  CHARCOAL("Charcoal"),
+  BRISTLE("Bristle"),
+}
+
+enum class BrushKind(
+  val label: String,
+  val category: BrushCategory = BrushCategory.CALLIGRAPHIC,
+  val widthMultiplier: Float = 1f,
+  val defaultNibAngleDeg: Float = 0f,
+  val defaultNibRoundnessPct: Float = 100f,
+  val defaultAlpha: Float = 1f,
+) {
+  PEN("Round", BrushCategory.CALLIGRAPHIC, widthMultiplier = 1f, defaultNibAngleDeg = 0f, defaultNibRoundnessPct = 100f),
+  CALLIGRAPHIC_FLAT("Flat", BrushCategory.CALLIGRAPHIC, widthMultiplier = 1.6f, defaultNibAngleDeg = 0f, defaultNibRoundnessPct = 28f),
+  CALLIGRAPHIC_ANGLED("Italic", BrushCategory.CALLIGRAPHIC, widthMultiplier = 1.8f, defaultNibAngleDeg = -35f, defaultNibRoundnessPct = 24f),
+  CALLIGRAPHIC_OVAL("Oval", BrushCategory.CALLIGRAPHIC, widthMultiplier = 1.4f, defaultNibAngleDeg = 30f, defaultNibRoundnessPct = 55f),
+  MARKER("Marker", BrushCategory.ARTISTIC, widthMultiplier = 1.8f, defaultNibAngleDeg = -20f, defaultNibRoundnessPct = 40f),
+  INK_TAPER("Ink Taper", BrushCategory.ARTISTIC, widthMultiplier = 1.35f, defaultNibAngleDeg = 0f, defaultNibRoundnessPct = 100f),
+  HIGHLIGHTER("Highlighter", BrushCategory.ARTISTIC, widthMultiplier = 3.0f, defaultNibAngleDeg = 0f, defaultNibRoundnessPct = 30f, defaultAlpha = 0.42f),
+  CHARCOAL_DRY("Dry Charcoal", BrushCategory.CHARCOAL, widthMultiplier = 2.0f, defaultNibAngleDeg = -18f, defaultNibRoundnessPct = 38f, defaultAlpha = 0.88f),
+  CHALK_ROUGH("Rough Chalk", BrushCategory.CHARCOAL, widthMultiplier = 2.2f, defaultNibAngleDeg = 0f, defaultNibRoundnessPct = 65f, defaultAlpha = 0.85f),
+  BRISTLE_FLAT("Flat Bristle", BrushCategory.BRISTLE, widthMultiplier = 2.0f, defaultNibAngleDeg = -12f, defaultNibRoundnessPct = 22f, defaultAlpha = 0.90f),
+  BRISTLE_FAN("Fan Bristle", BrushCategory.BRISTLE, widthMultiplier = 2.6f, defaultNibAngleDeg = 0f, defaultNibRoundnessPct = 18f, defaultAlpha = 0.82f),
 }
 
 enum class StudioToolMode(val label: String) {
@@ -662,6 +694,23 @@ sealed interface CanvasElement {
 }
 
 @Immutable
+data class CharTransform(
+  val scaleX: Float = 1f,
+  val scaleY: Float = 1f,
+  val offsetXEm: Float = 0f,
+  val offsetYEm: Float = 0f,
+  val rotationDeg: Float = 0f,
+) {
+  val isIdentity: Boolean
+    get() =
+      kotlin.math.abs(scaleX - 1f) < 0.005f &&
+        kotlin.math.abs(scaleY - 1f) < 0.005f &&
+        kotlin.math.abs(offsetXEm) < 0.005f &&
+        kotlin.math.abs(offsetYEm) < 0.005f &&
+        kotlin.math.abs(rotationDeg) < 0.1f
+}
+
+@Immutable
 data class TextElement(
   override val id: String = newId(),
   override val name: String = "Text",
@@ -711,7 +760,12 @@ data class TextElement(
   val curveDegrees: Float = 0f,
   val isTextBox: Boolean = false,
   val isVertical: Boolean = false,
+  val pathSvgD: String? = null,
+  val pathStartOffsetFraction: Float = 0f,
+  val isPathClosed: Boolean = false,
+  val charTransforms: Map<Int, CharTransform> = emptyMap(),
 ) : CanvasElement {
+  val hasCustomPath: Boolean get() = !pathSvgD.isNullOrBlank()
   override fun withBounds(
     x: Float,
     y: Float,
@@ -1233,6 +1287,8 @@ data class DrawStrokeElement(
   val brushKind: BrushKind = BrushKind.PEN,
   val colorHex: String = "#0F172A",
   val strokeWidthPx: Float = 10f,
+  val nibAngleDeg: Float = 0f,
+  val nibRoundnessPct: Float = 100f,
   val points: List<DrawPoint> = emptyList(),
 ) : CanvasElement {
   override fun withBounds(
@@ -1400,6 +1456,12 @@ data class TableElement(
 }
 
 @Immutable
+data class WidthProfilePoint(
+  val t: Float,
+  val widthScale: Float = 1f,
+)
+
+@Immutable
 data class VectorPathElement(
   override val id: String = newId(),
   override val name: String = "Vector Path",
@@ -1432,6 +1494,7 @@ data class VectorPathElement(
   val strokeStyle: StrokeStyle = StrokeStyle.SOLID,
   val effect: ElementEffect = ElementEffect.NONE,
   val compoundSvgPath: String? = null,
+  val widthProfile: List<WidthProfilePoint> = emptyList(),
 ) : CanvasElement {
   override fun withBounds(
     x: Float,

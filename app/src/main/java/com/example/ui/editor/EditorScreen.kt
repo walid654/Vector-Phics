@@ -159,6 +159,7 @@ import com.example.model.ElementBlendMode
 import com.example.model.ExportFormat
 import com.example.model.ExportQualityOption
 import com.example.model.ShapeElement
+import com.example.model.ShapeKind
 import com.example.model.StudioFonts
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
@@ -275,7 +276,7 @@ private fun EditorScreenContent(
   var showAnalyticsDialog by remember { mutableStateOf(false) }
   var showHelpDialog by remember { mutableStateOf(false) }
   var activeTopMenu by remember { mutableStateOf<EditorTopMenu?>(null) }
-  var showSelectSubMenu by remember { mutableStateOf(false) }
+  var activeToolFlyout by remember { mutableStateOf<EditorToolFlyout?>(null) }
   var showNeoTextSheet by remember { mutableStateOf(false) }
   var showSaveAsSheet by remember { mutableStateOf(false) }
   var neoToastMessage by remember { mutableStateOf<String?>(null) }
@@ -433,7 +434,7 @@ private fun EditorScreenContent(
         showNeoTextSheet ||
         showSaveAsSheet ||
         showDownloadSheet ||
-        showSelectSubMenu ||
+        activeToolFlyout != null ||
         showAddCanvasSheet ||
         showPageColorInspectorSheet ||
         uiState.activeContextSheet != null ||
@@ -450,7 +451,7 @@ private fun EditorScreenContent(
       showNeoTextSheet -> showNeoTextSheet = false
       showSaveAsSheet -> showSaveAsSheet = false
       showDownloadSheet -> showDownloadSheet = false
-      showSelectSubMenu -> showSelectSubMenu = false
+      activeToolFlyout != null -> activeToolFlyout = null
       showAddCanvasSheet -> showAddCanvasSheet = false
       showPageColorInspectorSheet -> showPageColorInspectorSheet = false
       editingTextElementId != null -> editingTextElementId = null
@@ -598,6 +599,8 @@ private fun EditorScreenContent(
                 isEraserActive = uiState.isEraserActive,
                 brushColorHex = uiState.brushColorHex,
                 brushStrokeWidthPx = uiState.brushStrokeWidthPx,
+                brushNibAngleDeg = uiState.brushNibAngleDeg,
+                brushNibRoundnessPct = uiState.brushNibRoundnessPct,
                 draftPathNodes = uiState.draftPathNodes,
                 selectedDraftNodeIndex = uiState.selectedDraftNodeIndex,
                 isDirectNodeEditing = uiState.isDirectNodeEditing,
@@ -630,6 +633,21 @@ private fun EditorScreenContent(
                 onDragVectorNode = viewModel::dragVectorNode,
                 onDragVectorHandle = viewModel::dragVectorHandle,
                 onCommitVectorNodeGesture = viewModel::commitVectorNodeGesture,
+                selectedTouchCharIndex = uiState.selectedTouchCharIndex,
+                onAttachTypeOnPath = { id, isVert -> viewModel.attachTypeOnPathToElement(id, isVert) },
+                onAttachAreaType = { id, isVert -> viewModel.attachAreaTypeToElement(id, isVert) },
+                onSelectTouchChar = viewModel::selectTouchChar,
+                onUpdateTouchCharLive = viewModel::updateTouchCharTransformLive,
+                onCommitTouchCharGesture = viewModel::commitElementGesture,
+                onConvertShapeToPath = viewModel::convertShapeToEditablePath,
+                onInsertVectorNode = viewModel::insertVectorNodeOnClosestSegment,
+                onDeleteVectorNode = viewModel::deleteVectorNodeAt,
+                onToggleVectorNodeSmooth = viewModel::toggleVectorNodeSmoothAt,
+                liquifyBrushSizeDp = uiState.liquifyBrushSizeDp,
+                onPrepareLiquifyPath = viewModel::prepareElementForLiquifyLive,
+                onApplyLiquifyBrush = viewModel::applyLiquifyBrush,
+                onPrepareWidthTool = viewModel::prepareElementForWidthTool,
+                onApplyWidthToolAtPoint = viewModel::applyWidthToolAtPoint,
                 onOpenComment = { showCommentDialog = true },
                 onEditSelected = {
                   when (val sel = uiState.primarySelected) {
@@ -732,16 +750,29 @@ private fun EditorScreenContent(
                 )
               }
               uiState.isDrawingMode && !uiState.isToolsDockOpen -> {
-                DrawingModeBottomStrip(
+                NeoBrushStudioPanel(
                   activeBrush = uiState.activeBrush,
                   isEraserActive = uiState.isEraserActive,
                   brushColorHex = uiState.brushColorHex,
                   brushStrokeWidthPx = uiState.brushStrokeWidthPx,
+                  brushNibAngleDeg = uiState.brushNibAngleDeg,
+                  brushNibRoundnessPct = uiState.brushNibRoundnessPct,
                   onSelectBrush = viewModel::setDrawBrush,
                   onSelectEraser = viewModel::setEraserMode,
                   onSetColor = viewModel::setBrushColor,
                   onSetWidth = viewModel::setBrushWidth,
+                  onSetNibAngle = viewModel::setBrushNibAngle,
+                  onSetNibRoundness = viewModel::setBrushNibRoundness,
                   onDone = viewModel::closeToolsDock,
+                )
+              }
+              uiState.activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL -> {
+                TouchTypeBottomBar(
+                  textEl = uiState.primarySelected as? TextElement,
+                  selectedCharIndex = uiState.selectedTouchCharIndex,
+                  onUpdateTransform = viewModel::updateTouchCharTransform,
+                  onResetChar = viewModel::resetTouchCharTransform,
+                  onDone = viewModel::exitTouchTypeMode,
                 )
               }
               uiState.selectedElements.isNotEmpty() -> {
@@ -815,8 +846,8 @@ private fun EditorScreenContent(
             }
           }
 
-          // Dismiss menu panel or Select sub-menu when tapping outside
-          if (activeTopMenu != null || showSelectSubMenu) {
+          // Dismiss menu panel or open tool flyout when tapping outside
+          if (activeTopMenu != null || activeToolFlyout != null) {
             Box(
               modifier =
                 Modifier.fillMaxSize()
@@ -825,7 +856,7 @@ private fun EditorScreenContent(
                     indication = null,
                     onClick = {
                       activeTopMenu = null
-                      showSelectSubMenu = false
+                      activeToolFlyout = null
                     },
                   ),
             )
@@ -848,11 +879,11 @@ private fun EditorScreenContent(
               onToggleMenu = { menu ->
                 if (menu == EditorTopMenu.HOME) {
                   activeTopMenu = null
-                  showSelectSubMenu = false
+                  activeToolFlyout = null
                   viewModel.saveNow()
                   onNavigateHome()
                 } else {
-                  showSelectSubMenu = false
+                  activeToolFlyout = null
                   activeTopMenu = if (activeTopMenu == menu) null else menu
                 }
               },
@@ -885,11 +916,11 @@ private fun EditorScreenContent(
                         neoToastMessage = "Saved"
                       }
                       "Save as" -> {
-                        showSelectSubMenu = false
+                        activeToolFlyout = null
                         showSaveAsSheet = true
                       }
                       "Export" -> {
-                        showSelectSubMenu = false
+                        activeToolFlyout = null
                         downloadOpenedFromShare = false
                         showDownloadSheet = true
                       }
@@ -911,6 +942,12 @@ private fun EditorScreenContent(
                       "Paste" -> viewModel.pasteClipboard()
                       "Duplicate" -> viewModel.duplicateSelected()
                       "Delete" -> viewModel.deleteSelected()
+                      "Create outlines" -> {
+                        val count = viewModel.createOutlinesFromSelectedText()
+                        neoToastMessage =
+                          if (count > 0) "Created $count letter outlines"
+                          else "Select a text object first"
+                      }
                       "Select all" -> viewModel.selectAllElements()
                       else -> neoToastMessage = label
                     }
@@ -1007,20 +1044,33 @@ private fun EditorScreenContent(
             }
           }
 
-          // Unified Horizontal Scrollable Bottom Tool Bar (Select[Direct], Pen, Text, Shape, Brush, Rotate, Width, Builder, Gradient, Dropper)
+          // Unified Horizontal Scrollable Bottom Tool Bar with grouped flyout popovers
           if (!isDockedMode) {
             NeoEditorBottomToolStrip(
               uiState = uiState,
               textSheetOpen = showNeoTextSheet,
-              showSelectSubMenu = showSelectSubMenu,
+              activeToolFlyout = activeToolFlyout,
               prefersReducedMotion = prefersReducedMotion,
               onSelectTool = { mode ->
+                activeToolFlyout = null
                 viewModel.selectStudioTool(mode)
                 neoToastMessage = mode.label
               },
-              onToggleSelectSubMenu = { showSelectSubMenu = it },
-              onOpenTextSheet = { showNeoTextSheet = true },
+              onChangeToolFlyout = { activeToolFlyout = it },
+              onAddShape = { kind ->
+                activeToolFlyout = null
+                viewModel.addShape(kind, if (kind.isStrokeOnlyLineTool) "#0F172A" else "#B4B4B4")
+                neoToastMessage = kind.label
+              },
+              onOpenTextSheet = {
+                activeToolFlyout = null
+                showNeoTextSheet = true
+              },
               onSetElementStrokeWidth = viewModel::applyWidthToolStroke,
+              onApplyWidthProfilePreset = viewModel::applyWidthProfilePreset,
+              onSetLiquifyBrushSize = viewModel::setLiquifyBrushSize,
+              onSetLiquifyIntensity = viewModel::setLiquifyIntensity,
+              onSetLiquifyDetail = viewModel::setLiquifyDetail,
               onSetBrushColor = { hex ->
                 if (uiState.activeToolMode == StudioToolMode.FILL_TOOL) {
                   viewModel.setPageBackgroundColor(hex)
@@ -1037,8 +1087,8 @@ private fun EditorScreenContent(
               !(uiState.isDrawingMode && !uiState.isToolsDockOpen) &&
               liveEditingText == null &&
               liveEditingShape == null &&
-              !showSelectSubMenu &&
-              uiState.activeToolMode != StudioToolMode.WIDTH_TOOL &&
+              activeToolFlyout == null &&
+              !uiState.activeToolMode.isWarpFamilyTool &&
               uiState.activeToolMode != StudioToolMode.FILL_TOOL &&
               !showNeoTextSheet &&
               !showDownloadSheet &&
@@ -1098,12 +1148,12 @@ private fun EditorScreenContent(
                 activeToolMode = uiState.activeToolMode,
                 prefersReducedMotion = prefersReducedMotion,
                 onSelectSelectionTool = {
-                  showSelectSubMenu = false
+                  activeToolFlyout = null
                   viewModel.selectStudioTool(StudioToolMode.SELECT)
                   neoToastMessage = "Selection tool (drag to multi-select)"
                 },
                 onSelectDirectTool = {
-                  showSelectSubMenu = false
+                  activeToolFlyout = null
                   viewModel.selectStudioTool(StudioToolMode.DIRECT_SELECT)
                   neoToastMessage = "Direct Selection"
                 },

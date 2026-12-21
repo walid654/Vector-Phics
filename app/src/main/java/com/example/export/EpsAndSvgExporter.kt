@@ -36,6 +36,7 @@ import com.example.model.VectorIconElement
 import com.example.model.VectorIconFillMode
 import com.example.model.VectorIconPrimitiveKind
 import com.example.model.VectorPathElement
+import com.example.model.VariableWidthHelper
 import com.example.ui.components.ICON_VIEWBOX
 import com.example.ui.components.VectorIconPathCache
 import com.example.ui.components.buildVectorIconSvgInner
@@ -245,30 +246,31 @@ object EpsAndSvgExporter {
         hinting = Paint.HINTING_OFF
       }
 
-    // Handle curved text accurately
+    // Handle curved text accurately using shared arc geometry
     if (abs(el.curveDegrees) >= 1f) {
       val singleLine = displayStr.replace("\n", " ")
-      val chordHalf = (el.width * 0.44f).coerceAtLeast(24f) * s
-      val halfAngleRad =
-        Math.toRadians((abs(el.curveDegrees).coerceIn(2f, 100f) / 100f * 130f).coerceIn(4f, 145f).toDouble())
-      val r = (chordHalf / sin(halfAngleRad)).toFloat().coerceIn(28f * s, el.width * 14f * s)
-      val sweepDeg = Math.toDegrees(halfAngleRad * 2.0).toFloat()
-      val cx = (el.width / 2f) * s
-      val cy =
-        if (el.curveDegrees > 0f) {
-          (el.height / 2f + effSize * 0.28f) * s + r * (1f + cos(halfAngleRad).toFloat()) / 2f
-        } else {
-          (el.height / 2f + effSize * 0.28f) * s - r * (1f + cos(halfAngleRad).toFloat()) / 2f
-        }
+      val textW = tpScaled.measureText(singleLine)
+      val fm = tpScaled.fontMetrics
+      val arcSpec =
+        com.example.model.TextMetricsHelper.computeCurvedTextArc(
+          textWidth = textW,
+          textPx = effSize * s,
+          ascentAbs = -fm.ascent,
+          descentAbs = fm.descent.coerceAtLeast(0f),
+          curveDegrees = el.curveDegrees,
+          isVertical = el.isVertical,
+          textAlign = el.textAlign,
+        )
+      val r = arcSpec.radius
+      val cx = arcSpec.centerXForBox(el.width * s)
+      val cy = arcSpec.centerYForBox(el.height * s)
       val arcPath =
         Path().apply {
-          if (el.curveDegrees > 0f) addArc(cx - r, cy - r, cx + r, cy + r, 270f - sweepDeg / 2f, sweepDeg)
-          else addArc(cx - r, cy - r, cx + r, cy + r, 90f + sweepDeg / 2f, -sweepDeg)
+          addArc(cx - r, cy - r, cx + r, cy + r, arcSpec.startAngleDeg, arcSpec.sweepAngleDeg)
         }
       val pm = PathMeasure(arcPath, false)
       val arcLen = pm.length
-      val textW = tpScaled.measureText(singleLine)
-      val startDist = ((arcLen - textW) / 2f).coerceAtLeast(0f)
+      val startDist = arcSpec.hOffset.coerceAtLeast(0f)
       val outScaled = Path()
       val pos = FloatArray(2)
       val tan = FloatArray(2)
@@ -1063,7 +1065,24 @@ object EpsAndSvgExporter {
     }
     if (el.strokeWidthDp > 0f || !el.isClosed || el.fillColorHex.isNullOrBlank()) {
       val (sr, sg, sbCol) = rgb01(el.strokeColorHex, 0xFF0F172A.toInt())
-      sb.append("${fmt(sr)} ${fmt(sg)} ${fmt(sbCol)} rgb ${fmt(el.strokeWidthDp.coerceAtLeast(1f) * 2f)} lw 1 setlinecap 1 setlinejoin s\n")
+      val ribbon =
+        if (compoundD.isNullOrBlank() && el.widthProfile.isNotEmpty()) {
+          VariableWidthHelper.buildRibbonAndroidPath(
+            nodes = el.nodes,
+            isClosed = el.isClosed,
+            width = el.width,
+            height = el.height,
+            baseStrokeWidthPx = el.strokeWidthDp.coerceAtLeast(1f) * 2f,
+            profile = el.widthProfile,
+          )
+        } else null
+      if (ribbon != null) {
+        sb.append("np\n")
+        writeAndroidPathToEps(sb, ribbon)
+        sb.append("${fmt(sr)} ${fmt(sg)} ${fmt(sbCol)} rgb eofill\n")
+      } else {
+        sb.append("${fmt(sr)} ${fmt(sg)} ${fmt(sbCol)} rgb ${fmt(el.strokeWidthDp.coerceAtLeast(1f) * 2f)} lw 1 setlinecap 1 setlinejoin s\n")
+      }
     }
     sb.append("gr\n")
   }
@@ -1536,14 +1555,24 @@ internal fun ElementBlendMode.toCssMixBlendMode(): String =
     ElementBlendMode.DARKEN -> "darken"
     ElementBlendMode.MULTIPLY -> "multiply"
     ElementBlendMode.COLOR_BURN -> "color-burn"
+    ElementBlendMode.LINEAR_BURN -> "color-burn"
+    ElementBlendMode.DARKER_COLOR -> "darken"
     ElementBlendMode.LIGHTEN -> "lighten"
     ElementBlendMode.SCREEN -> "screen"
     ElementBlendMode.COLOR_DODGE -> "color-dodge"
+    ElementBlendMode.LINEAR_DODGE -> "plus-lighter"
+    ElementBlendMode.LIGHTER_COLOR -> "lighten"
     ElementBlendMode.OVERLAY -> "overlay"
     ElementBlendMode.SOFT_LIGHT -> "soft-light"
     ElementBlendMode.HARD_LIGHT -> "hard-light"
+    ElementBlendMode.VIVID_LIGHT -> "hard-light"
+    ElementBlendMode.LINEAR_LIGHT -> "hard-light"
+    ElementBlendMode.PIN_LIGHT -> "hard-light"
+    ElementBlendMode.HARD_MIX -> "hard-light"
     ElementBlendMode.DIFFERENCE -> "difference"
     ElementBlendMode.EXCLUSION -> "exclusion"
+    ElementBlendMode.SUBTRACT -> "difference"
+    ElementBlendMode.DIVIDE -> "color-dodge"
     ElementBlendMode.HUE -> "hue"
     ElementBlendMode.SATURATION -> "saturation"
     ElementBlendMode.COLOR -> "color"

@@ -63,14 +63,17 @@ import com.example.image.AppBitmapCache
 import androidx.compose.runtime.key
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -98,6 +101,7 @@ import com.example.model.TightShapeGeometry
 import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
+import com.example.model.VariableWidthHelper
 import com.example.model.parseHexColor
 import java.io.File
 import kotlin.math.PI
@@ -114,14 +118,24 @@ fun ElementBlendMode.toComposeBlendMode(): BlendMode =
     ElementBlendMode.DARKEN -> BlendMode.Darken
     ElementBlendMode.MULTIPLY -> BlendMode.Multiply
     ElementBlendMode.COLOR_BURN -> BlendMode.ColorBurn
+    ElementBlendMode.LINEAR_BURN -> BlendMode.ColorBurn
+    ElementBlendMode.DARKER_COLOR -> BlendMode.Darken
     ElementBlendMode.LIGHTEN -> BlendMode.Lighten
     ElementBlendMode.SCREEN -> BlendMode.Screen
     ElementBlendMode.COLOR_DODGE -> BlendMode.ColorDodge
+    ElementBlendMode.LINEAR_DODGE -> BlendMode.Plus
+    ElementBlendMode.LIGHTER_COLOR -> BlendMode.Lighten
     ElementBlendMode.OVERLAY -> BlendMode.Overlay
     ElementBlendMode.SOFT_LIGHT -> BlendMode.Softlight
     ElementBlendMode.HARD_LIGHT -> BlendMode.Hardlight
+    ElementBlendMode.VIVID_LIGHT -> BlendMode.Hardlight
+    ElementBlendMode.LINEAR_LIGHT -> BlendMode.Hardlight
+    ElementBlendMode.PIN_LIGHT -> BlendMode.Hardlight
+    ElementBlendMode.HARD_MIX -> BlendMode.Hardlight
     ElementBlendMode.DIFFERENCE -> BlendMode.Difference
     ElementBlendMode.EXCLUSION -> BlendMode.Exclusion
+    ElementBlendMode.SUBTRACT -> BlendMode.Difference
+    ElementBlendMode.DIVIDE -> BlendMode.ColorDodge
     ElementBlendMode.HUE -> BlendMode.Hue
     ElementBlendMode.SATURATION -> BlendMode.Saturation
     ElementBlendMode.COLOR -> BlendMode.Color
@@ -200,7 +214,7 @@ fun ArtboardElementsLayer(
       val elH = with(density) { (bottomPx - offY).coerceAtLeast(1).toDp() }
 
       val blendMod =
-        if (element.blendMode == ElementBlendMode.NORMAL || isInteracting) {
+        if (element.blendMode == ElementBlendMode.NORMAL) {
           Modifier
         } else {
           val composeBlend = element.blendMode.toComposeBlendMode()
@@ -351,43 +365,19 @@ fun ArtboardElementsLayer(
                   val w = size.width
                   val h = size.height
                   val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
-                  val color =
-                    if (element.brushKind == BrushKind.HIGHLIGHTER) baseColor.copy(alpha = 0.42f) else baseColor
-                  val widthMultiplier =
-                    when (element.brushKind) {
-                      BrushKind.PEN -> 1f
-                      BrushKind.MARKER -> 1.8f
-                      BrushKind.HIGHLIGHTER -> 3.0f
-                    }
-                  val strokeWidth = (element.strokeWidthPx * widthMultiplier * scale).coerceAtLeast(1.5f)
-                  val cap = if (element.brushKind == BrushKind.HIGHLIGHTER) StrokeCap.Square else StrokeCap.Round
-                  val strokeStyle = Stroke(width = strokeWidth, cap = cap, join = StrokeJoin.Round)
-                  val cachedPath =
-                    if (element.points.size > 1) {
-                      Path().apply {
-                        val first = element.points.first()
-                        moveTo(first.xFraction * w, first.yFraction * h)
-                        for (i in 1 until element.points.size) {
-                          val prev = element.points[i - 1]
-                          val curr = element.points[i]
-                          val px = prev.xFraction * w
-                          val py = prev.yFraction * h
-                          val cx = curr.xFraction * w
-                          val cy = curr.yFraction * h
-                          quadraticTo(px, py, (px + cx) / 2f, (py + cy) / 2f)
-                        }
-                        val last = element.points.last()
-                        lineTo(last.xFraction * w, last.yFraction * h)
-                      }
-                    } else null
-
+                  val pts = element.points.map { Offset(it.xFraction * w, it.yFraction * h) }
+                  val scaledWidth = (element.strokeWidthPx * scale).coerceAtLeast(1.5f)
                   onDrawBehind {
-                    if (element.points.isEmpty()) return@onDrawBehind
-                    if (element.points.size == 1) {
-                      val p = element.points.first()
-                      drawCircle(color = color, radius = strokeWidth / 2f, center = Offset(p.xFraction * w, p.yFraction * h))
-                    } else if (cachedPath != null) {
-                      drawPath(path = cachedPath, color = color, style = strokeStyle)
+                    if (pts.isEmpty()) return@onDrawBehind
+                    with(BrushStrokeRenderer) {
+                      drawBrushStroke(
+                        points = pts,
+                        brushKind = element.brushKind,
+                        baseColor = baseColor,
+                        strokeWidthPx = scaledWidth,
+                        nibAngleDeg = element.nibAngleDeg,
+                        nibRoundnessPct = element.nibRoundnessPct,
+                      )
                     }
                   }
                 }
@@ -525,11 +515,166 @@ fun ArtboardElementsLayer(
                 Modifier
               }
 
-            if (abs(element.curveDegrees) >= 1f) {
-              // Curved vector text rendered cleanly on arc path
+            if (element.hasCustomPath && !element.isTextBox) {
+              // Exact Illustrator-style Type on a Path (horizontal or vertical) on ANY shape/Pen path
+              Canvas(modifier = Modifier.fillMaxSize()) {
+                val pathD = element.pathSvgD ?: return@Canvas
+                val scaledPath =
+                  com.example.model.TextPathAndTouchHelper.buildScaledAndroidPath(pathD, size.width, size.height)
+                    ?: return@Canvas
+                val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
+                val androidColor =
+                  android.graphics.Color.argb(
+                    (baseColor.alpha * 255).roundToInt(),
+                    (baseColor.red * 255).roundToInt(),
+                    (baseColor.green * 255).roundToInt(),
+                    (baseColor.blue * 255).roundToInt(),
+                  )
+                val baseTypeface = StudioFonts.resolveAndroidTypeface(renderContext, element.fontFamilyKey)
+                val tfStyle =
+                  when {
+                    element.isBold && element.isItalic -> android.graphics.Typeface.BOLD_ITALIC
+                    element.isBold -> android.graphics.Typeface.BOLD
+                    element.isItalic -> android.graphics.Typeface.ITALIC
+                    else -> android.graphics.Typeface.NORMAL
+                  }
+                val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.72f
+                val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(6f)
+                val paint =
+                  android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = androidColor
+                    textSize = textPx
+                    textAlign = android.graphics.Paint.Align.LEFT
+                    typeface = android.graphics.Typeface.create(baseTypeface, tfStyle)
+                    letterSpacing = element.letterSpacingEm
+                    isUnderlineText = element.isUnderline
+                    isStrikeThruText = element.isStrikethrough
+                    isLinearText = true
+                    isSubpixelText = true
+                    if (element.effect == ElementEffect.HOLLOW || element.effect == ElementEffect.SPLICE) {
+                      style = android.graphics.Paint.Style.STROKE
+                      strokeWidth = (2.4f * scale).coerceAtLeast(1.2f)
+                    }
+                  }
+                val gradStops =
+                  resolveGradientColors(element.colorHex, element.gradientHexEnd, element.gradientStopsHex, baseColor)
+                if (gradStops != null && gradStops.size >= 2 && element.effect != ElementEffect.HOLLOW) {
+                  val intCols = gradStops.map { c ->
+                    android.graphics.Color.argb(
+                      (c.alpha * 255).roundToInt(),
+                      (c.red * 255).roundToInt(),
+                      (c.green * 255).roundToInt(),
+                      (c.blue * 255).roundToInt(),
+                    )
+                  }.toIntArray()
+                  paint.shader =
+                    android.graphics.LinearGradient(0f, 0f, size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f), intCols, null, android.graphics.Shader.TileMode.CLAMP)
+                }
+                val backPaint =
+                  if (element.effect == ElementEffect.DROP_SHADOW || element.effect == ElementEffect.SPLICE) {
+                    android.graphics.Paint(paint).apply {
+                      shader = null
+                      style = android.graphics.Paint.Style.FILL
+                      color = android.graphics.Color.argb(95, 15, 23, 42)
+                    }
+                  } else null
+                val autoOutlineHex =
+                  when {
+                    !element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f -> element.strokeColorHex
+                    element.effect == ElementEffect.OUTLINE -> "#0F172A"
+                    else -> null
+                  }
+                val outlineW =
+                  when {
+                    !element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f -> element.strokeWidthDp
+                    element.effect == ElementEffect.OUTLINE -> 2.2f
+                    else -> 0f
+                  }
+                val outlinePaint =
+                  if (!autoOutlineHex.isNullOrBlank() && outlineW > 0f && element.effect != ElementEffect.HOLLOW) {
+                    val oc = parseHexColor(autoOutlineHex, Color(0xFF0F172A))
+                    android.graphics.Paint(paint).apply {
+                      shader = null
+                      style = android.graphics.Paint.Style.STROKE
+                      strokeWidth = (outlineW * 2.4f * scale).coerceAtLeast(1.4f)
+                      strokeJoin = android.graphics.Paint.Join.ROUND
+                      color = android.graphics.Color.argb((oc.alpha * 255).roundToInt(), (oc.red * 255).roundToInt(), (oc.green * 255).roundToInt(), (oc.blue * 255).roundToInt())
+                    }
+                  } else null
+                val rawPathText = if (element.isUppercase) element.text.uppercase() else element.text
+                drawIntoCanvas { canvas ->
+                  com.example.model.TextPathAndTouchHelper.drawTextAlongPath(
+                    canvas = canvas.nativeCanvas,
+                    displayStr = rawPathText,
+                    scaledPath = scaledPath,
+                    textEl = element,
+                    fillPaint = paint,
+                    outlinePaint = outlinePaint,
+                    backPaint = backPaint,
+                    scale = scale,
+                  )
+                }
+              }
+            } else if (element.charTransforms.isNotEmpty() && abs(element.curveDegrees) < 1f) {
+              // Touch Type per-letter scale / offset / rotation rendering
+              Canvas(modifier = Modifier.fillMaxSize().then(bgModifier)) {
+                val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
+                val androidColor =
+                  android.graphics.Color.argb(
+                    (baseColor.alpha * 255).roundToInt(),
+                    (baseColor.red * 255).roundToInt(),
+                    (baseColor.green * 255).roundToInt(),
+                    (baseColor.blue * 255).roundToInt(),
+                  )
+                val baseTf = StudioFonts.resolveAndroidTypeface(renderContext, element.fontFamilyKey)
+                val tfStyle =
+                  when {
+                    element.isBold && element.isItalic -> android.graphics.Typeface.BOLD_ITALIC
+                    element.isBold -> android.graphics.Typeface.BOLD
+                    element.isItalic -> android.graphics.Typeface.ITALIC
+                    else -> android.graphics.Typeface.NORMAL
+                  }
+                val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
+                val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(3f)
+                val fillPaint =
+                  android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = androidColor
+                    textSize = textPx
+                    typeface = android.graphics.Typeface.create(baseTf, tfStyle)
+                    letterSpacing = element.letterSpacingEm
+                    isUnderlineText = element.isUnderline
+                    isStrikeThruText = element.isStrikethrough
+                    isLinearText = true
+                    isSubpixelText = true
+                  }
+                val layouts =
+                  com.example.model.TextPathAndTouchHelper.computeTouchGlyphLayoutsWithPaint(
+                    paint = fillPaint,
+                    textEl = element,
+                    displayStr = displayText,
+                    boxW = size.width,
+                    boxH = size.height,
+                  )
+                val backPaint =
+                  if (element.effect == ElementEffect.DROP_SHADOW || element.effect == ElementEffect.SPLICE) {
+                    android.graphics.Paint(fillPaint).apply {
+                      color = android.graphics.Color.argb(95, 15, 23, 42)
+                    }
+                  } else null
+                drawIntoCanvas { canvas ->
+                  com.example.model.TextPathAndTouchHelper.drawTouchTypeText(
+                    canvas = canvas.nativeCanvas,
+                    layouts = layouts,
+                    fillPaint = fillPaint,
+                    backPaint = backPaint,
+                    scale = scale,
+                  )
+                }
+              }
+            } else if (abs(element.curveDegrees) >= 1f) {
+              // Curved vector text rendered cleanly on shared arc geometry matching export & selection bounds
               Box(modifier = Modifier.fillMaxSize().then(bgModifier)) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                  val baseColorInt = parseHexColor(element.colorHex, Color(0xFF0F172A)).hashCode()
                   val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
                   val androidColor =
                     android.graphics.Color.argb(
@@ -547,37 +692,40 @@ fun ArtboardElementsLayer(
                       else -> android.graphics.Typeface.NORMAL
                     }
                   val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.72f
-                  val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(8f) * density.density
+                  // `scale` already converts artboard pixels directly to canvas pixels (do NOT multiply by density).
+                  val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(6f)
                   val singleLine = displayText.replace("\n", " ")
-                  val chordHalf = (size.width * 0.44f).coerceAtLeast(24f)
-                  val halfAngleRad = Math.toRadians((abs(element.curveDegrees).coerceIn(2f, 100f) / 100f * 130f).coerceIn(4f, 145f).toDouble())
-                  val r = (chordHalf / sin(halfAngleRad)).toFloat().coerceIn(28f, size.width * 14f)
-                  val sweepDeg = Math.toDegrees(halfAngleRad * 2.0).toFloat()
-                  val cx = size.width / 2f
-                  val cy =
-                    if (element.curveDegrees > 0f) {
-                      size.height / 2f + textPx * 0.28f + r * (1f + cos(halfAngleRad).toFloat()) / 2f
-                    } else {
-                      size.height / 2f + textPx * 0.28f - r * (1f + cos(halfAngleRad).toFloat()) / 2f
-                    }
-                  val arcRect = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
-                  val arcPath = android.graphics.Path().apply {
-                    if (element.curveDegrees > 0f) {
-                      addArc(arcRect, 270f - sweepDeg / 2f, sweepDeg)
-                    } else {
-                      addArc(arcRect, 90f + sweepDeg / 2f, -sweepDeg)
-                    }
-                  }
                   val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     color = androidColor
                     textSize = textPx
-                    textAlign = android.graphics.Paint.Align.CENTER
+                    textAlign = android.graphics.Paint.Align.LEFT
                     typeface = android.graphics.Typeface.create(baseTypeface, tfStyle)
                     letterSpacing = element.letterSpacingEm
+                    isLinearText = true
+                    isSubpixelText = true
                     if (element.effect == ElementEffect.HOLLOW || element.effect == ElementEffect.SPLICE) {
                       style = android.graphics.Paint.Style.STROKE
-                      strokeWidth = (2.5f * scale * density.density).coerceAtLeast(1.5f)
+                      strokeWidth = (2.5f * scale).coerceAtLeast(1.2f)
                     }
+                  }
+                  val fm = paint.fontMetrics
+                  val textWidth = paint.measureText(singleLine)
+                  val arcSpec =
+                    com.example.model.TextMetricsHelper.computeCurvedTextArc(
+                      textWidth = textWidth,
+                      textPx = textPx,
+                      ascentAbs = -fm.ascent,
+                      descentAbs = fm.descent.coerceAtLeast(0f),
+                      curveDegrees = element.curveDegrees,
+                      isVertical = element.isVertical,
+                      textAlign = element.textAlign,
+                    )
+                  val cx = arcSpec.centerXForBox(size.width)
+                  val cy = arcSpec.centerYForBox(size.height)
+                  val r = arcSpec.radius
+                  val arcRect = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+                  val arcPath = android.graphics.Path().apply {
+                    addArc(arcRect, arcSpec.startAngleDeg, arcSpec.sweepAngleDeg)
                   }
                   drawIntoCanvas { canvas ->
                     if (element.effect == ElementEffect.DROP_SHADOW || element.effect == ElementEffect.SPLICE) {
@@ -586,11 +734,11 @@ fun ArtboardElementsLayer(
                         color = android.graphics.Color.argb(95, 15, 23, 42)
                       }
                       canvas.nativeCanvas.save()
-                      canvas.nativeCanvas.translate(4f * scale * density.density, 5f * scale * density.density)
-                      canvas.nativeCanvas.drawTextOnPath(singleLine, arcPath, 0f, 0f, shPaint)
+                      canvas.nativeCanvas.translate(4f * scale, 5f * scale)
+                      canvas.nativeCanvas.drawTextOnPath(singleLine, arcPath, arcSpec.hOffset, 0f, shPaint)
                       canvas.nativeCanvas.restore()
                     }
-                    canvas.nativeCanvas.drawTextOnPath(singleLine, arcPath, 0f, 0f, paint)
+                    canvas.nativeCanvas.drawTextOnPath(singleLine, arcPath, arcSpec.hOffset, 0f, paint)
                   }
                 }
               }
@@ -600,8 +748,10 @@ fun ArtboardElementsLayer(
                   val resolvedFamily = StudioFonts.resolveComposeFontFamily(renderContext, element.fontFamilyKey)
                   val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
                   val fontSizeSp = with(density) { (element.fontSizeSp * scale * posScale).toSp() }
+                  val isSingleLinePoint = !element.isTextBox && autoBgColor == null && !displayText.contains('\n')
                   val lineHeightSp =
-                    with(density) { (element.fontSizeSp * element.lineHeightMultiplier * scale).toSp() }
+                    if (isSingleLinePoint) TextUnit.Unspecified
+                    else with(density) { (element.fontSizeSp * element.lineHeightMultiplier * scale).toSp() }
                   val letterSpacingSp =
                     with(density) { (element.fontSizeSp * element.letterSpacingEm * scale).toSp() }
                   val textDecoration =
@@ -687,6 +837,12 @@ fun ArtboardElementsLayer(
                       textAlign = align,
                       baselineShift = baselineShift,
                       shadow = shadow,
+                      platformStyle = PlatformTextStyle(includeFontPadding = false),
+                      lineHeightStyle =
+                        LineHeightStyle(
+                          alignment = LineHeightStyle.Alignment.Center,
+                          trim = LineHeightStyle.Trim.Both,
+                        ),
                     )
                   val fillStyle =
                     when {
@@ -761,42 +917,240 @@ fun ArtboardElementsLayer(
                 }
 
               val isFixedTextBox = element.isTextBox
-              val textAlignMod =
-                if (isFixedTextBox) Modifier.fillMaxWidth()
-                else {
-                  val hAlign =
-                    when (element.textAlign) {
-                      CanvasTextAlign.CENTER -> Alignment.CenterHorizontally
-                      CanvasTextAlign.RIGHT -> Alignment.End
-                      else -> Alignment.Start
+              val isMultilinePoint = !isFixedTextBox && autoBgColor == null && displayText.contains('\n')
+              if (isMultilinePoint) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                  val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
+                  val androidColor =
+                    android.graphics.Color.argb(
+                      (baseColor.alpha * 255).roundToInt(),
+                      (baseColor.red * 255).roundToInt(),
+                      (baseColor.green * 255).roundToInt(),
+                      (baseColor.blue * 255).roundToInt(),
+                    )
+                  val baseTf = StudioFonts.resolveAndroidTypeface(renderContext, element.fontFamilyKey)
+                  val tfStyle =
+                    when {
+                      element.isBold && element.isItalic -> android.graphics.Typeface.BOLD_ITALIC
+                      element.isBold -> android.graphics.Typeface.BOLD
+                      element.isItalic -> android.graphics.Typeface.ITALIC
+                      else -> android.graphics.Typeface.NORMAL
                     }
-                  Modifier.wrapContentWidth(align = hAlign, unbounded = true)
+                  val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
+                  val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(3f)
+                  val fillPaint =
+                    android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                      color = androidColor
+                      textSize = textPx
+                      typeface = android.graphics.Typeface.create(baseTf, tfStyle)
+                      isUnderlineText = element.isUnderline
+                      isStrikeThruText = element.isStrikethrough
+                      letterSpacing = element.letterSpacingEm
+                      isLinearText = true
+                      isSubpixelText = true
+                      if (element.effect == ElementEffect.HOLLOW || element.effect == ElementEffect.SPLICE || element.effect == ElementEffect.NEON_LIGHTS) {
+                        style = android.graphics.Paint.Style.STROKE
+                        strokeWidth = (2.4f * scale).coerceAtLeast(1.2f)
+                        if (element.effect == ElementEffect.NEON_LIGHTS) color = android.graphics.Color.WHITE
+                      }
+                    }
+                  val gradStops =
+                    resolveGradientColors(
+                      baseHex = element.colorHex,
+                      endHex = element.gradientHexEnd,
+                      stopsHex = element.gradientStopsHex,
+                      fallback = baseColor,
+                    )
+                  if (gradStops != null && gradStops.size >= 2 && element.effect != ElementEffect.HOLLOW) {
+                    val intColors = gradStops.map { c ->
+                      android.graphics.Color.argb(
+                        (c.alpha * 255).roundToInt(),
+                        (c.red * 255).roundToInt(),
+                        (c.green * 255).roundToInt(),
+                        (c.blue * 255).roundToInt(),
+                      )
+                    }.toIntArray()
+                    val rad = Math.toRadians(element.gradientAngleDeg.toDouble())
+                    val cosA = kotlin.math.cos(rad).toFloat()
+                    val sinA = kotlin.math.sin(rad).toFloat()
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val halfSpan = kotlin.math.max(size.width, size.height) / 2f
+                    fillPaint.shader =
+                      if (element.isRadialGradient) {
+                        android.graphics.RadialGradient(cx, cy, halfSpan.coerceAtLeast(1f), intColors, null, android.graphics.Shader.TileMode.CLAMP)
+                      } else {
+                        android.graphics.LinearGradient(
+                          cx - cosA * halfSpan, cy - sinA * halfSpan,
+                          cx + cosA * halfSpan, cy + sinA * halfSpan,
+                          intColors, null, android.graphics.Shader.TileMode.CLAMP,
+                        )
+                      }
+                  }
+                  when (element.effect) {
+                    ElementEffect.DROP_SHADOW, ElementEffect.RETRO_70S ->
+                      fillPaint.setShadowLayer(
+                        if (element.effect == ElementEffect.RETRO_70S) 0.5f else 10f * scale,
+                        4f * scale, 6f * scale,
+                        if (element.effect == ElementEffect.RETRO_70S) android.graphics.Color.argb(190, 245, 158, 11)
+                        else android.graphics.Color.argb(88, 0, 0, 0),
+                      )
+                    ElementEffect.GLOW, ElementEffect.SCI_FI ->
+                      fillPaint.setShadowLayer(18f * scale, 0f, 0f, if (element.effect == ElementEffect.SCI_FI) android.graphics.Color.argb(165, 6, 182, 212) else android.graphics.Color.argb(165, android.graphics.Color.red(androidColor), android.graphics.Color.green(androidColor), android.graphics.Color.blue(androidColor)))
+                    ElementEffect.NEON, ElementEffect.NEON_LIGHTS ->
+                      fillPaint.setShadowLayer(24f * scale, 0f, 0f, if (element.effect == ElementEffect.NEON_LIGHTS) android.graphics.Color.argb(230, 236, 72, 153) else android.graphics.Color.argb(230, android.graphics.Color.red(androidColor), android.graphics.Color.green(androidColor), android.graphics.Color.blue(androidColor)))
+                    ElementEffect.ECHO, ElementEffect.PIXEL, ElementEffect.SCREENPRINT ->
+                      fillPaint.setShadowLayer(0.5f, 7f * scale, 7f * scale, android.graphics.Color.argb(107, android.graphics.Color.red(androidColor), android.graphics.Color.green(androidColor), android.graphics.Color.blue(androidColor)))
+                    ElementEffect.GLITCH, ElementEffect.TV_STATIC ->
+                      fillPaint.setShadowLayer(0.5f, -4f * scale, 0f, android.graphics.Color.argb(217, 6, 182, 212))
+                    ElementEffect.WESTERN, ElementEffect.GRAFFITI ->
+                      fillPaint.setShadowLayer(2f * scale, 5f * scale, 5f * scale, android.graphics.Color.argb(184, 30, 27, 75))
+                    else -> Unit
+                  }
+                  val ink =
+                    com.example.model.TextMetricsHelper.measurePointTextInkBounds(
+                      textPaint = fillPaint,
+                      displayStr = displayText,
+                      lineHeightMultiplier = element.lineHeightMultiplier,
+                      isUnderline = element.isUnderline,
+                      textAlign = element.textAlign,
+                    )
+                  val originX = (size.width - ink.width) / 2f - ink.inkLeft
+                  val originY = (size.height - ink.height) / 2f - ink.inkTop
+
+                  val autoOutlineColorHex =
+                    when {
+                      !element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f -> element.strokeColorHex
+                      element.effect == ElementEffect.GRAFFITI -> "#0F172A"
+                      element.effect == ElementEffect.BUBBLE -> "#4F46E5"
+                      element.effect == ElementEffect.WESTERN -> "#78350F"
+                      element.effect == ElementEffect.OUTLINE -> "#0F172A"
+                      else -> null
+                    }
+                  val autoOutlineW =
+                    when {
+                      !element.strokeColorHex.isNullOrBlank() && element.strokeWidthDp > 0f -> element.strokeWidthDp
+                      element.effect == ElementEffect.GRAFFITI -> 3.6f
+                      element.effect == ElementEffect.BUBBLE -> 3.2f
+                      element.effect == ElementEffect.WESTERN -> 2.4f
+                      element.effect == ElementEffect.OUTLINE -> 2.2f
+                      else -> 0f
+                    }
+                  drawIntoCanvas { canvas ->
+                    if (element.effect == ElementEffect.GLITCH || element.effect == ElementEffect.TV_STATIC || element.effect == ElementEffect.SPLICE) {
+                      val backPaint = android.text.TextPaint(fillPaint).apply {
+                        shader = null
+                        clearShadowLayer()
+                        style = android.graphics.Paint.Style.FILL
+                        color = if (element.effect == ElementEffect.SPLICE) {
+                          android.graphics.Color.argb(90, android.graphics.Color.red(androidColor), android.graphics.Color.green(androidColor), android.graphics.Color.blue(androidColor))
+                        } else {
+                          android.graphics.Color.argb(217, 236, 72, 153)
+                        }
+                      }
+                      val dx = 5f * scale
+                      val dy = if (element.effect == ElementEffect.SPLICE) 5f * scale else 0f
+                      for (lineSpec in ink.lines) {
+                        if (lineSpec.text.isNotEmpty()) {
+                          canvas.nativeCanvas.drawText(lineSpec.text, originX + lineSpec.lineShiftX + dx, originY + lineSpec.baselineY + dy, backPaint)
+                        }
+                      }
+                    }
+                    if (!autoOutlineColorHex.isNullOrBlank() && autoOutlineW > 0f && element.effect != ElementEffect.HOLLOW) {
+                      val oc = parseHexColor(autoOutlineColorHex, Color(0xFF0F172A))
+                      val outlinePaint = android.text.TextPaint(fillPaint).apply {
+                        shader = null
+                        clearShadowLayer()
+                        style = android.graphics.Paint.Style.STROKE
+                        strokeWidth = (autoOutlineW * 2.4f * scale).coerceAtLeast(1.5f)
+                        strokeJoin = android.graphics.Paint.Join.ROUND
+                        color = android.graphics.Color.argb(
+                          (oc.alpha * 255).roundToInt(),
+                          (oc.red * 255).roundToInt(),
+                          (oc.green * 255).roundToInt(),
+                          (oc.blue * 255).roundToInt(),
+                        )
+                      }
+                      for (lineSpec in ink.lines) {
+                        if (lineSpec.text.isNotEmpty()) {
+                          canvas.nativeCanvas.drawText(lineSpec.text, originX + lineSpec.lineShiftX, originY + lineSpec.baselineY, outlinePaint)
+                        }
+                      }
+                    }
+                    for (lineSpec in ink.lines) {
+                      if (lineSpec.text.isNotEmpty()) {
+                        canvas.nativeCanvas.drawText(lineSpec.text, originX + lineSpec.lineShiftX, originY + lineSpec.baselineY, fillPaint)
+                      }
+                    }
+                  }
                 }
-              Box(modifier = Modifier.fillMaxSize().then(bgModifier), contentAlignment = boxAlignment) {
-                if (backLayerStyle != null) {
-                  val dx = (5f * scale).dp
-                  val dy = (if (element.effect == ElementEffect.SPLICE) 5f else 0f * scale).dp
+              } else {
+                val inkOffsetPx =
+                  remember(element, scale, displayText) {
+                    if (isFixedTextBox) IntOffset.Zero
+                    else {
+                      val baseTf = StudioFonts.resolveAndroidTypeface(renderContext, element.fontFamilyKey)
+                      val tfStyle =
+                        when {
+                          element.isBold && element.isItalic -> android.graphics.Typeface.BOLD_ITALIC
+                          element.isBold -> android.graphics.Typeface.BOLD
+                          element.isItalic -> android.graphics.Typeface.ITALIC
+                          else -> android.graphics.Typeface.NORMAL
+                        }
+                      val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
+                      val textPx = (element.fontSizeSp * scale * posScale).coerceAtLeast(3f)
+                      val measurePaint =
+                        android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                          textSize = textPx
+                          typeface = android.graphics.Typeface.create(baseTf, tfStyle)
+                          letterSpacing = element.letterSpacingEm
+                        }
+                      val effMult =
+                        if (!displayText.contains('\n') && autoBgColor == null) 1.0f
+                        else element.lineHeightMultiplier
+                      val ink =
+                        com.example.model.TextMetricsHelper.measurePointTextInkBounds(
+                          textPaint = measurePaint,
+                          displayStr = displayText,
+                          lineHeightMultiplier = effMult,
+                          isUnderline = element.isUnderline,
+                          textAlign = element.textAlign,
+                        )
+                      IntOffset(ink.inkOffsetX.roundToInt(), ink.inkOffsetY.roundToInt())
+                    }
+                  }
+                val textAlignMod =
+                  if (isFixedTextBox) Modifier.fillMaxWidth()
+                  else {
+                    Modifier.wrapContentSize(align = Alignment.Center, unbounded = true)
+                      .offset { inkOffsetPx }
+                  }
+                Box(modifier = Modifier.fillMaxSize().then(bgModifier), contentAlignment = boxAlignment) {
+                  if (backLayerStyle != null) {
+                    val dx = (5f * scale).dp
+                    val dy = (if (element.effect == ElementEffect.SPLICE) 5f else 0f * scale).dp
+                    Text(
+                      text = displayText,
+                      style = backLayerStyle,
+                      softWrap = isFixedTextBox,
+                      modifier = textAlignMod.offset(x = dx, y = dy),
+                    )
+                  }
+                  if (outlineStyle != null) {
+                    Text(
+                      text = displayText,
+                      style = outlineStyle,
+                      softWrap = isFixedTextBox,
+                      modifier = textAlignMod,
+                    )
+                  }
                   Text(
                     text = displayText,
-                    style = backLayerStyle,
-                    softWrap = isFixedTextBox,
-                    modifier = textAlignMod.offset(x = dx, y = dy),
-                  )
-                }
-                if (outlineStyle != null) {
-                  Text(
-                    text = displayText,
-                    style = outlineStyle,
+                    style = styled,
                     softWrap = isFixedTextBox,
                     modifier = textAlignMod,
                   )
                 }
-                Text(
-                  text = displayText,
-                  style = styled,
-                  softWrap = isFixedTextBox,
-                  modifier = textAlignMod,
-                )
               }
             }
           }
@@ -890,43 +1244,17 @@ fun DrawScope.drawFreehandStroke(stroke: DrawStrokeElement, scale: Float) {
   val w = size.width
   val h = size.height
   val baseColor = parseHexColor(stroke.colorHex, Color(0xFF0F172A))
-  val color =
-    if (stroke.brushKind == BrushKind.HIGHLIGHTER) baseColor.copy(alpha = 0.42f) else baseColor
-  val widthMultiplier =
-    when (stroke.brushKind) {
-      BrushKind.PEN -> 1f
-      BrushKind.MARKER -> 1.8f
-      BrushKind.HIGHLIGHTER -> 3.0f
-    }
-  val strokeWidth = (stroke.strokeWidthPx * widthMultiplier * scale).coerceAtLeast(1.5f)
-  val cap = if (stroke.brushKind == BrushKind.HIGHLIGHTER) StrokeCap.Square else StrokeCap.Round
-
-  if (stroke.points.size == 1) {
-    val p = stroke.points.first()
-    drawCircle(color = color, radius = strokeWidth / 2f, center = Offset(p.xFraction * w, p.yFraction * h))
-    return
+  val pts = stroke.points.map { Offset(it.xFraction * w, it.yFraction * h) }
+  with(BrushStrokeRenderer) {
+    drawBrushStroke(
+      points = pts,
+      brushKind = stroke.brushKind,
+      baseColor = baseColor,
+      strokeWidthPx = (stroke.strokeWidthPx * scale).coerceAtLeast(1.5f),
+      nibAngleDeg = stroke.nibAngleDeg,
+      nibRoundnessPct = stroke.nibRoundnessPct,
+    )
   }
-
-  val path = Path()
-  val first = stroke.points.first()
-  path.moveTo(first.xFraction * w, first.yFraction * h)
-  for (i in 1 until stroke.points.size) {
-    val prev = stroke.points[i - 1]
-    val curr = stroke.points[i]
-    val px = prev.xFraction * w
-    val py = prev.yFraction * h
-    val cx = curr.xFraction * w
-    val cy = curr.yFraction * h
-    path.quadraticTo(px, py, (px + cx) / 2f, (py + cy) / 2f)
-  }
-  val last = stroke.points.last()
-  path.lineTo(last.xFraction * w, last.yFraction * h)
-
-  drawPath(
-    path = path,
-    color = color,
-    style = Stroke(width = strokeWidth, cap = cap, join = StrokeJoin.Round),
-  )
 }
 
 fun buildComposeShapePath(
@@ -1519,6 +1847,21 @@ fun DrawScope.drawVectorPath(pathEl: VectorPathElement, scale: Float) {
     else drawPath(path = path, color = fillColor)
   }
   if (pathEl.strokeWidthDp > 0f || !pathEl.isClosed || fillColor == null) {
-    drawPath(path = path, color = strokeColor, style = strokeStyle)
+    val ribbonPath =
+      if (compoundD.isNullOrBlank() && pathEl.widthProfile.isNotEmpty() && strokePx > 0.2f) {
+        VariableWidthHelper.buildRibbonComposePath(
+          nodes = pathEl.nodes,
+          isClosed = pathEl.isClosed,
+          width = w,
+          height = h,
+          baseStrokeWidthPx = strokePx,
+          profile = pathEl.widthProfile,
+        )
+      } else null
+    if (ribbonPath != null) {
+      drawPath(path = ribbonPath, color = strokeColor)
+    } else {
+      drawPath(path = path, color = strokeColor, style = strokeStyle)
+    }
   }
 }

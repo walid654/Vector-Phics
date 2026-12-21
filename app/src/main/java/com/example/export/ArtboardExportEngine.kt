@@ -37,6 +37,7 @@ import androidx.core.graphics.withSave
 import com.example.model.BrushKind
 import com.example.model.CanvasTextAlign
 import com.example.model.DesignDocument
+import com.example.model.CanvasElement
 import com.example.model.DesignPage
 import com.example.model.DrawStrokeElement
 import com.example.model.ElementBlendMode
@@ -57,6 +58,8 @@ import com.example.model.TextVerticalAnchor
 import com.example.model.VectorAnchorNode
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
+import com.example.model.VariableWidthHelper
+import com.example.ui.components.PhotoshopBlendEngine
 import com.example.ui.components.VectorIconPathCache
 import com.example.ui.components.buildVectorIconSvgInner
 import com.example.ui.components.drawVectorIconToAndroidCanvas
@@ -492,9 +495,28 @@ object ArtboardExportEngine {
             val sy = el.height / 1000f
             sb.append("""<g transform="scale($sx $sy)"><path d="${escapeXml(compoundD)}" fill="$fillAttr" fill-rule="evenodd" stroke="${escapeXml(el.strokeColorHex)}" stroke-width="${el.strokeWidthDp * 2}" stroke-linecap="round" stroke-linejoin="round"/></g>""")
           } else if (el.nodes.isNotEmpty()) {
-            val d = buildSvgVectorPath(el.nodes, el.isClosed, el.width, el.height)
             val fillAttr = if (el.isClosed && !el.fillColorHex.isNullOrBlank()) escapeXml(el.fillColorHex) else "none"
-            sb.append("""<path d="$d" fill="$fillAttr" stroke="${escapeXml(el.strokeColorHex)}" stroke-width="${el.strokeWidthDp * 2}" stroke-linecap="round" stroke-linejoin="round"/>""")
+            val d = buildSvgVectorPath(el.nodes, el.isClosed, el.width, el.height)
+            val ribbon =
+              if (el.widthProfile.isNotEmpty() && el.strokeWidthDp > 0f) {
+                VariableWidthHelper.buildRibbonAndroidPath(
+                  nodes = el.nodes,
+                  isClosed = el.isClosed,
+                  width = el.width,
+                  height = el.height,
+                  baseStrokeWidthPx = el.strokeWidthDp * 2f,
+                  profile = el.widthProfile,
+                )
+              } else null
+            if (ribbon != null) {
+              if (el.isClosed && !el.fillColorHex.isNullOrBlank()) {
+                sb.append("""<path d="$d" fill="$fillAttr" stroke="none"/>""")
+              }
+              val ribbonD = androidPathToSvgPath(ribbon)
+              sb.append("""<path d="$ribbonD" fill="${escapeXml(el.strokeColorHex)}" fill-rule="evenodd" stroke="none"/>""")
+            } else {
+              sb.append("""<path d="$d" fill="$fillAttr" stroke="${escapeXml(el.strokeColorHex)}" stroke-width="${el.strokeWidthDp * 2}" stroke-linecap="round" stroke-linejoin="round"/>""")
+            }
           }
         }
         is VectorIconElement -> {
@@ -523,18 +545,104 @@ object ArtboardExportEngine {
     transparentBackground: Boolean = false,
   ): Bitmap {
     val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    renderPageToCanvas(
-      context = context,
-      page = page,
-      canvas = canvas,
-      artboardWidth = artboardWidth,
-      artboardHeight = artboardHeight,
-      outputWidth = outputWidth,
-      outputHeight = outputHeight,
-      transparentBackground = transparentBackground,
-    )
+    val hasCustomPsModes =
+      page.elements.any { it.isVisible && PhotoshopBlendEngine.isCustomPhotoshopMode(it.blendMode) }
+    if (!hasCustomPsModes) {
+      val canvas = Canvas(bitmap)
+      renderPageToCanvas(
+        context = context,
+        page = page,
+        canvas = canvas,
+        artboardWidth = artboardWidth,
+        artboardHeight = artboardHeight,
+        outputWidth = outputWidth,
+        outputHeight = outputHeight,
+        transparentBackground = transparentBackground,
+      )
+      return bitmap
+    }
+
+    val scaleX = outputWidth.toFloat() / artboardWidth.coerceAtLeast(1).toFloat()
+    val scaleY = outputHeight.toFloat() / artboardHeight.coerceAtLeast(1).toFloat()
+    val dstCanvas = Canvas(bitmap)
+    if (!transparentBackground) {
+      val bgPaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = safeParseColorInt(page.backgroundColorHex, android.graphics.Color.WHITE)
+      }
+      dstCanvas.drawRect(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), bgPaint)
+    }
+
+    var tempSrc: Bitmap? = null
+    try {
+      page.elements.filter { it.isVisible }.forEach { element ->
+        val useCustom = PhotoshopBlendEngine.isCustomPhotoshopMode(element.blendMode)
+        if (useCustom) {
+          val src =
+            tempSrc?.takeIf { it.width == outputWidth && it.height == outputHeight }
+              ?: Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888).also { tempSrc = it }
+          src.eraseColor(android.graphics.Color.TRANSPARENT)
+          val srcCanvas = Canvas(src)
+          srcCanvas.withSave {
+            scale(scaleX, scaleY)
+            drawSingleElementTransformed(context, this, element, skipBlendSaveLayer = true)
+          }
+          PhotoshopBlendEngine.compositeInPlace(
+            dst = bitmap,
+            src = src,
+            mode = element.blendMode,
+            layerOpacity = 1f,
+          )
+        } else {
+          dstCanvas.withSave {
+            scale(scaleX, scaleY)
+            drawSingleElementTransformed(context, this, element, skipBlendSaveLayer = false)
+          }
+        }
+      }
+    } finally {
+      tempSrc?.recycle()
+    }
     return bitmap
+  }
+
+  private fun drawSingleElementTransformed(
+    context: Context,
+    canvas: Canvas,
+    element: CanvasElement,
+    skipBlendSaveLayer: Boolean,
+  ) {
+    canvas.withSave {
+      val cx = element.x + element.width / 2f
+      val cy = element.y + element.height / 2f
+      rotate(element.rotationDeg, cx, cy)
+      if (element.flipX || element.flipY) {
+        scale(if (element.flipX) -1f else 1f, if (element.flipY) -1f else 1f, cx, cy)
+      }
+      translate(element.x, element.y)
+
+      val blendLayerId =
+        if (!skipBlendSaveLayer && element.blendMode != ElementBlendMode.NORMAL) {
+          val layerPaint = Paint().applyBlendMode(element.blendMode)
+          saveLayer(0f, 0f, element.width, element.height, layerPaint)
+        } else {
+          -1
+        }
+
+      when (element) {
+        is ShapeElement -> drawShape(context, this, element)
+        is ImageElement -> drawImage(this, element)
+        is TextElement -> drawText(context, this, element)
+        is DrawStrokeElement -> drawStroke(this, element)
+        is TableElement -> drawTable(this, element)
+        is VectorPathElement -> drawVectorPath(this, element)
+        is VectorIconElement -> drawVectorIconToAndroidCanvas(this, element)
+      }
+
+      if (blendLayerId != -1) {
+        restoreToCount(blendLayerId)
+      }
+    }
   }
 
   fun renderPageToCanvas(
@@ -558,39 +666,8 @@ object ArtboardExportEngine {
         }
         drawRect(0f, 0f, artboardWidth.toFloat(), artboardHeight.toFloat(), bgPaint)
       }
-
       page.elements.filter { it.isVisible }.forEach { element ->
-        withSave {
-          val cx = element.x + element.width / 2f
-          val cy = element.y + element.height / 2f
-          rotate(element.rotationDeg, cx, cy)
-          if (element.flipX || element.flipY) {
-            scale(if (element.flipX) -1f else 1f, if (element.flipY) -1f else 1f, cx, cy)
-          }
-          translate(element.x, element.y)
-
-          val blendLayerId =
-            if (element.blendMode != ElementBlendMode.NORMAL) {
-              val layerPaint = Paint().applyBlendMode(element.blendMode)
-              saveLayer(0f, 0f, element.width, element.height, layerPaint)
-            } else {
-              -1
-            }
-
-          when (element) {
-            is ShapeElement -> drawShape(context, this, element)
-            is ImageElement -> drawImage(this, element)
-            is TextElement -> drawText(context, this, element)
-            is DrawStrokeElement -> drawStroke(this, element)
-            is TableElement -> drawTable(this, element)
-            is VectorPathElement -> drawVectorPath(this, element)
-            is VectorIconElement -> drawVectorIconToAndroidCanvas(this, element)
-          }
-
-          if (blendLayerId != -1) {
-            restoreToCount(blendLayerId)
-          }
-        }
+        drawSingleElementTransformed(context, this, element, skipBlendSaveLayer = false)
       }
     }
   }
@@ -932,44 +1009,17 @@ object ArtboardExportEngine {
     val h = stroke.height
     val baseColor = safeParseColorInt(stroke.colorHex, android.graphics.Color.BLACK)
     val baseAlpha = (stroke.opacity * 255).toInt().coerceIn(0, 255)
-    val mult =
-      when (stroke.brushKind) {
-        BrushKind.PEN -> 1f
-        BrushKind.MARKER -> 1.8f
-        BrushKind.HIGHLIGHTER -> 3.0f
-      }
-    val paint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = stroke.strokeWidthPx * mult
-        strokeCap = if (stroke.brushKind == BrushKind.HIGHLIGHTER) Paint.Cap.SQUARE else Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = baseColor
-        alpha = if (stroke.brushKind == BrushKind.HIGHLIGHTER) (baseAlpha * 0.42f).toInt() else baseAlpha
-      }
-
-    if (stroke.points.size == 1) {
-      paint.style = Paint.Style.FILL
-      val p = stroke.points.first()
-      canvas.drawCircle(p.xFraction * w, p.yFraction * h, paint.strokeWidth / 2f, paint)
-      return
-    }
-
-    val path = Path()
-    val first = stroke.points.first()
-    path.moveTo(first.xFraction * w, first.yFraction * h)
-    for (i in 1 until stroke.points.size) {
-      val prev = stroke.points[i - 1]
-      val curr = stroke.points[i]
-      val px = prev.xFraction * w
-      val py = prev.yFraction * h
-      val cx = curr.xFraction * w
-      val cy = curr.yFraction * h
-      path.quadTo(px, py, (px + cx) / 2f, (py + cy) / 2f)
-    }
-    val last = stroke.points.last()
-    path.lineTo(last.xFraction * w, last.yFraction * h)
-    canvas.drawPath(path, paint)
+    val pts = stroke.points.map { androidx.compose.ui.geometry.Offset(it.xFraction * w, it.yFraction * h) }
+    com.example.ui.components.BrushStrokeRenderer.drawBrushStrokeAndroid(
+      canvas = canvas,
+      points = pts,
+      brushKind = stroke.brushKind,
+      colorInt = baseColor,
+      baseAlphaInt = baseAlpha,
+      strokeWidthPx = stroke.strokeWidthPx,
+      nibAngleDeg = stroke.nibAngleDeg,
+      nibRoundnessPct = stroke.nibRoundnessPct,
+    )
   }
 
   private fun drawTable(canvas: Canvas, table: TableElement) {
@@ -1065,38 +1115,116 @@ object ArtboardExportEngine {
       }
     val displayStr = textEl.formattedDisplayText()
 
+    if (textEl.hasCustomPath && !textEl.isTextBox) {
+      val pathD = textEl.pathSvgD ?: return
+      val scaledPath =
+        com.example.model.TextPathAndTouchHelper.buildScaledAndroidPath(pathD, textEl.width, textEl.height)
+          ?: return
+      val paint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = baseColor
+          alpha = alphaInt
+          textSize = effTextSize
+          textAlign = Paint.Align.LEFT
+          typeface = Typeface.create(baseTypeface, typefaceStyle)
+          letterSpacing = textEl.letterSpacingEm
+          isUnderlineText = textEl.isUnderline
+          isStrikeThruText = textEl.isStrikethrough
+          isLinearText = true
+          isSubpixelText = true
+          if (textEl.effect == ElementEffect.HOLLOW || textEl.effect == ElementEffect.SPLICE) {
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+          }
+        }
+      val rawPathText = if (textEl.isUppercase) textEl.text.uppercase() else textEl.text
+      com.example.model.TextPathAndTouchHelper.drawTextAlongPath(
+        canvas = canvas,
+        displayStr = rawPathText,
+        scaledPath = scaledPath,
+        textEl = textEl,
+        fillPaint = paint,
+        scale = 1f,
+      )
+      return
+    }
+
+    if (textEl.charTransforms.isNotEmpty() && kotlin.math.abs(textEl.curveDegrees) < 1f) {
+      val paint =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+          color = baseColor
+          alpha = alphaInt
+          textSize = effTextSize
+          typeface = Typeface.create(baseTypeface, typefaceStyle)
+          letterSpacing = textEl.letterSpacingEm
+          isUnderlineText = textEl.isUnderline
+          isStrikeThruText = textEl.isStrikethrough
+          isLinearText = true
+          isSubpixelText = true
+        }
+      val layouts =
+        com.example.model.TextPathAndTouchHelper.computeTouchGlyphLayoutsWithPaint(
+          paint = paint,
+          textEl = textEl,
+          displayStr = displayStr,
+          boxW = textEl.width,
+          boxH = textEl.height,
+        )
+      com.example.model.TextPathAndTouchHelper.drawTouchTypeText(
+        canvas = canvas,
+        layouts = layouts,
+        fillPaint = paint,
+        scale = 1f,
+      )
+      return
+    }
+
     if (kotlin.math.abs(textEl.curveDegrees) >= 1f) {
       val singleLine = displayStr.replace("\n", " ")
-      val chordHalf = (textEl.width * 0.44f).coerceAtLeast(24f)
-      val halfAngleRad =
-        Math.toRadians((kotlin.math.abs(textEl.curveDegrees).coerceIn(2f, 100f) / 100f * 130f).coerceIn(4f, 145f).toDouble())
-      val r = (chordHalf / kotlin.math.sin(halfAngleRad)).toFloat().coerceIn(28f, textEl.width * 14f)
-      val sweepDeg = Math.toDegrees(halfAngleRad * 2.0).toFloat()
-      val cx = textEl.width / 2f
-      val cy =
-        if (textEl.curveDegrees > 0f) {
-          textEl.height / 2f + effTextSize * 0.28f + r * (1f + kotlin.math.cos(halfAngleRad).toFloat()) / 2f
-        } else {
-          textEl.height / 2f + effTextSize * 0.28f - r * (1f + kotlin.math.cos(halfAngleRad).toFloat()) / 2f
-        }
-      val arcRect = RectF(cx - r, cy - r, cx + r, cy + r)
-      val arcPath = Path().apply {
-        if (textEl.curveDegrees > 0f) addArc(arcRect, 270f - sweepDeg / 2f, sweepDeg)
-        else addArc(arcRect, 90f + sweepDeg / 2f, -sweepDeg)
-      }
       val curvePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = baseColor
         alpha = alphaInt
         textSize = effTextSize
-        textAlign = Paint.Align.CENTER
+        textAlign = Paint.Align.LEFT
         typeface = Typeface.create(baseTypeface, typefaceStyle)
         letterSpacing = textEl.letterSpacingEm
+        isLinearText = true
+        isSubpixelText = true
         if (textEl.effect == ElementEffect.HOLLOW || textEl.effect == ElementEffect.SPLICE) {
           style = Paint.Style.STROKE
           strokeWidth = 2.5f
         }
       }
-      canvas.drawTextOnPath(singleLine, arcPath, 0f, 0f, curvePaint)
+      val fm = curvePaint.fontMetrics
+      val textWidth = curvePaint.measureText(singleLine)
+      val arcSpec =
+        com.example.model.TextMetricsHelper.computeCurvedTextArc(
+          textWidth = textWidth,
+          textPx = effTextSize,
+          ascentAbs = -fm.ascent,
+          descentAbs = fm.descent.coerceAtLeast(0f),
+          curveDegrees = textEl.curveDegrees,
+          isVertical = textEl.isVertical,
+          textAlign = textEl.textAlign,
+        )
+      val cx = arcSpec.centerXForBox(textEl.width)
+      val cy = arcSpec.centerYForBox(textEl.height)
+      val r = arcSpec.radius
+      val arcRect = RectF(cx - r, cy - r, cx + r, cy + r)
+      val arcPath = Path().apply {
+        addArc(arcRect, arcSpec.startAngleDeg, arcSpec.sweepAngleDeg)
+      }
+      if (textEl.effect == ElementEffect.DROP_SHADOW || textEl.effect == ElementEffect.SPLICE) {
+        val shPaint = Paint(curvePaint).apply {
+          style = Paint.Style.FILL
+          color = android.graphics.Color.argb((95 * textEl.opacity).toInt().coerceIn(0, 255), 15, 23, 42)
+        }
+        canvas.save()
+        canvas.translate(4f, 5f)
+        canvas.drawTextOnPath(singleLine, arcPath, arcSpec.hOffset, 0f, shPaint)
+        canvas.restore()
+      }
+      canvas.drawTextOnPath(singleLine, arcPath, arcSpec.hOffset, 0f, curvePaint)
       return
     }
 
@@ -1169,28 +1297,78 @@ object ArtboardExportEngine {
           else -> 0f
         }
 
-    val staticLayoutBuilder =
-      StaticLayout.Builder.obtain(displayStr, 0, displayStr.length, textPaint, effectiveLayoutWidth)
-        .setAlignment(alignment)
-        .setLineSpacing(0f, textEl.lineHeightMultiplier)
-        .setIncludePad(false)
-    if (textEl.textAlign == CanvasTextAlign.JUSTIFY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      staticLayoutBuilder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
-    }
-    val staticLayout = staticLayoutBuilder.build()
-    val availH = (textEl.height - padY * 2f).coerceAtLeast(0f)
-    val anchorOffsetY =
-      when (textEl.verticalAnchor) {
-        TextVerticalAnchor.TOP -> 0f
-        TextVerticalAnchor.MIDDLE -> ((availH - staticLayout.height) / 2f).coerceAtLeast(0f)
-        TextVerticalAnchor.BOTTOM -> (availH - staticLayout.height).coerceAtLeast(0f)
-      }
+    val isMultilinePoint = !textEl.isTextBox && !hasBg && displayStr.contains('\n')
     val posShiftY =
       when (textEl.textPosition) {
         TextPositionMode.SUPERSCRIPT -> -effTextSize * 0.22f
         TextPositionMode.SUBSCRIPT -> effTextSize * 0.22f
         TextPositionMode.NORMAL -> 0f
       }
+    if (isMultilinePoint) {
+      val ink =
+        com.example.model.TextMetricsHelper.measurePointTextInkBounds(
+          textPaint = textPaint,
+          displayStr = displayStr,
+          lineHeightMultiplier = textEl.lineHeightMultiplier,
+          isUnderline = textEl.isUnderline,
+          textAlign = textEl.textAlign,
+        )
+      val originX = (textEl.width - ink.width) / 2f - ink.inkLeft
+      val originY = (textEl.height - ink.height) / 2f - ink.inkTop + posShiftY
+      if (!autoStrokeHex.isNullOrBlank() && autoStrokeW > 0f && textEl.effect != ElementEffect.HOLLOW) {
+        val outlinePaint =
+          TextPaint(textPaint).apply {
+            shader = null
+            style = Paint.Style.STROKE
+            strokeWidth = (autoStrokeW * 2.4f).coerceAtLeast(1.5f)
+            strokeJoin = Paint.Join.ROUND
+            color = safeParseColorInt(autoStrokeHex, android.graphics.Color.BLACK)
+            alpha = alphaInt
+          }
+        for (lineSpec in ink.lines) {
+          if (lineSpec.text.isNotEmpty()) {
+            canvas.drawText(lineSpec.text, originX + lineSpec.lineShiftX, originY + lineSpec.baselineY, outlinePaint)
+          }
+        }
+      }
+      for (lineSpec in ink.lines) {
+        if (lineSpec.text.isNotEmpty()) {
+          canvas.drawText(lineSpec.text, originX + lineSpec.lineShiftX, originY + lineSpec.baselineY, textPaint)
+        }
+      }
+      return
+    }
+
+    val effLineMult =
+      if (!textEl.isTextBox && !hasBg && !displayStr.contains('\n')) 1.0f
+      else textEl.lineHeightMultiplier
+    val staticLayoutBuilder =
+      StaticLayout.Builder.obtain(displayStr, 0, displayStr.length, textPaint, effectiveLayoutWidth)
+        .setAlignment(alignment)
+        .setLineSpacing(0f, effLineMult)
+        .setIncludePad(false)
+    if (textEl.textAlign == CanvasTextAlign.JUSTIFY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      staticLayoutBuilder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+    }
+    val staticLayout = staticLayoutBuilder.build()
+    val availH = (textEl.height - padY * 2f).coerceAtLeast(0f)
+    val inkBounds =
+      if (!textEl.isTextBox) {
+        com.example.model.TextMetricsHelper.measurePointTextInkBounds(
+          textPaint = textPaint,
+          displayStr = displayStr,
+          lineHeightMultiplier = effLineMult,
+          isUnderline = textEl.isUnderline,
+          textAlign = textEl.textAlign,
+        )
+      } else null
+    val anchorOffsetY =
+      when (textEl.verticalAnchor) {
+        TextVerticalAnchor.TOP -> 0f
+        TextVerticalAnchor.MIDDLE -> ((availH - staticLayout.height) / 2f) + (inkBounds?.inkOffsetY ?: 0f)
+        TextVerticalAnchor.BOTTOM -> (availH - staticLayout.height)
+      }
+    val inkShiftX = inkBounds?.inkOffsetX ?: 0f
 
     if (!autoStrokeHex.isNullOrBlank() && autoStrokeW > 0f && textEl.effect != ElementEffect.HOLLOW) {
       val outlinePaint =
@@ -1209,19 +1387,19 @@ object ArtboardExportEngine {
       val outlineBuilder =
         StaticLayout.Builder.obtain(displayStr, 0, displayStr.length, outlinePaint, effectiveLayoutWidth)
           .setAlignment(alignment)
-          .setLineSpacing(0f, textEl.lineHeightMultiplier)
+          .setLineSpacing(0f, effLineMult)
           .setIncludePad(false)
       if (textEl.textAlign == CanvasTextAlign.JUSTIFY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         outlineBuilder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
       }
       canvas.withSave {
-        translate(padX + pointTextShiftX, padY + anchorOffsetY + posShiftY)
+        translate(padX + pointTextShiftX + inkShiftX, padY + anchorOffsetY + posShiftY)
         outlineBuilder.build().draw(this)
       }
     }
 
     canvas.withSave {
-      translate(padX + pointTextShiftX, padY + anchorOffsetY + posShiftY)
+      translate(padX + pointTextShiftX + inkShiftX, padY + anchorOffsetY + posShiftY)
       staticLayout.draw(this)
     }
   }
@@ -1264,14 +1442,24 @@ object ArtboardExportEngine {
           ElementBlendMode.DARKEN -> android.graphics.BlendMode.DARKEN
           ElementBlendMode.MULTIPLY -> android.graphics.BlendMode.MULTIPLY
           ElementBlendMode.COLOR_BURN -> android.graphics.BlendMode.COLOR_BURN
+          ElementBlendMode.LINEAR_BURN -> android.graphics.BlendMode.COLOR_BURN
+          ElementBlendMode.DARKER_COLOR -> android.graphics.BlendMode.DARKEN
           ElementBlendMode.LIGHTEN -> android.graphics.BlendMode.LIGHTEN
           ElementBlendMode.SCREEN -> android.graphics.BlendMode.SCREEN
           ElementBlendMode.COLOR_DODGE -> android.graphics.BlendMode.COLOR_DODGE
+          ElementBlendMode.LINEAR_DODGE -> android.graphics.BlendMode.PLUS
+          ElementBlendMode.LIGHTER_COLOR -> android.graphics.BlendMode.LIGHTEN
           ElementBlendMode.OVERLAY -> android.graphics.BlendMode.OVERLAY
           ElementBlendMode.SOFT_LIGHT -> android.graphics.BlendMode.SOFT_LIGHT
           ElementBlendMode.HARD_LIGHT -> android.graphics.BlendMode.HARD_LIGHT
+          ElementBlendMode.VIVID_LIGHT -> android.graphics.BlendMode.HARD_LIGHT
+          ElementBlendMode.LINEAR_LIGHT -> android.graphics.BlendMode.HARD_LIGHT
+          ElementBlendMode.PIN_LIGHT -> android.graphics.BlendMode.HARD_LIGHT
+          ElementBlendMode.HARD_MIX -> android.graphics.BlendMode.HARD_LIGHT
           ElementBlendMode.DIFFERENCE -> android.graphics.BlendMode.DIFFERENCE
           ElementBlendMode.EXCLUSION -> android.graphics.BlendMode.EXCLUSION
+          ElementBlendMode.SUBTRACT -> android.graphics.BlendMode.DIFFERENCE
+          ElementBlendMode.DIVIDE -> android.graphics.BlendMode.COLOR_DODGE
           ElementBlendMode.HUE -> android.graphics.BlendMode.HUE
           ElementBlendMode.SATURATION -> android.graphics.BlendMode.SATURATION
           ElementBlendMode.COLOR -> android.graphics.BlendMode.COLOR
@@ -1280,11 +1468,12 @@ object ArtboardExportEngine {
     } else {
       val pd =
         when (mode) {
-          ElementBlendMode.DARKEN -> PorterDuff.Mode.DARKEN
-          ElementBlendMode.MULTIPLY -> PorterDuff.Mode.MULTIPLY
-          ElementBlendMode.LIGHTEN -> PorterDuff.Mode.LIGHTEN
+          ElementBlendMode.DARKEN, ElementBlendMode.DARKER_COLOR -> PorterDuff.Mode.DARKEN
+          ElementBlendMode.MULTIPLY, ElementBlendMode.LINEAR_BURN, ElementBlendMode.COLOR_BURN -> PorterDuff.Mode.MULTIPLY
+          ElementBlendMode.LIGHTEN, ElementBlendMode.LIGHTER_COLOR -> PorterDuff.Mode.LIGHTEN
           ElementBlendMode.SCREEN -> PorterDuff.Mode.SCREEN
-          ElementBlendMode.OVERLAY -> PorterDuff.Mode.OVERLAY
+          ElementBlendMode.LINEAR_DODGE -> PorterDuff.Mode.ADD
+          ElementBlendMode.OVERLAY, ElementBlendMode.SOFT_LIGHT, ElementBlendMode.HARD_LIGHT -> PorterDuff.Mode.OVERLAY
           else -> PorterDuff.Mode.SRC_OVER
         }
       xfermode = PorterDuffXfermode(pd)
@@ -1434,24 +1623,46 @@ object ArtboardExportEngine {
     }
 
     if (pathEl.strokeWidthDp > 0f || !pathEl.isClosed || fillHex.isNullOrBlank()) {
-      val dashEffect =
-        when (pathEl.strokeStyle) {
-          StrokeStyle.SOLID -> null
-          StrokeStyle.DASHED -> DashPathEffect(floatArrayOf(22f, 14f), 0f)
-          StrokeStyle.SHORT_DASHED -> DashPathEffect(floatArrayOf(10f, 8f), 0f)
-          StrokeStyle.DOTTED -> DashPathEffect(floatArrayOf(6f, 12f), 0f)
-        }
-      val strokePaint =
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-          style = Paint.Style.STROKE
-          strokeWidth = (pathEl.strokeWidthDp * 2f).coerceAtLeast(2f)
-          strokeCap = Paint.Cap.ROUND
-          strokeJoin = Paint.Join.ROUND
-          color = safeParseColorInt(pathEl.strokeColorHex, android.graphics.Color.BLACK)
-          alpha = alphaInt
-          pathEffect = dashEffect
-        }
-      canvas.drawPath(path, strokePaint)
+      val baseStrokePx = (pathEl.strokeWidthDp * 2f).coerceAtLeast(2f)
+      val ribbonPath =
+        if (compoundD.isNullOrBlank() && pathEl.widthProfile.isNotEmpty()) {
+          VariableWidthHelper.buildRibbonAndroidPath(
+            nodes = pathEl.nodes,
+            isClosed = pathEl.isClosed,
+            width = w,
+            height = h,
+            baseStrokeWidthPx = baseStrokePx,
+            profile = pathEl.widthProfile,
+          )
+        } else null
+      if (ribbonPath != null) {
+        val ribbonPaint =
+          Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = safeParseColorInt(pathEl.strokeColorHex, android.graphics.Color.BLACK)
+            alpha = alphaInt
+          }
+        canvas.drawPath(ribbonPath, ribbonPaint)
+      } else {
+        val dashEffect =
+          when (pathEl.strokeStyle) {
+            StrokeStyle.SOLID -> null
+            StrokeStyle.DASHED -> DashPathEffect(floatArrayOf(22f, 14f), 0f)
+            StrokeStyle.SHORT_DASHED -> DashPathEffect(floatArrayOf(10f, 8f), 0f)
+            StrokeStyle.DOTTED -> DashPathEffect(floatArrayOf(6f, 12f), 0f)
+          }
+        val strokePaint =
+          Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = baseStrokePx
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            color = safeParseColorInt(pathEl.strokeColorHex, android.graphics.Color.BLACK)
+            alpha = alphaInt
+            pathEffect = dashEffect
+          }
+        canvas.drawPath(path, strokePaint)
+      }
     }
   }
 

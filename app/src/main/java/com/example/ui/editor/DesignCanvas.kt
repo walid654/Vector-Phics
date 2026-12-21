@@ -67,12 +67,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -89,6 +91,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -96,8 +99,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.example.export.ArtboardExportEngine
+import com.example.ui.components.PhotoshopBlendEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
@@ -106,11 +118,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BrushKind
 import com.example.model.CanvasElement
+import com.example.model.CharTransform
 import com.example.model.DesignDocument
 import com.example.model.ElementBlendMode
 import com.example.model.ShapeElement
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
+import com.example.model.VariableWidthHelper
 import com.example.model.TextElement
 import com.example.model.TextMetricsHelper
 import com.example.model.VectorPathElement
@@ -151,6 +165,7 @@ private enum class WorkspaceGestureKind {
   ANCHOR_TAP_HANDLED,
   ANCHOR_POINT_EDIT,
   LIQUIFY_BRUSH,
+  WIDTH_PROFILE_DRAG,
   DIRECT_DRAG_NODE,
   DIRECT_DRAG_HANDLE,
   RESIZE_HANDLE,
@@ -178,6 +193,8 @@ fun DesignCanvasWorkspace(
   isEraserActive: Boolean,
   brushColorHex: String,
   brushStrokeWidthPx: Float,
+  brushNibAngleDeg: Float = 0f,
+  brushNibRoundnessPct: Float = 100f,
   draftPathNodes: List<DraftVectorNode>,
   selectedDraftNodeIndex: Int?,
   isDirectNodeEditing: Boolean,
@@ -210,8 +227,17 @@ fun DesignCanvasWorkspace(
   onInsertVectorNode: (String, Float, Float) -> Unit = { _, _, _ -> },
   onDeleteVectorNode: (String, Int) -> Unit = { _, _ -> },
   onToggleVectorNodeSmooth: (String, Int) -> Unit = { _, _ -> },
+  liquifyBrushSizeDp: Float = 44f,
   onPrepareLiquifyPath: (String) -> String? = { null },
   onApplyLiquifyBrush: (String, StudioToolMode, Float, Float, Float, Float, Float) -> Unit = { _, _, _, _, _, _, _ -> },
+  onPrepareWidthTool: (String) -> String? = { null },
+  onApplyWidthToolAtPoint: (String, Float, Float) -> Float? = { _, _, _ -> null },
+  selectedTouchCharIndex: Int? = null,
+  onAttachTypeOnPath: (String, Boolean) -> Unit = { _, _ -> },
+  onAttachAreaType: (String, Boolean) -> Unit = { _, _ -> },
+  onSelectTouchChar: (Int?) -> Unit = {},
+  onUpdateTouchCharLive: (String, Int, CharTransform) -> Unit = { _, _, _ -> },
+  onCommitTouchCharGesture: () -> Unit = {},
   onOpenComment: () -> Unit,
   onDuplicateSelected: () -> Unit,
   onDeleteSelected: () -> Unit,
@@ -252,7 +278,11 @@ fun DesignCanvasWorkspace(
   var marqueeStartScreen by remember { mutableStateOf<Offset?>(null) }
   var marqueeEndScreen by remember { mutableStateOf<Offset?>(null) }
   var liquifyBrushScreenPos by remember { mutableStateOf<Offset?>(null) }
-  val liquifyRadiusPx = with(density) { 42.dp.toPx() }
+  var liquifyActiveElId by remember { mutableStateOf<String?>(null) }
+  var liquifyActiveArtPos by remember { mutableStateOf<Offset?>(null) }
+  var widthToolGuide by remember { mutableStateOf<Triple<Offset, Offset, Offset>?>(null) } // center, leftArm, rightArm (screen px)
+  val liquifyRadiusPx = with(density) { liquifyBrushSizeDp.coerceIn(16f, 110f).dp.toPx() }
+  val latestLiquifyRadiusPx by rememberUpdatedState(liquifyRadiusPx)
   val liveStrokePoints = remember { mutableStateListOf<Offset>() }
 
   BoxWithConstraints(
@@ -306,6 +336,35 @@ fun DesignCanvasWorkspace(
     val latestWorkCenterY by rememberUpdatedState(workCenterY)
     val latestBaseScale by rememberUpdatedState(baseScale)
 
+    // Press-and-hold progressive ticking matching Adobe Illustrator's Twirl / Pucker / Bloat / Scallop / Crystallize / Wrinkle
+    val isHoldLiquifyTool =
+      activeToolMode == StudioToolMode.TWIRL_TOOL ||
+        activeToolMode == StudioToolMode.PUCKER_TOOL ||
+        activeToolMode == StudioToolMode.BLOAT_TOOL ||
+        activeToolMode == StudioToolMode.SCALLOP_TOOL ||
+        activeToolMode == StudioToolMode.CRYSTALLIZE_TOOL ||
+        activeToolMode == StudioToolMode.WRINKLE_TOOL
+    LaunchedEffect(liquifyActiveElId, liquifyActiveArtPos != null, activeToolMode) {
+      if (isHoldLiquifyTool && liquifyActiveElId != null) {
+        delay(95L)
+        while (true) {
+          val elId = liquifyActiveElId ?: break
+          val pos = liquifyActiveArtPos ?: break
+          val curScale = latestEffectiveScale.coerceAtLeast(0.02f)
+          onApplyLiquifyBrush(
+            elId,
+            latestToolMode,
+            pos.x,
+            pos.y,
+            0f,
+            0f,
+            (latestLiquifyRadiusPx / curScale).coerceAtLeast(24f),
+          )
+          delay(55L)
+        }
+      }
+    }
+
     fun clampPanOffset(targetScale: Float, rawPan: Offset, doc: DesignDocument): Offset {
       val eff = (latestBaseScale * targetScale).coerceAtLeast(0.02f)
       val newArtW = doc.widthPx * eff
@@ -341,6 +400,9 @@ fun DesignCanvasWorkspace(
         Modifier.fillMaxSize()
           .clipToBounds()
           .pointerInput(Unit) {
+            var activeWidthT = 0.5f
+            var activeWidthCenterLocal = Offset.Zero
+            var activeWidthNormalLocal = Offset(0f, 1f)
             var lastTapTime = 0L
             var lastTapTargetId: String? = null
             var lastDraftTapTime = 0L
@@ -410,6 +472,77 @@ fun DesignCanvasWorkspace(
                     gestureKind = WorkspaceGestureKind.PEN_NEW_NODE
                   }
                 }
+                latestToolMode == StudioToolMode.WIDTH_TOOL -> {
+                  val hitEl =
+                    hitTestElement(
+                      elements = latestElements,
+                      tapViewport = downPos,
+                      artboardLeft = artLeft,
+                      artboardTop = artTop,
+                      scale = scale,
+                    )
+                  val targetEl =
+                    when {
+                      hitEl != null && !hitEl.isLocked && (hitEl is VectorPathElement || (hitEl is ShapeElement && !hitEl.isFrame)) -> hitEl
+                      primaryDown != null && !primaryDown.isLocked && (primaryDown is VectorPathElement || (primaryDown is ShapeElement && !primaryDown.isFrame)) -> primaryDown
+                      else -> null
+                    }
+                  if (targetEl != null) {
+                    if (targetEl.id !in latestSelectedIds) {
+                      onSelectElement(targetEl.id, false)
+                    }
+                    onBeginGesture()
+                    gestureBegan = true
+                    isCanvasInteracting = true
+                    val widthElId = onPrepareWidthTool(targetEl.id) ?: targetEl.id
+                    activeVectorElementId = widthElId
+                    val pathEl =
+                      latestElements.firstOrNull { it.id == widthElId } as? VectorPathElement
+                        ?: (targetEl as? VectorPathElement)
+                    val cx = targetEl.x + targetEl.width * 0.5f
+                    val cy = targetEl.y + targetEl.height * 0.5f
+                    val radNeg = Math.toRadians((-targetEl.rotationDeg).toDouble())
+                    val cosR = cos(radNeg).toFloat()
+                    val sinR = sin(radNeg).toFloat()
+                    val localX = cx + ((artDownX - cx) * cosR - (artDownY - cy) * sinR) - targetEl.x
+                    val localY = cy + ((artDownX - cx) * sinR + (artDownY - cy) * cosR) - targetEl.y
+                    val closest =
+                      if (pathEl != null && pathEl.nodes.size >= 2) {
+                        VariableWidthHelper.findClosestPoint(
+                          nodes = pathEl.nodes,
+                          isClosed = pathEl.isClosed,
+                          width = pathEl.width,
+                          height = pathEl.height,
+                          localX = localX,
+                          localY = localY,
+                        )
+                      } else null
+                    if (closest != null) {
+                      activeWidthT = closest.t
+                      activeWidthCenterLocal = Offset(closest.x, closest.y)
+                      activeWidthNormalLocal = Offset(closest.nx, closest.ny)
+                      gestureKind = WorkspaceGestureKind.WIDTH_PROFILE_DRAG
+                      val centerArtX = cx + (((targetEl.x + closest.x) - cx) * cosR + ((targetEl.y + closest.y) - cy) * sinR)
+                      val centerArtY = cy + (-((targetEl.x + closest.x) - cx) * sinR + ((targetEl.y + closest.y) - cy) * cosR)
+                      val cScreen = Offset(artLeft + centerArtX * scale, artTop + centerArtY * scale)
+                      val curW =
+                        if (pathEl != null) {
+                          val basePx = pathEl.strokeWidthDp.coerceAtLeast(2f) * 2f
+                          basePx * VariableWidthHelper.evaluateWidthScale(pathEl.widthProfile, activeWidthT)
+                        } else 16f
+                      val halfArm = (curW * 0.5f * scale).coerceAtLeast(10f)
+                      val armDx = (closest.nx * cosR + closest.ny * sinR) * halfArm
+                      val armDy = (-closest.nx * sinR + closest.ny * cosR) * halfArm
+                      widthToolGuide = Triple(cScreen, cScreen + Offset(armDx, armDy), cScreen - Offset(armDx, armDy))
+                      liveResizeBadge = "${(curW * 0.5f).roundToInt()} pt"
+                    } else {
+                      gestureKind = WorkspaceGestureKind.PAN_CANVAS
+                    }
+                  } else {
+                    gestureKind = WorkspaceGestureKind.PAN_CANVAS
+                    isCanvasInteracting = true
+                  }
+                }
                 latestToolMode.isLiquifyTool -> {
                   val hitEl =
                     hitTestElement(
@@ -434,6 +567,8 @@ fun DesignCanvasWorkspace(
                     isCanvasInteracting = true
                     val liquifyId = onPrepareLiquifyPath(targetEl.id) ?: targetEl.id
                     activeVectorElementId = liquifyId
+                    liquifyActiveElId = liquifyId
+                    liquifyActiveArtPos = Offset(artDownX, artDownY)
                     gestureKind = WorkspaceGestureKind.LIQUIFY_BRUSH
                     liquifyBrushScreenPos = downPos
                     onApplyLiquifyBrush(
@@ -443,11 +578,47 @@ fun DesignCanvasWorkspace(
                       artDownY,
                       0f,
                       0f,
-                      (liquifyRadiusPx / scale).coerceAtLeast(24f),
+                      (latestLiquifyRadiusPx / scale).coerceAtLeast(24f),
                     )
                   } else {
                     gestureKind = WorkspaceGestureKind.PAN_CANVAS
                     isCanvasInteracting = true
+                  }
+                }
+                latestToolMode == StudioToolMode.TYPE_ON_PATH_TOOL ||
+                  latestToolMode == StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL -> {
+                  val tapped =
+                    hitTestElement(
+                      elements = latestElements,
+                      tapViewport = downPos,
+                      artboardLeft = artLeft,
+                      artboardTop = artTop,
+                      scale = scale,
+                    )
+                  if (tapped != null && !tapped.isLocked && (tapped is ShapeElement || tapped is VectorPathElement)) {
+                    val isVert = latestToolMode == StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL
+                    onAttachTypeOnPath(tapped.id, isVert)
+                    gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                  } else if (tapped != null) {
+                    hitOnDown = tapped
+                  }
+                }
+                latestToolMode == StudioToolMode.AREA_TYPE_TOOL ||
+                  latestToolMode == StudioToolMode.VERTICAL_AREA_TYPE_TOOL -> {
+                  val tapped =
+                    hitTestElement(
+                      elements = latestElements,
+                      tapViewport = downPos,
+                      artboardLeft = artLeft,
+                      artboardTop = artTop,
+                      scale = scale,
+                    )
+                  if (tapped != null && !tapped.isLocked && (tapped is ShapeElement || tapped is VectorPathElement)) {
+                    val isVert = latestToolMode == StudioToolMode.VERTICAL_AREA_TYPE_TOOL
+                    onAttachAreaType(tapped.id, isVert)
+                    gestureKind = WorkspaceGestureKind.ANCHOR_TAP_HANDLED
+                  } else if (tapped != null) {
+                    hitOnDown = tapped
                   }
                 }
                 latestToolMode.isAnchorEditTool -> {
@@ -801,9 +972,36 @@ fun DesignCanvasWorkspace(
                         primary.consume()
                       }
                     }
+                    WorkspaceGestureKind.WIDTH_PROFILE_DRAG -> {
+                      val elId = activeVectorElementId
+                      val el = latestElements.firstOrNull { it.id == elId } as? VectorPathElement
+                      if (elId != null && el != null) {
+                        val cx = el.x + el.width * 0.5f
+                        val cy = el.y + el.height * 0.5f
+                        val radNeg = Math.toRadians((-el.rotationDeg).toDouble())
+                        val cosR = cos(radNeg).toFloat()
+                        val sinR = sin(radNeg).toFloat()
+                        val localCurX = cx + ((artCurX - cx) * cosR - (artCurY - cy) * sinR) - el.x
+                        val localCurY = cy + ((artCurX - cx) * sinR + (artCurY - cy) * cosR) - el.y
+                        val distFromCenter =
+                          kotlin.math.hypot(localCurX - activeWidthCenterLocal.x, localCurY - activeWidthCenterLocal.y)
+                        val targetWidthPx = (distFromCenter * 2f).coerceIn(2f, 240f)
+                        val newPt = onApplyWidthToolAtPoint(elId, activeWidthT, targetWidthPx)
+                        if (newPt != null) liveResizeBadge = "${newPt.roundToInt()} pt"
+                        val centerArtX = cx + (((el.x + activeWidthCenterLocal.x) - cx) * cosR + ((el.y + activeWidthCenterLocal.y) - cy) * sinR)
+                        val centerArtY = cy + (-((el.x + activeWidthCenterLocal.x) - cx) * sinR + ((el.y + activeWidthCenterLocal.y) - cy) * cosR)
+                        val cScreen = Offset(curArtLeft + centerArtX * curScale, curArtTop + centerArtY * curScale)
+                        val halfArm = (targetWidthPx * 0.5f * curScale).coerceAtLeast(10f)
+                        val armDx = (activeWidthNormalLocal.x * cosR + activeWidthNormalLocal.y * sinR) * halfArm
+                        val armDy = (-activeWidthNormalLocal.x * sinR + activeWidthNormalLocal.y * cosR) * halfArm
+                        widthToolGuide = Triple(cScreen, cScreen + Offset(armDx, armDy), cScreen - Offset(armDx, armDy))
+                        primary.consume()
+                      }
+                    }
                     WorkspaceGestureKind.LIQUIFY_BRUSH -> {
                       val elId = activeVectorElementId
                       liquifyBrushScreenPos = primary.position
+                      liquifyActiveArtPos = Offset(artCurX, artCurY)
                       if (elId != null && delta != Offset.Zero) {
                         onApplyLiquifyBrush(
                           elId,
@@ -812,7 +1010,7 @@ fun DesignCanvasWorkspace(
                           artCurY,
                           delta.x / curScale,
                           delta.y / curScale,
-                          (liquifyRadiusPx / curScale).coerceAtLeast(24f),
+                          (latestLiquifyRadiusPx / curScale).coerceAtLeast(24f),
                         )
                         primary.consume()
                       }
@@ -1165,6 +1363,10 @@ fun DesignCanvasWorkspace(
               } finally {
                 isCanvasInteracting = false
                 liquifyBrushScreenPos = null
+                liquifyActiveElId = null
+                liquifyActiveArtPos = null
+                widthToolGuide = null
+                liveResizeBadge = null
               }
               // Gesture finished cleanly
               when (gestureKind) {
@@ -1182,6 +1384,7 @@ fun DesignCanvasWorkspace(
                     onToggleVectorNodeSmooth(elId, activeVectorNodeIdx)
                   }
                 }
+                WorkspaceGestureKind.WIDTH_PROFILE_DRAG,
                 WorkspaceGestureKind.LIQUIFY_BRUSH,
                 WorkspaceGestureKind.DIRECT_DRAG_NODE,
                 WorkspaceGestureKind.DIRECT_DRAG_HANDLE -> {
@@ -1310,7 +1513,7 @@ fun DesignCanvasWorkspace(
       val baseArtHdp =
         with(density) { (design.heightPx * baseScale).roundToInt().coerceAtLeast(1).toDp() }
       val artboardLayerMod =
-        if (hasBlendModes && !isCanvasInteracting) {
+        if (hasBlendModes) {
           Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         } else {
           Modifier
@@ -1333,48 +1536,77 @@ fun DesignCanvasWorkspace(
             .background(parseHexColor(design.activePage.backgroundColorHex, Color.White))
             .testTag("artboard_page_surface")
       ) {
-        ArtboardElementsLayer(
-          elements = design.activePage.elements,
-          scale = baseScale,
-          isInteracting = isCanvasInteracting,
-          modifier = Modifier.fillMaxSize(),
-        )
+        val hasCustomBlendModes =
+          remember(design.activePage.elements) {
+            design.activePage.elements.any {
+              it.isVisible && PhotoshopBlendEngine.isCustomPhotoshopMode(it.blendMode)
+            }
+          }
+        if (hasCustomBlendModes && !isCanvasInteracting) {
+          val context = LocalContext.current
+          val psPreviewBitmap by
+            produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+              initialValue = null,
+              key1 = design.activePage,
+              key2 = design.widthPx,
+              key3 = design.heightPx,
+            ) {
+              value =
+                withContext(Dispatchers.Default) {
+                  val maxDim = 768f
+                  val fit = min(maxDim / design.widthPx.coerceAtLeast(1), maxDim / design.heightPx.coerceAtLeast(1)).coerceAtMost(1f)
+                  val outW = (design.widthPx * fit).roundToInt().coerceAtLeast(1)
+                  val outH = (design.heightPx * fit).roundToInt().coerceAtLeast(1)
+                  ArtboardExportEngine.renderPageToBitmap(
+                    context = context,
+                    page = design.activePage,
+                    artboardWidth = design.widthPx,
+                    artboardHeight = design.heightPx,
+                    outputWidth = outW,
+                    outputHeight = outH,
+                  ).asImageBitmap()
+                }
+            }
+          val readyBmp = psPreviewBitmap
+          if (readyBmp != null) {
+            Image(
+              bitmap = readyBmp,
+              contentDescription = null,
+              contentScale = ContentScale.FillBounds,
+              modifier = Modifier.fillMaxSize(),
+            )
+          } else {
+            ArtboardElementsLayer(
+              elements = design.activePage.elements,
+              scale = baseScale,
+              isInteracting = isCanvasInteracting,
+              modifier = Modifier.fillMaxSize(),
+            )
+          }
+        } else {
+          ArtboardElementsLayer(
+            elements = design.activePage.elements,
+            scale = baseScale,
+            isInteracting = isCanvasInteracting,
+            modifier = Modifier.fillMaxSize(),
+          )
+        }
 
         // Live Ink Stroke while actively drawing (coordinates in baseScale inside GPU layer)
         if (liveStrokePoints.isNotEmpty() && activeBrush != null) {
           Canvas(modifier = Modifier.fillMaxSize()) {
             val baseColor = parseHexColor(brushColorHex, Color(0xFF111827))
-            val color =
-              if (activeBrush == BrushKind.HIGHLIGHTER) baseColor.copy(alpha = 0.42f) else baseColor
-            val mult =
-              when (activeBrush) {
-                BrushKind.PEN -> 1f
-                BrushKind.MARKER -> 1.8f
-                BrushKind.HIGHLIGHTER -> 3.0f
-              }
-            val strokeWidth = (brushStrokeWidthPx * mult * baseScale).coerceAtLeast(2f)
-            val cap =
-              if (activeBrush == BrushKind.HIGHLIGHTER) StrokeCap.Square else StrokeCap.Round
-            val path = Path()
-            val first = liveStrokePoints.first()
-            path.moveTo(first.x * baseScale, first.y * baseScale)
-            for (i in 1 until liveStrokePoints.size) {
-              val prev = liveStrokePoints[i - 1]
-              val curr = liveStrokePoints[i]
-              path.quadraticTo(
-                prev.x * baseScale,
-                prev.y * baseScale,
-                ((prev.x + curr.x) / 2f) * baseScale,
-                ((prev.y + curr.y) / 2f) * baseScale,
+            val pts = liveStrokePoints.map { Offset(it.x * baseScale, it.y * baseScale) }
+            with(com.example.ui.components.BrushStrokeRenderer) {
+              drawBrushStroke(
+                points = pts,
+                brushKind = activeBrush,
+                baseColor = baseColor,
+                strokeWidthPx = (brushStrokeWidthPx * baseScale).coerceAtLeast(2f),
+                nibAngleDeg = brushNibAngleDeg,
+                nibRoundnessPct = brushNibRoundnessPct,
               )
             }
-            val last = liveStrokePoints.last()
-            path.lineTo(last.x * baseScale, last.y * baseScale)
-            drawPath(
-              path = path,
-              color = color,
-              style = Stroke(width = strokeWidth, cap = cap, join = StrokeJoin.Round),
-            )
           }
         }
 
@@ -1523,7 +1755,7 @@ fun DesignCanvasWorkspace(
                 color = ElectricIndigo,
                 style =
                   Stroke(
-                    width = if (sel.isLocked) 1.5.dp.toPx() else 2.dp.toPx(),
+                    width = if (sel.isLocked) 1.2.dp.toPx() else 1.4.dp.toPx(),
                   ),
               )
             }
@@ -1563,8 +1795,8 @@ fun DesignCanvasWorkspace(
           }
         }
 
-        // Visual 8 Resize Handles (gestures handled seamlessly by stationary workspace Box)
-        if (selectedList.size == 1 && !selectedList.first().isLocked) {
+        // Visual 8 Resize Handles (hidden in Touch Type mode so only individual letter handles show)
+        if (selectedList.size == 1 && !selectedList.first().isLocked && activeToolMode != StudioToolMode.TOUCH_TYPE_TOOL) {
           val sel = selectedList.first()
           SelectionHandlesVisualOverlay(
             element = sel,
@@ -1572,6 +1804,68 @@ fun DesignCanvasWorkspace(
             screenTop = unionMinY,
             screenW = unionW,
             screenH = unionH,
+          )
+        }
+
+        // Subtle dashed path guide when a Type-on-a-Path TextElement is selected
+        val selectedPathText = selectedList.lastOrNull() as? TextElement
+        if (selectedPathText != null && selectedPathText.hasCustomPath && !selectedPathText.isTextBox) {
+          val pOffX = (selectedPathText.x * effectiveScale).roundToInt()
+          val pOffY = (selectedPathText.y * effectiveScale).roundToInt()
+          val pW = (((selectedPathText.x + selectedPathText.width) * effectiveScale).roundToInt() - pOffX).coerceAtLeast(1)
+          val pH = (((selectedPathText.y + selectedPathText.height) * effectiveScale).roundToInt() - pOffY).coerceAtLeast(1)
+          Box(
+            modifier =
+              Modifier.offset { IntOffset(artboardLeftPx + pOffX, artboardTopPx + pOffY) }
+                .size(width = with(density) { pW.toDp() }, height = with(density) { pH.toDp() })
+                .graphicsLayer { rotationZ = selectedPathText.rotationDeg }
+          ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              val pathD = selectedPathText.pathSvgD ?: return@Canvas
+              val guidePath =
+                com.example.model.TextPathAndTouchHelper.buildScaledAndroidPath(pathD, size.width, size.height)
+                  ?: return@Canvas
+              drawPath(
+                path = guidePath.asComposePath(),
+                color = ElectricIndigo.copy(alpha = 0.72f),
+                style = Stroke(width = 1.4.dp.toPx(), pathEffect = selectionDashEffect),
+              )
+            }
+          }
+        }
+
+        // Interactive Illustrator-style Touch Type per-letter overlay
+        if (activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL &&
+          selectedPathText != null &&
+          !selectedPathText.isLocked &&
+          !selectedPathText.hasCustomPath
+        ) {
+          TouchTypeCanvasOverlay(
+            element = selectedPathText,
+            selectedCharIndex = selectedTouchCharIndex,
+            artboardLeftPx = artboardLeftPx,
+            artboardTopPx = artboardTopPx,
+            effectiveScale = effectiveScale,
+            onSelectChar = onSelectTouchChar,
+            onBeginGesture = onBeginGesture,
+            onUpdateCharLive = onUpdateTouchCharLive,
+            onCommitGesture = onCommitTouchCharGesture,
+            onTapOutside = { screenPos ->
+              val other =
+                hitTestElement(
+                  elements = design.activePage.elements,
+                  tapViewport = screenPos,
+                  artboardLeft = artboardLeft,
+                  artboardTop = artboardTop,
+                  scale = effectiveScale,
+                )
+              if (other is TextElement) {
+                onSelectTouchChar(null)
+                onSelectElement(other.id, false)
+              } else {
+                onSelectTouchChar(null)
+              }
+            },
           )
         }
 
@@ -2058,42 +2352,18 @@ fun DesignCanvasWorkspace(
                   )
                 }
 
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .clickable {
-                        showFloatingMoreMenu = false
-                        onCreateComponent()
-                      }
-                      .padding(horizontal = 14.dp, vertical = 9.dp)
-                      .testTag("floating_more_create_component"),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  FloatingHexComponentIcon(
-                    tint = studioPalette.textPrimary,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Spacer(Modifier.width(12.dp))
-                  Text(
-                    text = "Create component",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    color = studioPalette.textPrimary,
-                    modifier = Modifier.weight(1f),
-                  )
-                  FloatingProCrownIcon(
-                    color = Color(0xFFFBBF24),
-                    modifier = Modifier.size(14.dp),
-                  )
-                }
-
+                val isGroupedSel =
+                  selectedListOverlay.any { it.groupId != null } &&
+                    selectedListOverlay.map { it.groupId }.distinct().size == 1
                 FloatingMoreMenuRow(
-                  icon = Icons.Outlined.AddComment,
-                  label = "Comment",
-                  shortcut = "Ctrl+Alt+N",
+                  icon = Icons.Outlined.GroupWork,
+                  label = if (isGroupedSel) "Ungroup" else "Group",
+                  shortcut = "Ctrl+G",
+                  enabled = isGroupedSel || selectedListOverlay.size >= 2,
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
-                    onOpenComment()
+                    onToggleGroup()
                   },
                 )
                 FloatingMoreMenuRow(
@@ -2106,63 +2376,6 @@ fun DesignCanvasWorkspace(
                     onToggleLock()
                   },
                 )
-                FloatingMoreMenuRow(
-                  icon = Icons.Rounded.Link,
-                  label = "Link",
-                  shortcut = "Ctrl+K",
-                  textColor = studioPalette.textPrimary,
-                  onClick = {
-                    showFloatingMoreMenu = false
-                    onOpenLinkDialog()
-                  },
-                )
-                FloatingMoreMenuRow(
-                  icon = Icons.Outlined.Schedule,
-                  label = "Show element timing",
-                  textColor = studioPalette.textPrimary,
-                  onClick = {
-                    showFloatingMoreMenu = false
-                    onOpenTimingDialog()
-                  },
-                )
-                FloatingMoreMenuRow(
-                  icon = Icons.Outlined.AccessibilityNew,
-                  label = "Alternative text",
-                  textColor = studioPalette.textPrimary,
-                  onClick = {
-                    showFloatingMoreMenu = false
-                    onOpenAltTextDialog()
-                  },
-                )
-
-                HorizontalDivider(
-                  color = Color(0xFFF1F5F9),
-                  modifier = Modifier.padding(vertical = 4.dp),
-                )
-
-                Row(
-                  modifier =
-                    Modifier.fillMaxWidth()
-                      .clickable {
-                        showFloatingMoreMenu = false
-                        onToggleQuickFlow()
-                      }
-                      .padding(horizontal = 14.dp, vertical = 9.dp)
-                      .testTag("floating_more_quick_flow"),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  FloatingQuickFlowIcon(
-                    tint = studioPalette.textPrimary,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Spacer(Modifier.width(12.dp))
-                  Text(
-                    text = if (isQuickFlowEnabled) "Disable Quick Flow" else "Enable Quick Flow",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
-                    color = studioPalette.textPrimary,
-                    modifier = Modifier.weight(1f),
-                  )
-                }
               }
             }
           }
@@ -2189,6 +2402,25 @@ fun DesignCanvasWorkspace(
           size = Size(w, h),
           style = Stroke(width = 2.dp.toPx(), pathEffect = selectionDashEffect),
         )
+      }
+    }
+
+    val widthGuide = widthToolGuide
+    if (widthGuide != null && activeToolMode == StudioToolMode.WIDTH_TOOL) {
+      val (cPos, leftPos, rightPos) = widthGuide
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        drawLine(
+          color = Color(0xFF4F46E5),
+          start = leftPos,
+          end = rightPos,
+          strokeWidth = 2.dp.toPx(),
+        )
+        drawCircle(color = Color.White, radius = 6.dp.toPx(), center = leftPos)
+        drawCircle(color = Color(0xFF4F46E5), radius = 6.dp.toPx(), center = leftPos, style = Stroke(width = 2.dp.toPx()))
+        drawCircle(color = Color.White, radius = 6.dp.toPx(), center = rightPos)
+        drawCircle(color = Color(0xFF4F46E5), radius = 6.dp.toPx(), center = rightPos, style = Stroke(width = 2.dp.toPx()))
+        drawCircle(color = Color(0xFF4F46E5), radius = 4.5.dp.toPx(), center = cPos)
+        drawCircle(color = Color.White, radius = 4.5.dp.toPx(), center = cPos, style = Stroke(width = 1.5.dp.toPx()))
       }
     }
 
@@ -2242,9 +2474,9 @@ private fun SelectionHandlesVisualOverlay(
   screenH: Float,
 ) {
   val density = LocalDensity.current
-  val cornerHalfPx = with(density) { 6.5.dp.toPx() }
-  val pillLongHalfPx = with(density) { 10.dp.toPx() }
-  val pillShortHalfPx = with(density) { 3.25.dp.toPx() }
+  val cornerHalfPx = with(density) { 4.dp.toPx() }
+  val pillLongHalfPx = with(density) { 8.5.dp.toPx() }
+  val pillShortHalfPx = with(density) { 2.75.dp.toPx() }
 
   Box(
     modifier =
@@ -2288,15 +2520,15 @@ private fun SelectionHandlesVisualOverlay(
 
       val wDp =
         when {
-          isCorner -> 13.dp
-          isHorizontalPill -> 20.dp
-          else -> 6.5.dp
+          isCorner -> 8.dp
+          isHorizontalPill -> 17.dp
+          else -> 5.5.dp
         }
       val hDp =
         when {
-          isCorner -> 13.dp
-          isHorizontalPill -> 6.5.dp
-          else -> 20.dp
+          isCorner -> 8.dp
+          isHorizontalPill -> 5.5.dp
+          else -> 17.dp
         }
       val halfW =
         when {
@@ -2316,10 +2548,10 @@ private fun SelectionHandlesVisualOverlay(
               IntOffset((pos.x - halfW).roundToInt(), (pos.y - halfH).roundToInt())
             }
             .size(width = wDp, height = hDp)
-            .shadow(2.dp, CircleShape)
+            .shadow(1.5.dp, CircleShape)
             .clip(CircleShape)
             .background(Color.White)
-            .border(1.2.dp, Color(0xFF94A3B8), CircleShape)
+            .border(1.1.dp, Color(0xFF94A3B8), CircleShape)
       )
     }
   }

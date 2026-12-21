@@ -116,7 +116,18 @@ sealed interface CatalogItem {
 
 object ElementsCatalog {
   val shapeItems: List<CatalogItem.ShapeItem> =
-    ShapeKind.entries.map { kind ->
+    listOf(
+      ShapeKind.RECTANGLE,
+      ShapeKind.ROUNDED_RECT,
+      ShapeKind.CIRCLE,
+      ShapeKind.POLYGON,
+      ShapeKind.STAR,
+      ShapeKind.LINE,
+      ShapeKind.ARC_LINE,
+      ShapeKind.SPIRAL_LINE,
+      ShapeKind.RECT_GRID,
+      ShapeKind.POLAR_GRID,
+    ).map { kind ->
       CatalogItem.ShapeItem(
         id = "shape_${kind.name.lowercase()}",
         title = kind.label,
