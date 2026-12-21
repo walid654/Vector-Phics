@@ -14,9 +14,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -91,15 +93,67 @@ import com.example.model.parseHexColor
 import com.example.ui.theme.StudioSwatchHexes
 import kotlin.math.roundToInt
 
-// Exact neo-brutalist editor tokens from HTML :root
-internal val NeoEdYellow = Color(0xFFFFD21F)
-internal val NeoEdPink = Color(0xFFFF4F7B)
-internal val NeoEdPurple = Color(0xFF7B61FF)
-internal val NeoEdWhite = Color(0xFFFFFFFF)
-internal val NeoEdBlack = Color(0xFF000000)
-internal val NeoEdMuted = Color(0xFF555555)
-internal val NeoEdMutedLight = Color(0xFF444444)
-internal val NeoEdDash = Color(0xFFCCCCCC)
+// ===== RETRO THEME (exact match to approved HTML Editor design) =====
+internal val SoftCanvasBg = Color(0xFFE6E4DF) // .phone background
+internal val RetroPanelTop = Color(0xFFF2F1ED)
+internal val RetroPanelBottom = Color(0xFFE8E6E1)
+internal val RetroPanelBrush = Brush.verticalGradient(listOf(RetroPanelTop, RetroPanelBottom))
+internal val RetroPanelRing = Color(0xFFD3D0C8)
+internal val RetroBtnTop = Color(0xFFFBFAF7)
+internal val RetroBtnBottom = Color(0xFFE9E7E1)
+internal val RetroBtnBrush = Brush.verticalGradient(listOf(RetroBtnTop, RetroBtnBottom))
+internal val RetroBtnInk = Color(0xFF3A342A)
+internal val RetroActiveTop = Color(0xFFFFE08A)
+internal val RetroActiveBottom = Color(0xFFF5B83A)
+internal val RetroActiveBrush = Brush.verticalGradient(listOf(RetroActiveTop, RetroActiveBottom))
+internal val RetroActiveInk = Color(0xFF4A3000)
+internal val RetroHiTop = Color(0xFFFFF0C2)
+internal val RetroHiBottom = Color(0xFFF5C969)
+internal val RetroHiBrush = Brush.verticalGradient(listOf(RetroHiTop, RetroHiBottom))
+internal val RetroPuTop = Color(0xFFFFB347)
+internal val RetroPuBottom = Color(0xFFF08A1C)
+internal val RetroPuBrush = Brush.verticalGradient(listOf(RetroPuTop, RetroPuBottom))
+internal val RetroPuInk = Color(0xFF3A2000)
+internal val RetroPuEdge = Color(0xFFB85F0C)
+internal val RetroWell = Color(0xFFE0DED8)
+internal val RetroLabel = Color(0xFF857F73)
+internal val RetroHeading = Color(0xFF6F6A60)
+internal val RetroGrab = Color(0xFFB9B5AA)
+internal val RetroSwatchBorder = Color(0xFF7D776B)
+internal val RetroFocusAmber = Color(0xFFF5A623)
+internal val RetroYellowShape = Color(0xFFFFD21F)
+internal val RetroShadowPanel = Color(0x333C372D) // rgba(60,55,45,.20)
+internal val RetroShadowPanelStrong = Color(0x403C372D) // rgba(60,55,45,.25)
+internal val RetroShadowBtn = Color(0x38000000) // rgba(0,0,0,.22)
+internal val RetroShadowInsetAmber = Color(0x59784600) // rgba(120,70,0,.35)
+internal val RetroSlashRed = Color(0xFFEE1111)
+
+// Semantic aliases kept compatible with other editor files
+internal val SoftSurface = RetroPanelTop
+internal val SoftSurfaceBright = RetroBtnTop
+internal val SoftWell = RetroWell
+internal val SoftHairline = RetroPanelRing
+internal val SoftHighlight = Color(0xE6FFFFFF)
+internal val SoftShadowDark = RetroShadowPanel
+internal val SoftShadowAmber = RetroShadowInsetAmber
+internal val SoftAmberTop = RetroActiveTop
+internal val SoftAmberBottom = RetroActiveBottom
+internal val SoftAmberBrush = RetroActiveBrush
+internal val SoftAmber = RetroActiveBottom
+internal val SoftCrimson = RetroHiBottom
+internal val SoftInk = RetroBtnInk
+internal val SoftActiveDark = RetroActiveInk
+internal val SoftMuted = RetroLabel
+
+// Mapped legacy aliases
+internal val NeoEdYellow = RetroActiveBottom
+internal val NeoEdPink = RetroHiBottom
+internal val NeoEdPurple = RetroPuBottom
+internal val NeoEdWhite = RetroPanelTop
+internal val NeoEdBlack = RetroBtnInk
+internal val NeoEdMuted = RetroLabel
+internal val NeoEdMutedLight = RetroHeading
+internal val NeoEdDash = RetroPanelRing
 
 internal val NeoEdSpaceGrotesk =
   FontFamily(
@@ -107,6 +161,14 @@ internal val NeoEdSpaceGrotesk =
     Font(R.font.space_grotesk, FontWeight.Medium),
     Font(R.font.space_grotesk, FontWeight.SemiBold),
     Font(R.font.space_grotesk, FontWeight.Bold),
+  )
+
+internal val NeoEdSpaceMono =
+  FontFamily(
+    Font(R.font.space_mono, FontWeight.Normal),
+    Font(R.font.space_mono, FontWeight.Medium),
+    Font(R.font.space_mono, FontWeight.SemiBold),
+    Font(R.font.space_mono, FontWeight.Bold),
   )
 
 @Composable
@@ -124,23 +186,123 @@ internal fun rememberEditorPrefersReducedMotion(): Boolean {
   }
 }
 
+/**
+ * Soft retro ambient drop shadow matching CSS box-shadow: 0 10px 22px rgba(60,55,45,.20).
+ */
 internal fun Modifier.neoEdHardShadow(
   offsetX: Dp = 0.dp,
   offsetY: Dp = 4.dp,
-  cornerRadius: Dp = 12.dp,
-  color: Color = NeoEdBlack,
+  cornerRadius: Dp = 10.dp,
+  color: Color = RetroShadowPanel,
 ): Modifier =
   this.drawBehind {
     val ox = offsetX.toPx()
     val oy = offsetY.toPx()
     val cr = cornerRadius.toPx()
+    val isAmberTint = color == SoftAmber || color == SoftAmberBottom || color == RetroPuBottom
+    val baseShadow =
+      when {
+        isAmberTint -> Color(0x38000000)
+        color == SoftInk || color == Color.Black -> RetroShadowBtn
+        else -> color.copy(alpha = color.alpha.coerceAtMost(0.28f))
+      }
+    val expand1 = (oy * 0.45f).coerceAtLeast(1.dp.toPx())
+    val expand2 = (oy * 0.85f).coerceAtLeast(2.dp.toPx())
     drawRoundRect(
-      color = color,
-      topLeft = Offset(ox, oy),
+      color = baseShadow.copy(alpha = baseShadow.alpha * 0.35f),
+      topLeft = Offset(ox - expand2 * 0.5f, oy * 0.7f),
+      size = androidx.compose.ui.geometry.Size(size.width + expand2, size.height + expand1 * 0.9f),
+      cornerRadius = CornerRadius(cr + expand2 * 0.4f, cr + expand2 * 0.4f),
+    )
+    drawRoundRect(
+      color = baseShadow.copy(alpha = baseShadow.alpha * 0.75f),
+      topLeft = Offset(ox, oy * 0.55f),
       size = size,
       cornerRadius = CornerRadius(cr, cr),
     )
   }
+
+/**
+ * Smooth, multi-layered diffused ambient drop shadow matching CSS box-shadow without hard edges.
+ */
+internal fun Modifier.softDiffusedShadow(
+  offsetX: Dp = 0.dp,
+  offsetY: Dp = 7.dp,
+  blurRadius: Dp = 20.dp,
+  cornerRadius: Dp = 0.dp,
+  color: Color = Color(0xFF3C3426),
+  peakAlpha: Float = 0.22f,
+  layers: Int = 18,
+): Modifier =
+  this.drawBehind {
+    val ox = offsetX.toPx()
+    val oy = offsetY.toPx()
+    val maxBlur = blurRadius.toPx()
+    val baseCr = cornerRadius.toPx()
+    val steps = layers.coerceAtLeast(1)
+    // Scale layer alpha so cumulative composited opacity smoothly hits ~peakAlpha at the edge.
+    val stepNorm = peakAlpha * 0.16f
+    for (i in 0 until steps) {
+      val t = i.toFloat() / (steps - 1).coerceAtLeast(1).toFloat()
+      val spread = (1f - t) * maxBlur
+      val alpha = (t * t * stepNorm).coerceIn(0f, 1f)
+      if (alpha <= 0.0005f) continue
+      val cr = baseCr + spread * 0.62f
+      drawRoundRect(
+        color = color.copy(alpha = alpha),
+        topLeft = Offset(ox - spread, oy - spread * 0.85f),
+        size = androidx.compose.ui.geometry.Size(size.width + spread * 2f, size.height + spread * 2f),
+        cornerRadius = CornerRadius(cr, cr),
+      )
+    }
+  }
+
+internal fun Modifier.softRaisedCard(
+  cornerRadius: Dp = 20.dp,
+  surfaceColor: Color = RetroPanelTop,
+  borderColor: Color = RetroPanelRing,
+  shadowOffsetY: Dp = 10.dp,
+): Modifier =
+  this
+    .neoEdHardShadow(offsetY = shadowOffsetY, cornerRadius = cornerRadius, color = RetroShadowPanel)
+    .background(RetroPanelBrush, RoundedCornerShape(cornerRadius))
+    .drawBehind {
+      val cr = cornerRadius.toPx()
+      // Subtle top white inner highlight: 0 1px 0 #fff inset
+      drawLine(
+        color = Color(0xE6FFFFFF),
+        start = Offset(cr * 0.6f, 1.dp.toPx()),
+        end = Offset(size.width - cr * 0.6f, 1.dp.toPx()),
+        strokeWidth = 1.dp.toPx(),
+        cap = StrokeCap.Round,
+      )
+    }
+    .border(1.dp, borderColor, RoundedCornerShape(cornerRadius))
+
+internal fun Modifier.softWellSurface(
+  cornerRadius: Dp = 10.dp,
+  wellColor: Color = RetroWell,
+): Modifier =
+  this
+    .background(wellColor, RoundedCornerShape(cornerRadius))
+    .drawBehind {
+      val cr = cornerRadius.toPx()
+      // Inset top shadow + bottom 1px white highlight
+      drawLine(
+        color = Color(0x33000000),
+        start = Offset(cr * 0.4f, 1.dp.toPx()),
+        end = Offset(size.width - cr * 0.4f, 1.dp.toPx()),
+        strokeWidth = 1.5.dp.toPx(),
+        cap = StrokeCap.Round,
+      )
+      drawLine(
+        color = Color(0xCCFFFFFF),
+        start = Offset(cr * 0.4f, size.height - 0.5.dp.toPx()),
+        end = Offset(size.width - cr * 0.4f, size.height - 0.5.dp.toPx()),
+        strokeWidth = 1.dp.toPx(),
+        cap = StrokeCap.Round,
+      )
+    }
 
 internal enum class EditorTopMenu(val label: String, val items: List<EditorMenuItem>) {
   HOME(
@@ -216,16 +378,17 @@ internal data class EditorMenuItem(
 )
 
 /**
- * Pressable neo-brutalist button: moves down 3dp and shrinks shadow to 1dp, then springs back.
+ * Pressable Retro Theme button: ivory raised gradient (#fbfaf7 -> #e9e7e1),
+ * amber gradient (#ffe08a -> #f5b83a) when active, orange gradient (#ffb347 -> #f08a1c) for primary CTAs.
  */
 @Composable
 internal fun NeoEdButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
-  backgroundColor: Color = NeoEdWhite,
-  borderColor: Color = NeoEdBlack,
-  cornerRadius: Dp = 12.dp,
-  shadowHeight: Dp = 4.dp,
+  backgroundColor: Color = RetroBtnTop,
+  borderColor: Color = Color.Transparent,
+  cornerRadius: Dp = 10.dp,
+  shadowHeight: Dp = 2.dp,
   enabled: Boolean = true,
   prefersReducedMotion: Boolean = false,
   content: @Composable () -> Unit,
@@ -233,38 +396,77 @@ internal fun NeoEdButton(
   val interaction = remember { MutableInteractionSource() }
   val pressed by interaction.collectIsPressedAsState()
 
-  val shiftY by animateDpAsState(
-    targetValue = if (pressed && enabled && shadowHeight > 0.dp) 3.dp else 0.dp,
-    animationSpec =
-      if (prefersReducedMotion) snap()
-      else spring(dampingRatio = 0.65f, stiffness = 700f),
-    label = "btn_press_shift",
-  )
-  val currentShadow by animateDpAsState(
-    targetValue =
-      if (shadowHeight <= 0.dp) 0.dp
-      else if (pressed && enabled) 1.dp
-      else shadowHeight,
-    animationSpec =
-      if (prefersReducedMotion) snap()
-      else spring(dampingRatio = 0.65f, stiffness = 700f),
-    label = "btn_press_shadow",
-  )
+  val isActiveAmber = backgroundColor == RetroActiveBottom || backgroundColor == SoftAmber || backgroundColor == NeoEdYellow
+  val isHighlightHi = backgroundColor == RetroHiBottom
+  val isOrangePu = backgroundColor == RetroPuBottom || backgroundColor == NeoEdPurple
+  val isDark = backgroundColor == Color(0xFF141413)
+  val isSpecial = isActiveAmber || isHighlightHi || isOrangePu || isDark
+
+  val shape = RoundedCornerShape(cornerRadius)
+  val bgBrush =
+    when {
+      isOrangePu -> RetroPuBrush
+      isHighlightHi -> RetroHiBrush
+      isActiveAmber -> RetroActiveBrush
+      isDark -> Brush.verticalGradient(listOf(backgroundColor, backgroundColor))
+      backgroundColor == RetroBtnTop || backgroundColor == SoftSurfaceBright || backgroundColor == RetroPanelTop || backgroundColor == Color.White -> RetroBtnBrush
+      else -> Brush.verticalGradient(listOf(backgroundColor, backgroundColor))
+    }
+
+  val showPressedInset = pressed && enabled
+  val drawShadow = shadowHeight > 0.dp && !showPressedInset && !isActiveAmber
 
   Box(
     modifier =
       modifier
-        .offset(y = shiftY)
         .then(
-          if (currentShadow > 0.dp) {
-            Modifier.neoEdHardShadow(offsetY = currentShadow, cornerRadius = cornerRadius, color = NeoEdBlack)
+          if (drawShadow) {
+            Modifier.neoEdHardShadow(offsetY = shadowHeight, cornerRadius = cornerRadius, color = RetroShadowBtn)
           } else {
             Modifier
           }
         )
-        .background(backgroundColor, RoundedCornerShape(cornerRadius))
-        .border(2.5.dp, borderColor, RoundedCornerShape(cornerRadius))
-        .clip(RoundedCornerShape(cornerRadius))
+        .background(bgBrush, shape)
+        .drawBehind {
+          val cr = cornerRadius.toPx()
+          if (showPressedInset || isActiveAmber) {
+            // Inset top shadow matching CSS: inset 0 2px 4px rgba(120,70,0,.35) / rgba(0,0,0,.25)
+            val tint = if (isActiveAmber) RetroShadowInsetAmber else Color(0x40000000)
+            drawLine(
+              color = tint,
+              start = Offset(cr * 0.45f, 1.dp.toPx()),
+              end = Offset(size.width - cr * 0.45f, 1.dp.toPx()),
+              strokeWidth = 2.dp.toPx(),
+              cap = StrokeCap.Round,
+            )
+          } else if (!isSpecial || isHighlightHi || isOrangePu) {
+            // Top 1px white highlight: 0 1px 0 #fff inset
+            drawLine(
+              color = Color(0xCCFFFFFF),
+              start = Offset(cr * 0.5f, 0.8.dp.toPx()),
+              end = Offset(size.width - cr * 0.5f, 0.8.dp.toPx()),
+              strokeWidth = 1.dp.toPx(),
+              cap = StrokeCap.Round,
+            )
+          }
+          if (isOrangePu && shadowHeight >= 4.dp && !showPressedInset) {
+            // 3D bottom lip #b85f0c for .go buttons
+            drawRoundRect(
+              color = RetroPuEdge,
+              topLeft = Offset(0f, size.height - 3.dp.toPx()),
+              size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx()),
+              cornerRadius = CornerRadius(cr, cr),
+            )
+          }
+        }
+        .then(
+          if (borderColor != Color.Transparent && borderColor != NeoEdBlack && borderColor != SoftHairline && borderColor != SoftHighlight) {
+            Modifier.border(1.dp, borderColor, shape)
+          } else {
+            Modifier
+          }
+        )
+        .clip(shape)
         .clickable(
           interactionSource = interaction,
           indication = null,
@@ -279,7 +481,8 @@ internal fun NeoEdButton(
 }
 
 /**
- * Floating neo-brutalist top box: row 1 = title + undo/redo, row 2 = Home | File | Edit | Object | Effect.
+ * Floating Retro Theme top bar: row 1 = inset file name field + undo/redo,
+ * row 2 = ivory raised Home | File | Edit | Object | Effect tabs (amber gradient when active).
  */
 @Composable
 internal fun NeoEditorTopBox(
@@ -298,47 +501,53 @@ internal fun NeoEditorTopBox(
     modifier =
       modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp)
-        .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 18.dp, color = NeoEdBlack)
-        .background(NeoEdWhite, RoundedCornerShape(18.dp))
-        .border(2.5.dp, NeoEdBlack, RoundedCornerShape(18.dp))
-        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 10.dp)
+        .padding(horizontal = 10.dp)
+        .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 10.dp)
+        .padding(8.dp)
         .testTag("editor_top_box"),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Text(
-        text = title.ifBlank { "Custom Artboard" },
-        fontFamily = NeoEdSpaceGrotesk,
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp,
-        color = NeoEdBlack,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+      Box(
         modifier =
           Modifier.weight(1f)
+            .softWellSurface(cornerRadius = 10.dp, wellColor = RetroWell)
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onTitleClick)
-            .padding(end = 8.dp, top = 2.dp, bottom = 2.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("editor_title_text"),
-      )
+        contentAlignment = Alignment.CenterStart,
+      ) {
+        Text(
+          text = title.ifBlank { "Untitled-1" },
+          fontFamily = NeoEdSpaceMono,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp,
+          color = RetroBtnInk,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         NeoEdButton(
           onClick = onUndo,
           enabled = canUndo,
-          cornerRadius = 9.dp,
-          shadowHeight = 0.dp,
+          backgroundColor = RetroBtnTop,
+          cornerRadius = 10.dp,
+          shadowHeight = 2.dp,
           prefersReducedMotion = prefersReducedMotion,
           modifier =
-            Modifier.size(34.dp)
+            Modifier.minimumInteractiveComponentSize()
+              .size(32.dp)
               .graphicsLayer { alpha = if (canUndo) 1f else 0.35f }
               .semantics { contentDescription = "Undo" }
               .testTag("editor_undo_button"),
         ) {
-          Canvas(modifier = Modifier.size(16.dp)) {
+          Canvas(modifier = Modifier.size(17.dp)) {
             val sx = size.width / 24f
             val sy = size.height / 24f
             val arrow = Path().apply {
@@ -352,25 +561,27 @@ internal fun NeoEditorTopBox(
               cubicTo(17.3f * sx, 12f * sy, 20f * sx, 14.7f * sy, 20f * sx, 18f * sy)
               lineTo(20f * sx, 20f * sy)
             }
-            val st = Stroke(width = 2.5f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(arrow, NeoEdBlack, style = st)
-            drawPath(curve, NeoEdBlack, style = st)
+            val st = Stroke(width = 2.6f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawPath(arrow, Color.Black, style = st)
+            drawPath(curve, Color.Black, style = st)
           }
         }
 
         NeoEdButton(
           onClick = onRedo,
           enabled = canRedo,
-          cornerRadius = 9.dp,
-          shadowHeight = 0.dp,
+          backgroundColor = RetroBtnTop,
+          cornerRadius = 10.dp,
+          shadowHeight = 2.dp,
           prefersReducedMotion = prefersReducedMotion,
           modifier =
-            Modifier.size(34.dp)
+            Modifier.minimumInteractiveComponentSize()
+              .size(32.dp)
               .graphicsLayer { alpha = if (canRedo) 1f else 0.35f }
               .semantics { contentDescription = "Redo" }
               .testTag("editor_redo_button"),
         ) {
-          Canvas(modifier = Modifier.size(16.dp)) {
+          Canvas(modifier = Modifier.size(17.dp)) {
             val sx = size.width / 24f
             val sy = size.height / 24f
             val arrow = Path().apply {
@@ -384,9 +595,9 @@ internal fun NeoEditorTopBox(
               cubicTo(6.7f * sx, 12f * sy, 4f * sx, 14.7f * sy, 4f * sx, 18f * sy)
               lineTo(4f * sx, 20f * sy)
             }
-            val st = Stroke(width = 2.5f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            drawPath(arrow, NeoEdBlack, style = st)
-            drawPath(curve, NeoEdBlack, style = st)
+            val st = Stroke(width = 2.6f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawPath(arrow, Color.Black, style = st)
+            drawPath(curve, Color.Black, style = st)
           }
         }
       }
@@ -395,27 +606,28 @@ internal fun NeoEditorTopBox(
     Spacer(Modifier.height(8.dp))
 
     Row(
-      modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
-      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       EditorTopMenu.entries.forEach { menu ->
         val isOn = activeMenu == menu
         NeoEdButton(
           onClick = { onToggleMenu(menu) },
-          backgroundColor = if (isOn) NeoEdBlack else NeoEdYellow,
+          backgroundColor = if (isOn) RetroActiveBottom else RetroBtnTop,
           cornerRadius = 10.dp,
-          shadowHeight = 3.dp,
+          shadowHeight = if (isOn) 0.dp else 2.dp,
           prefersReducedMotion = prefersReducedMotion,
           modifier =
             Modifier.weight(1f)
               .testTag("editor_menu_tab_${menu.name.lowercase()}"),
         ) {
           Text(
-            text = menu.label,
-            fontFamily = NeoEdSpaceGrotesk,
+            text = menu.label.uppercase(),
+            fontFamily = NeoEdSpaceMono,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            color = if (isOn) NeoEdYellow else NeoEdBlack,
+            fontSize = 10.5.sp,
+            letterSpacing = 0.3.sp,
+            color = if (isOn) RetroActiveInk else RetroBtnInk,
             maxLines = 1,
             modifier = Modifier.padding(horizontal = 2.dp, vertical = 7.dp),
           )
@@ -426,7 +638,7 @@ internal fun NeoEditorTopBox(
 }
 
 /**
- * 3-column menu options panel below the top box.
+ * 3-column menu options panel below the top box (.pan).
  */
 @Composable
 internal fun NeoEditorMenuPanel(
@@ -451,15 +663,13 @@ internal fun NeoEditorMenuPanel(
         transformOrigin = TransformOrigin(0.5f, 0f),
         animationSpec = tween(120),
       ),
-    modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+    modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
   ) {
     val menu = activeMenu ?: return@AnimatedVisibility
     Column(
       modifier =
         Modifier.fillMaxWidth()
-          .neoEdHardShadow(offsetY = 6.dp, cornerRadius = 16.dp, color = NeoEdBlack)
-          .background(NeoEdWhite, RoundedCornerShape(16.dp))
-          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
+          .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 10.dp)
           .padding(10.dp)
           .testTag("editor_menu_panel"),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -472,30 +682,31 @@ internal fun NeoEditorMenuPanel(
           row.forEach { item ->
             val bg =
               when (item.accent) {
-                EditorMenuAccent.PINK -> NeoEdPink
-                EditorMenuAccent.PURPLE -> NeoEdPurple
-                EditorMenuAccent.DEFAULT -> NeoEdWhite
+                EditorMenuAccent.PINK -> RetroHiBottom
+                EditorMenuAccent.PURPLE -> RetroPuBottom
+                EditorMenuAccent.DEFAULT -> RetroBtnTop
               }
-            val fg = if (item.accent == EditorMenuAccent.PURPLE) NeoEdWhite else NeoEdBlack
+            val fg = if (item.accent == EditorMenuAccent.PURPLE) RetroPuInk else RetroBtnInk
             NeoEdButton(
               onClick = { onSelectItem(menu, item.label) },
               backgroundColor = bg,
-              cornerRadius = 12.dp,
-              shadowHeight = 3.dp,
+              cornerRadius = 10.dp,
+              shadowHeight = 2.dp,
               prefersReducedMotion = prefersReducedMotion,
               modifier =
                 Modifier.weight(1f)
                   .testTag("editor_menu_item_${item.label.lowercase().replace(' ', '_')}"),
             ) {
               Text(
-                text = item.label,
-                fontFamily = NeoEdSpaceGrotesk,
+                text = item.label.uppercase(),
+                fontFamily = NeoEdSpaceMono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 11.sp,
+                letterSpacing = 0.3.sp,
                 color = fg,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 11.dp),
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
               )
             }
           }
@@ -520,16 +731,15 @@ private val NEO_UNIFIED_STRIP_TOOLS = listOf(
   NeoTrayTool("Shape", StudioToolMode.SHAPE_TOOL),
   NeoTrayTool("Brush", StudioToolMode.PAINT_BRUSH),
   NeoTrayTool("Rotate", StudioToolMode.ROTATE_TOOL),
-  NeoTrayTool("Warp", StudioToolMode.WIDTH_TOOL),
+  NeoTrayTool("Warp", StudioToolMode.WARP_TOOL),
   NeoTrayTool("Builder", StudioToolMode.SHAPE_BUILDER),
   NeoTrayTool("Gradient", StudioToolMode.GRADIENT_TOOL),
   NeoTrayTool("Dropper", StudioToolMode.EYEDROPPER),
 )
 
 /**
- * Unified horizontal scrollable bottom tool bar matching image_813880c9.png.
- * Replaces the old Tools | Text dock and tray with all 10 tools in a single scrollable bar,
- * with Direct Selection nested inside the Select slot.
+ * Unified horizontal scrollable bottom tool bar matching the exact HTML Retro Theme (.tools):
+ * Select, Pen, Type, Shape, Brush, Rotate, Warp, Builder, Gradient, Dropper.
  */
 @Composable
 internal fun NeoEditorBottomToolStrip(
@@ -550,22 +760,13 @@ internal fun NeoEditorBottomToolStrip(
   modifier: Modifier = Modifier,
 ) {
   val activeToolMode = uiState.activeToolMode
-  val primaryEl = uiState.primarySelected
-  val activeWidthDp =
-    when (primaryEl) {
-      is ShapeElement -> primaryEl.strokeWidthDp
-      is VectorPathElement -> primaryEl.strokeWidthDp
-      is DrawStrokeElement -> (primaryEl.strokeWidthPx / 2f).coerceIn(1f, 48f)
-      is VectorIconElement -> (primaryEl.strokeWidthScale * 4f).coerceIn(1f, 48f)
-      else -> uiState.brushStrokeWidthPx
-    }
 
   Column(
-    modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
+    modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
     horizontalAlignment = Alignment.Start,
   ) {
-    // Grouped tool flyout popover (Select, Pen, Type, Shape+Line, Rotate+Reflect, Warp+Width)
+    // Grouped tool flyout popover (.fp)
     NeoToolFlyoutPopover(
       activeFlyout = activeToolFlyout,
       activeToolMode = activeToolMode,
@@ -576,192 +777,12 @@ internal fun NeoEditorBottomToolStrip(
       onDismiss = { onChangeToolFlyout(null) },
     )
 
-    // Mobile Width Tool Options Bar (Stroke pt + local variable-width profile presets)
-    if (activeToolFlyout == null && activeToolMode == StudioToolMode.WIDTH_TOOL) {
-      Column(
-        modifier =
-          Modifier.fillMaxWidth()
-            .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 16.dp, color = NeoEdBlack)
-            .background(NeoEdWhite, RoundedCornerShape(16.dp))
-            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          Text(
-            text = "Width ${activeWidthDp.roundToInt()} pt",
-            fontFamily = NeoEdSpaceGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            color = NeoEdBlack,
-          )
-          Slider(
-            value = activeWidthDp.coerceIn(0f, 48f),
-            onValueChange = onSetElementStrokeWidth,
-            valueRange = 0f..48f,
-            colors = SliderDefaults.colors(
-              thumbColor = NeoEdYellow,
-              activeTrackColor = NeoEdPurple,
-              inactiveTrackColor = Color(0xFFE5E5E5),
-            ),
-            modifier = Modifier.weight(1f).height(24.dp),
-          )
-          Surface(
-            onClick = { onSelectTool(StudioToolMode.SELECT) },
-            shape = RoundedCornerShape(999.dp),
-            color = NeoEdBlack,
-            modifier = Modifier.minimumInteractiveComponentSize(),
-          ) {
-            Text(
-              text = "Done",
-              fontFamily = NeoEdSpaceGrotesk,
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.sp,
-              color = NeoEdWhite,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-          }
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          listOf("Reset", "Taper", "Wedge", "Wave").forEach { preset ->
-            Surface(
-              onClick = { onApplyWidthProfilePreset(preset) },
-              shape = RoundedCornerShape(10.dp),
-              color = if (preset == "Reset") Color(0xFFF3F4F6) else NeoEdYellow.copy(alpha = 0.35f),
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .border(1.5.dp, NeoEdBlack, RoundedCornerShape(10.dp))
-                  .testTag("width_preset_${preset.lowercase()}"),
-            ) {
-              Text(
-                text = preset,
-                fontFamily = NeoEdSpaceGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = NeoEdBlack,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-              )
-            }
-          }
-        }
-      }
-    }
-
-    // Mobile Warp/Liquify Tool Options Bar (Size, Intensity, Detail — mobile equivalent of Illustrator Tool Options)
-    if (activeToolFlyout == null && activeToolMode.isLiquifyTool) {
-      Column(
-        modifier =
-          Modifier.fillMaxWidth()
-            .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 16.dp, color = NeoEdBlack)
-            .background(NeoEdWhite, RoundedCornerShape(16.dp))
-            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = "${activeToolMode.label} Options",
-            fontFamily = NeoEdSpaceGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
-            color = NeoEdBlack,
-          )
-          Surface(
-            onClick = { onSelectTool(StudioToolMode.SELECT) },
-            shape = RoundedCornerShape(999.dp),
-            color = NeoEdBlack,
-            modifier = Modifier.minimumInteractiveComponentSize(),
-          ) {
-            Text(
-              text = "Done",
-              fontFamily = NeoEdSpaceGrotesk,
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.sp,
-              color = NeoEdWhite,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-          }
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = "Size ${uiState.liquifyBrushSizeDp.roundToInt()}",
-            fontFamily = NeoEdSpaceGrotesk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            color = NeoEdBlack,
-            modifier = Modifier.width(52.dp),
-          )
-          Slider(
-            value = uiState.liquifyBrushSizeDp,
-            onValueChange = onSetLiquifyBrushSize,
-            valueRange = 16f..110f,
-            colors = SliderDefaults.colors(thumbColor = NeoEdYellow, activeTrackColor = NeoEdPurple, inactiveTrackColor = Color(0xFFE5E5E5)),
-            modifier = Modifier.weight(1f).height(22.dp),
-          )
-          Text(
-            text = "Power ${uiState.liquifyIntensityPct.roundToInt()}%",
-            fontFamily = NeoEdSpaceGrotesk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            color = NeoEdBlack,
-            modifier = Modifier.width(66.dp),
-          )
-          Slider(
-            value = uiState.liquifyIntensityPct,
-            onValueChange = onSetLiquifyIntensity,
-            valueRange = 10f..100f,
-            colors = SliderDefaults.colors(thumbColor = NeoEdYellow, activeTrackColor = NeoEdPurple, inactiveTrackColor = Color(0xFFE5E5E5)),
-            modifier = Modifier.weight(1f).height(22.dp),
-          )
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = "Detail ${uiState.liquifyDetailLevel.roundToInt()}",
-            fontFamily = NeoEdSpaceGrotesk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 11.sp,
-            color = NeoEdBlack,
-            modifier = Modifier.width(52.dp),
-          )
-          Slider(
-            value = uiState.liquifyDetailLevel,
-            onValueChange = onSetLiquifyDetail,
-            valueRange = 1f..10f,
-            colors = SliderDefaults.colors(thumbColor = NeoEdYellow, activeTrackColor = NeoEdPurple, inactiveTrackColor = Color(0xFFE5E5E5)),
-            modifier = Modifier.weight(1f).height(22.dp),
-          )
-        }
-      }
-    }
-
     // Optional Fill swatch strip above scrollable tool bar
     if (activeToolFlyout == null && activeToolMode == StudioToolMode.FILL_TOOL) {
       Row(
         modifier =
           Modifier.fillMaxWidth()
-            .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 16.dp, color = NeoEdBlack)
-            .background(NeoEdWhite, RoundedCornerShape(16.dp))
-            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(16.dp))
+            .softRaisedCard(cornerRadius = 18.dp, shadowOffsetY = 6.dp)
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -773,12 +794,12 @@ internal fun NeoEditorBottomToolStrip(
             modifier =
               Modifier.minimumInteractiveComponentSize()
                 .size(26.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(6.dp))
                 .background(parseHexColor(hex))
                 .border(
-                  width = if (sel) 3.dp else 2.dp,
-                  color = if (sel) NeoEdPurple else NeoEdBlack,
-                  shape = CircleShape,
+                  width = if (sel) 2.5.dp else 2.dp,
+                  color = if (sel) RetroFocusAmber else RetroSwatchBorder,
+                  shape = RoundedCornerShape(6.dp),
                 )
                 .clickable { onSetBrushColor(hex) },
           )
@@ -786,16 +807,14 @@ internal fun NeoEditorBottomToolStrip(
       }
     }
 
-    // Horizontal scrollable neo-brutalist pill container
+    // Horizontal scrollable Retro Theme pill container (.tools)
     LazyRow(
       modifier =
         Modifier.fillMaxWidth()
-          .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
-          .background(NeoEdWhite, RoundedCornerShape(20.dp))
-          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp))
-          .padding(6.dp)
+          .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 10.dp)
+          .padding(8.dp)
           .testTag("editor_bottom_dock"),
-      contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 5.dp),
+      contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -807,10 +826,9 @@ internal fun NeoEditorBottomToolStrip(
             StudioToolMode.TEXT_TOOL -> EditorToolFlyout.TYPE
             StudioToolMode.SHAPE_TOOL -> EditorToolFlyout.SHAPE
             StudioToolMode.ROTATE_TOOL -> EditorToolFlyout.ROTATE
-            StudioToolMode.WIDTH_TOOL -> EditorToolFlyout.WARP
+            StudioToolMode.WARP_TOOL -> EditorToolFlyout.WARP
             else -> null
           }
-        val isSelectSlot = flyoutForSlot == EditorToolFlyout.SELECT
         val isFlyoutOpen = flyoutForSlot != null && activeToolFlyout == flyoutForSlot
         val effectiveMode =
           when (flyoutForSlot) {
@@ -833,36 +851,11 @@ internal fun NeoEditorBottomToolStrip(
           when (flyoutForSlot) {
             EditorToolFlyout.SELECT ->
               if (activeToolMode == StudioToolMode.DIRECT_SELECT) "Direct" else "Select"
-            EditorToolFlyout.PEN ->
-              when (activeToolMode) {
-                StudioToolMode.ADD_ANCHOR_POINT -> "Add Pt"
-                StudioToolMode.DELETE_ANCHOR_POINT -> "Del Pt"
-                StudioToolMode.ANCHOR_POINT -> "Anchor"
-                else -> "Pen"
-              }
-            EditorToolFlyout.TYPE ->
-              when (activeToolMode) {
-                StudioToolMode.AREA_TYPE_TOOL -> "Area"
-                StudioToolMode.TYPE_ON_PATH_TOOL -> "Path"
-                StudioToolMode.VERTICAL_TYPE_TOOL -> "V.Type"
-                StudioToolMode.VERTICAL_AREA_TYPE_TOOL -> "V.Area"
-                StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL -> "V.Path"
-                StudioToolMode.TOUCH_TYPE_TOOL -> "Touch"
-                else -> "Type"
-              }
+            EditorToolFlyout.PEN -> "Pen"
+            EditorToolFlyout.TYPE -> "Type"
             EditorToolFlyout.ROTATE ->
               if (activeToolMode == StudioToolMode.REFLECT_TOOL) "Reflect" else "Rotate"
-            EditorToolFlyout.WARP ->
-              when (activeToolMode) {
-                StudioToolMode.WIDTH_TOOL -> "Width"
-                StudioToolMode.TWIRL_TOOL -> "Twirl"
-                StudioToolMode.PUCKER_TOOL -> "Pucker"
-                StudioToolMode.BLOAT_TOOL -> "Bloat"
-                StudioToolMode.SCALLOP_TOOL -> "Scallop"
-                StudioToolMode.CRYSTALLIZE_TOOL -> "Crystal"
-                StudioToolMode.WRINKLE_TOOL -> "Wrinkle"
-                else -> "Warp"
-              }
+            EditorToolFlyout.WARP -> "Warp"
             else -> tool.label
           }
         val isOn =
@@ -879,13 +872,8 @@ internal fun NeoEditorBottomToolStrip(
               EditorToolFlyout.WARP -> activeToolMode.isWarpFamilyTool
               null -> activeToolMode == tool.mode
             }
-        val bg =
-          when {
-            isOn && isSelectSlot -> NeoEdYellow
-            isOn -> NeoEdPurple
-            else -> NeoEdWhite
-          }
-        val fg = if (isOn && !isSelectSlot) NeoEdWhite else NeoEdBlack
+        val bg = if (isOn) RetroActiveBottom else RetroBtnTop
+        val fg = if (isOn) RetroActiveInk else RetroBtnInk
 
         NeoEdButton(
           onClick = {
@@ -897,31 +885,32 @@ internal fun NeoEditorBottomToolStrip(
             }
           },
           backgroundColor = bg,
-          cornerRadius = 12.dp,
-          shadowHeight = 3.dp,
+          cornerRadius = 10.dp,
+          shadowHeight = if (isOn) 0.dp else 2.dp,
           prefersReducedMotion = prefersReducedMotion,
           modifier = Modifier.testTag("bottom_tool_${tool.label.lowercase()}"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            TrayToolSvgIcon(mode = effectiveMode, color = fg, filled = isOn)
+            TrayToolSvgIcon(mode = effectiveMode, color = Color.Black, filled = isOn)
             Text(
-              text = effectiveLabel,
-              fontFamily = NeoEdSpaceGrotesk,
+              text = effectiveLabel.uppercase(),
+              fontFamily = NeoEdSpaceMono,
               fontWeight = FontWeight.Bold,
-              fontSize = 14.sp,
+              fontSize = 11.sp,
+              letterSpacing = 0.3.sp,
               color = fg,
               maxLines = 1,
             )
             if (flyoutForSlot != null) {
               Text(
-                text = if (isFlyoutOpen) "▴" else "▾",
-                fontFamily = NeoEdSpaceGrotesk,
+                text = "▾",
+                fontFamily = NeoEdSpaceMono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
+                fontSize = 9.sp,
                 color = fg,
               )
             }
@@ -984,24 +973,25 @@ internal fun NeoEditorToast(
   ) {
     Box(
       modifier =
-        Modifier.background(NeoEdBlack, RoundedCornerShape(12.dp))
+        Modifier.background(Color.Black, RoundedCornerShape(12.dp))
           .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
       Text(
         text = message.orEmpty(),
-        fontFamily = NeoEdSpaceGrotesk,
+        fontFamily = NeoEdSpaceMono,
         fontWeight = FontWeight.Bold,
         fontSize = 13.sp,
-        color = NeoEdWhite,
+        color = Color.White,
       )
     }
   }
 }
 
 /**
- * Floating bottom-left Fill/Stroke/Gradient/None quick widget
- * rendered cleanly on the canvas without a heavy outer card box, matching the user's reference.
+ * Floating bottom-left Fill/Stroke/Gradient/None quick widget matching the approved
+ * reference screenshot (image_bdaed0aa.png) pixel-for-pixel.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun NeoEditorFillStrokeWidget(
   uiState: EditorUiState,
@@ -1022,7 +1012,7 @@ internal fun NeoEditorFillStrokeWidget(
       is TextElement -> primary.colorHex
       is VectorIconElement -> primary.fillColorHex
       is DrawStrokeElement -> primary.colorHex
-      else -> "#000000"
+      else -> "#BFC3C6"
     }
   val fillGradientHexes =
     when (primary) {
@@ -1077,262 +1067,253 @@ internal fun NeoEditorFillStrokeWidget(
   val targetIsNone = if (activeTargetStroke) isNoStroke else isNoFill
   val targetIsGradient = !activeTargetStroke && hasGradient
   val targetIsSolid = !targetIsNone && !targetIsGradient
-  val slashRed = Color(0xFFEF4444)
+  val slashRed = RetroSlashRed
+
+  // Helper to paint crisp outside CSS-style outline (`outline: 3px solid #f5a623; outline-offset: gap`)
+  fun Modifier.retroAmberOutline(
+    active: Boolean,
+    cornerRadius: Dp,
+    gap: Dp,
+    strokeWidth: Dp = 3.dp,
+  ): Modifier =
+    if (!active) this
+    else this.drawBehind {
+      val sw = strokeWidth.toPx()
+      val g = gap.toPx()
+      if (g > 0f) {
+        val gapCr = (cornerRadius.toPx() + g).coerceAtLeast(0f)
+        drawRoundRect(
+          color = Color(0xFFF6F5F1),
+          topLeft = Offset(-g, -g),
+          size = androidx.compose.ui.geometry.Size(size.width + g * 2f, size.height + g * 2f),
+          cornerRadius = CornerRadius(gapCr, gapCr),
+        )
+      }
+      val inset = g + sw / 2f
+      val cr = (cornerRadius.toPx() + inset).coerceAtLeast(0f)
+      drawRoundRect(
+        color = RetroFocusAmber,
+        topLeft = Offset(-inset, -inset),
+        size = androidx.compose.ui.geometry.Size(size.width + inset * 2f, size.height + inset * 2f),
+        cornerRadius = CornerRadius(cr, cr),
+        style = Stroke(width = sw),
+      )
+    }
 
   Row(
     modifier =
       modifier
-        .neoEdHardShadow(offsetY = 4.dp, cornerRadius = 14.dp, color = NeoEdBlack)
-        .background(NeoEdWhite, RoundedCornerShape(14.dp))
-        .border(2.5.dp, NeoEdBlack, RoundedCornerShape(14.dp))
-        .padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+        .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 8.dp)
+        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
         .testTag("neo_fill_stroke_widget"),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    horizontalArrangement = Arrangement.spacedBy(11.dp),
   ) {
-    // Left side: larger overlapping Fill & Stroke squares + Swap curved arrow
-    Box(
-      modifier = Modifier.width(82.dp).height(70.dp),
-    ) {
-      // Top-right inside this area: Swap Fill & Stroke curved arrow
+    // Left side: overlapping sharp Fill & Stroke squares + ⇄ swap arrows (.fs: 68x62)
+    Box(modifier = Modifier.width(68.dp).height(62.dp)) {
+      // Stroke square (.st) bottom-right — comes to front when active
       Box(
         modifier =
-          Modifier
-            .align(Alignment.TopEnd)
-            .offset(x = 2.dp, y = (-2).dp)
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button, onClick = onSwapFillStroke)
-            .semantics { contentDescription = "Swap fill and stroke" }
-            .testTag("quick_swap_fill_stroke"),
-        contentAlignment = Alignment.Center,
-      ) {
-        Canvas(modifier = Modifier.size(18.dp)) {
-          val w = size.width
-          val h = size.height
-          val strokePx = 2.1.dp.toPx()
-          val arc = Path().apply {
-            moveTo(w * 0.22f, h * 0.26f)
-            cubicTo(w * 0.68f, h * 0.14f, w * 0.86f, h * 0.34f, w * 0.74f, h * 0.78f)
-          }
-          drawPath(arc, NeoEdBlack, style = Stroke(width = strokePx, cap = StrokeCap.Round))
-          val topHead = Path().apply {
-            moveTo(w * 0.10f, h * 0.26f)
-            lineTo(w * 0.36f, h * 0.12f)
-            lineTo(w * 0.34f, h * 0.40f)
-            close()
-          }
-          drawPath(topHead, NeoEdBlack, style = Fill)
-          val bottomHead = Path().apply {
-            moveTo(w * 0.74f, h * 0.90f)
-            lineTo(w * 0.58f, h * 0.66f)
-            lineTo(w * 0.88f, h * 0.66f)
-            close()
-          }
-          drawPath(bottomHead, NeoEdBlack, style = Fill)
-        }
-      }
-
-      // Bottom-right overlapping: Hollow Stroke square
-      Box(
-        modifier =
-          Modifier
-            .align(Alignment.Center)
-            .offset(x = 7.dp, y = 11.dp)
+          Modifier.align(Alignment.BottomEnd)
+            .padding(end = 1.dp, bottom = 1.dp)
+            .size(36.dp)
             .zIndex(if (activeTargetStroke) 2f else 0f)
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button) {
-              if (activeTargetStroke && primary != null) {
-                onOpenSolidColor(true)
-              } else {
+            .retroAmberOutline(active = activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 3.dp)
+            .combinedClickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              role = Role.Button,
+              onClick = { onSelectTargetStroke(true) },
+              onDoubleClick = {
                 onSelectTargetStroke(true)
-              }
-            }
+                onOpenSolidColor(true)
+              },
+            )
             .semantics { contentDescription = "Stroke color" }
             .testTag("quick_stroke_swatch"),
-        contentAlignment = Alignment.Center,
       ) {
-        Box(
-          modifier =
-            Modifier
-              .size(32.dp)
-              .background(
-                if (isNoStroke) NeoEdWhite else parseHexColor(strokeHex),
-                RoundedCornerShape(5.dp),
-              )
-              .border(
-                width = if (activeTargetStroke) 2.5.dp else 2.dp,
-                color = if (activeTargetStroke) NeoEdYellow else NeoEdBlack,
-                shape = RoundedCornerShape(5.dp),
-              ),
-          contentAlignment = Alignment.Center,
-        ) {
-          if (isNoStroke) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              drawLine(
-                color = slashRed,
-                start = Offset(3.dp.toPx(), size.height - 3.dp.toPx()),
-                end = Offset(size.width - 3.dp.toPx(), 3.dp.toPx()),
-                strokeWidth = 2.4.dp.toPx(),
-                cap = StrokeCap.Round,
-              )
-            }
-          }
-          // Inner hollow cutout matching white card
-          Box(
-            modifier =
-              Modifier
-                .size(15.dp)
-                .background(NeoEdWhite, RoundedCornerShape(2.5.dp))
-                .border(1.8.dp, NeoEdBlack, RoundedCornerShape(2.5.dp)),
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val w = size.width
+          val h = size.height
+          val outerBorder = 2.dp.toPx()
+          // White outer box fill
+          drawRect(color = Color.White, size = size)
+          // Outer stroke/border
+          val borderColor = if (isNoStroke) RetroSwatchBorder else parseHexColor(strokeHex)
+          val borderWidth = if (isNoStroke) outerBorder else 6.dp.toPx()
+          drawRect(
+            color = borderColor,
+            topLeft = Offset(borderWidth / 2f, borderWidth / 2f),
+            size = androidx.compose.ui.geometry.Size(w - borderWidth, h - borderWidth),
+            style = Stroke(width = borderWidth),
           )
+          // Inner bright red frame when Stroke is None (CSS: inset 0 0 0 4px #fff, inset 0 0 0 7px #e11)
+          if (isNoStroke) {
+            val inset = 6.dp.toPx()
+            val redW = 3.dp.toPx()
+            drawRect(
+              color = slashRed,
+              topLeft = Offset(inset + redW / 2f, inset + redW / 2f),
+              size = androidx.compose.ui.geometry.Size(w - (inset + redW / 2f) * 2f, h - (inset + redW / 2f) * 2f),
+              style = Stroke(width = redW),
+            )
+          }
         }
       }
 
-      // Top-left overlapping: Solid/Gradient Fill square
+      // Fill square (.fl) top-left — comes to front when active
       Box(
         modifier =
-          Modifier
-            .align(Alignment.Center)
-            .offset(x = (-16).dp, y = (-10).dp)
-            .zIndex(if (!activeTargetStroke) 2f else 1f)
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button) {
-              if (!activeTargetStroke && primary != null) {
-                onOpenSolidColor(false)
-              } else {
-                onSelectTargetStroke(false)
-              }
-            }
-            .semantics { contentDescription = "Fill color" }
-            .testTag("quick_fill_swatch"),
-        contentAlignment = Alignment.Center,
-      ) {
-        val fillMod =
-          Modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(5.dp))
+          Modifier.align(Alignment.TopStart)
+            .padding(start = 3.dp, top = 5.dp)
+            .size(38.dp)
+            .zIndex(if (!activeTargetStroke) 2f else 0f)
+            .retroAmberOutline(active = !activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 3.dp)
             .let { base ->
               when {
-                hasGradient ->
-                  base.background(Brush.linearGradient(fillGradientHexes.map { parseHexColor(it) }))
-                isNoFill -> base.background(NeoEdWhite)
+                hasGradient -> base.background(Brush.linearGradient(fillGradientHexes.map { parseHexColor(it) }))
+                isNoFill -> base.background(Color.White)
                 else -> base.background(parseHexColor(fillHex))
               }
             }
-            .border(
-              width = if (!activeTargetStroke) 2.5.dp else 2.dp,
-              color = if (!activeTargetStroke) NeoEdYellow else NeoEdBlack,
-              shape = RoundedCornerShape(5.dp),
+            .border(width = 2.dp, color = RetroSwatchBorder)
+            .combinedClickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              role = Role.Button,
+              onClick = { onSelectTargetStroke(false) },
+              onDoubleClick = {
+                onSelectTargetStroke(false)
+                onOpenSolidColor(false)
+              },
             )
-        Box(modifier = fillMod) {
-          if (isNoFill) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              drawLine(
-                color = slashRed,
-                start = Offset(3.dp.toPx(), size.height - 3.dp.toPx()),
-                end = Offset(size.width - 3.dp.toPx(), 3.dp.toPx()),
-                strokeWidth = 2.4.dp.toPx(),
-                cap = StrokeCap.Round,
-              )
-            }
-          }
-        }
-      }
-    }
-
-    // Right stacked mini column inside the box: Solid Color | Gradient | None
-    Box(
-      modifier = Modifier.width(26.dp).height(70.dp),
-      contentAlignment = Alignment.Center,
-    ) {
-      // 1. Top: Solid Color
-      Box(
-        modifier =
-          Modifier
-            .offset(y = (-22).dp)
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button) { onOpenSolidColor(activeTargetStroke) }
-            .semantics { contentDescription = "Solid color" }
-            .testTag("quick_mode_color"),
-        contentAlignment = Alignment.Center,
+            .semantics { contentDescription = "Fill color" }
+            .testTag("quick_fill_swatch"),
       ) {
-        val previewColor =
-          if (activeTargetStroke) {
-            if (isNoStroke) NeoEdBlack else parseHexColor(strokeHex)
-          } else {
-            if (isNoFill || hasGradient) NeoEdBlack else parseHexColor(fillHex)
-          }
-        Box(
-          modifier =
-            Modifier
-              .size(18.dp)
-              .background(previewColor, RoundedCornerShape(4.dp))
-              .border(
-                width = if (targetIsSolid) 2.dp else 1.5.dp,
-                color = if (targetIsSolid) NeoEdYellow else NeoEdBlack,
-                shape = RoundedCornerShape(4.dp),
-              ),
-        )
-      }
-
-      // 2. Middle: Gradient
-      Box(
-        modifier =
-          Modifier
-            .offset(y = 0.dp)
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button, onClick = onOpenGradient)
-            .semantics { contentDescription = "Gradient" }
-            .testTag("quick_mode_gradient"),
-        contentAlignment = Alignment.Center,
-      ) {
-        val gradPalette =
-          if (hasGradient) fillGradientHexes.map { parseHexColor(it) }
-          else listOf(NeoEdBlack, Color(0xFF7B61FF), NeoEdWhite)
-        Box(
-          modifier =
-            Modifier
-              .size(18.dp)
-              .background(Brush.horizontalGradient(gradPalette), RoundedCornerShape(4.dp))
-              .border(
-                width = if (targetIsGradient) 2.dp else 1.5.dp,
-                color = if (targetIsGradient) NeoEdYellow else NeoEdBlack,
-                shape = RoundedCornerShape(4.dp),
-              ),
-        )
-      }
-
-      // 3. Bottom: None / Off
-      Box(
-        modifier =
-          Modifier
-            .offset(y = 22.dp)
-            .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button) { onClearActiveTarget(activeTargetStroke) }
-            .semantics { contentDescription = "None" }
-            .testTag("quick_mode_none"),
-        contentAlignment = Alignment.Center,
-      ) {
-        Box(
-          modifier =
-            Modifier
-              .size(18.dp)
-              .background(NeoEdWhite, RoundedCornerShape(4.dp))
-              .border(
-                width = if (targetIsNone) 2.dp else 1.5.dp,
-                color = if (targetIsNone) NeoEdYellow else NeoEdBlack,
-                shape = RoundedCornerShape(4.dp),
-              ),
-        ) {
+        if (isNoFill) {
           Canvas(modifier = Modifier.fillMaxSize()) {
             drawLine(
               color = slashRed,
               start = Offset(2.dp.toPx(), size.height - 2.dp.toPx()),
               end = Offset(size.width - 2.dp.toPx(), 2.dp.toPx()),
-              strokeWidth = 2.dp.toPx(),
-              cap = StrokeCap.Round,
+              strokeWidth = 2.8.dp.toPx(),
             )
           }
+        }
+      }
+
+      // Swap arrows (⇄) top-right, crisp vector double-arrow matching image_bdaed0aa.png
+      Box(
+        modifier =
+          Modifier.align(Alignment.TopEnd)
+            .padding(top = 4.dp, end = 2.dp)
+            .size(22.dp)
+            .zIndex(3f)
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              role = Role.Button,
+              onClick = onSwapFillStroke,
+            )
+            .semantics { contentDescription = "Swap fill and stroke" }
+            .testTag("quick_swap_fill_stroke"),
+        contentAlignment = Alignment.Center,
+      ) {
+        Canvas(modifier = Modifier.size(16.dp)) {
+          val sx = size.width / 16f
+          val sy = size.height / 16f
+          val sw = 1.35f * sx
+          val ink = RetroBtnInk
+          // Top arrow →
+          drawLine(ink, Offset(2f * sx, 5.2f * sy), Offset(13.5f * sx, 5.2f * sy), sw, StrokeCap.Round)
+          val topHead = Path().apply {
+            moveTo(10.8f * sx, 2.7f * sy)
+            lineTo(13.8f * sx, 5.2f * sy)
+            lineTo(10.8f * sx, 7.7f * sy)
+          }
+          drawPath(topHead, ink, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+          // Bottom arrow ←
+          drawLine(ink, Offset(2.5f * sx, 11.2f * sy), Offset(14f * sx, 11.2f * sy), sw, StrokeCap.Round)
+          val botHead = Path().apply {
+            moveTo(5.2f * sx, 8.7f * sy)
+            lineTo(2.2f * sx, 11.2f * sy)
+            lineTo(5.2f * sx, 13.7f * sy)
+          }
+          drawPath(botHead, ink, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+      }
+    }
+
+    // Right stacked column (.chp): Color | Gradient | None (23x23dp rounded 6dp, 6dp gap)
+    Column(
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      modifier = Modifier.padding(top = 2.dp, bottom = 2.dp, end = 1.dp),
+    ) {
+      // Solid color chip (flush 3dp amber ring outside 2dp #7D776B border when active)
+      val previewColor =
+        if (activeTargetStroke) {
+          if (isNoStroke) Color.Black else parseHexColor(strokeHex)
+        } else {
+          if (isNoFill || hasGradient) RetroYellowShape else parseHexColor(fillHex)
+        }
+      Box(
+        modifier =
+          Modifier.size(23.dp)
+            .retroAmberOutline(active = targetIsSolid, cornerRadius = 6.dp, gap = 0.dp, strokeWidth = 3.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(previewColor)
+            .border(width = 2.dp, color = RetroSwatchBorder, shape = RoundedCornerShape(6.dp))
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              role = Role.Button,
+            ) { onOpenSolidColor(activeTargetStroke) }
+            .semantics { contentDescription = "Pick color" }
+            .testTag("quick_mode_color"),
+      )
+
+      // Gradient chip (purple -> blue diagonal)
+      Box(
+        modifier =
+          Modifier.size(23.dp)
+            .retroAmberOutline(active = targetIsGradient, cornerRadius = 6.dp, gap = 0.dp, strokeWidth = 3.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFFA855F7), Color(0xFF3B82F6))))
+            .border(width = 2.dp, color = RetroSwatchBorder, shape = RoundedCornerShape(6.dp))
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              role = Role.Button,
+              onClick = onOpenGradient,
+            )
+            .semantics { contentDescription = "Gradient" }
+            .testTag("quick_mode_gradient"),
+      )
+
+      // None chip (ivory bg with bold diagonal red slash)
+      Box(
+        modifier =
+          Modifier.size(23.dp)
+            .retroAmberOutline(active = targetIsNone, cornerRadius = 6.dp, gap = 0.dp, strokeWidth = 3.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color(0xFFF3F2EE))
+            .border(width = 2.dp, color = RetroSwatchBorder, shape = RoundedCornerShape(6.dp))
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              role = Role.Button,
+            ) { onClearActiveTarget(activeTargetStroke) }
+            .semantics { contentDescription = "None" }
+            .testTag("quick_mode_none"),
+      ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          drawLine(
+            color = slashRed,
+            start = Offset(1.dp.toPx(), size.height - 1.dp.toPx()),
+            end = Offset(size.width - 1.dp.toPx(), 1.dp.toPx()),
+            strokeWidth = 2.8.dp.toPx(),
+          )
         }
       }
     }
@@ -1340,7 +1321,8 @@ internal fun NeoEditorFillStrokeWidget(
 }
 
 /**
- * Compact floating bottom-right Selection + Direct Selection pill matching the editor's neo-brutalist theme.
+ * Compact floating bottom-right Selection + Direct Selection capsule pill
+ * matching reference screenshot (image_8dce72ad.png).
  */
 @Composable
 internal fun NeoEditorSelectionToolsPill(
@@ -1352,107 +1334,168 @@ internal fun NeoEditorSelectionToolsPill(
 ) {
   val isSelectActive = activeToolMode == StudioToolMode.SELECT
   val isDirectActive = activeToolMode == StudioToolMode.DIRECT_SELECT
+  val pillShape = RoundedCornerShape(percent = 50)
 
   Row(
     modifier =
       modifier
-        .neoEdHardShadow(offsetY = 3.dp, cornerRadius = 10.dp, color = NeoEdBlack)
-        .background(NeoEdWhite, RoundedCornerShape(10.dp))
-        .border(2.dp, NeoEdBlack, RoundedCornerShape(10.dp))
-        .padding(horizontal = 2.dp, vertical = 1.dp)
+        .softDiffusedShadow(
+          offsetY = 5.dp,
+          blurRadius = 12.dp,
+          cornerRadius = 28.dp,
+          color = Color(0xFF3C3426),
+          peakAlpha = 0.16f,
+          layers = 12,
+        )
+        .background(
+          Brush.verticalGradient(listOf(Color(0xFFFAF9F5), Color(0xFFECEBE6))),
+          pillShape,
+        )
+        .border(width = 1.dp, color = Color(0xF2FFFFFF), shape = pillShape)
+        .padding(horizontal = 7.dp, vertical = 6.dp)
         .testTag("neo_selection_tools_pill"),
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    horizontalArrangement = Arrangement.spacedBy(7.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    // Selection Tool (solid arrow)
-    Box(
-      modifier =
-        Modifier
-          .minimumInteractiveComponentSize()
-          .clickable(role = Role.Button, onClick = onSelectSelectionTool)
-          .semantics { contentDescription = "Selection tool" }
-          .testTag("quick_selection_tool_button"),
-      contentAlignment = Alignment.Center,
+    RetroToolToggleKeycap(
+      isActive = isSelectActive,
+      onClick = onSelectSelectionTool,
+      contentDescription = "Selection tool",
+      testTag = "quick_selection_tool_button",
     ) {
-      Box(
-        modifier =
-          Modifier
-            .size(36.dp)
-            .background(
-              if (isSelectActive) NeoEdYellow else Color.Transparent,
-              RoundedCornerShape(7.dp),
-            )
-            .border(
-              width = if (isSelectActive) 1.8.dp else 0.dp,
-              color = if (isSelectActive) NeoEdBlack else Color.Transparent,
-              shape = RoundedCornerShape(7.dp),
-            ),
-        contentAlignment = Alignment.Center,
-      ) {
-        Canvas(modifier = Modifier.size(18.dp)) {
-          val sx = size.width / 24f
-          val sy = size.height / 24f
-          val arrow = Path().apply {
-            moveTo(5f * sx, 3f * sy)
-            lineTo(19f * sx, 11f * sy)
-            lineTo(12.2f * sx, 13f * sy)
-            lineTo(9f * sx, 20f * sy)
-            close()
-          }
-          drawPath(arrow, NeoEdBlack, style = Fill)
+      Canvas(modifier = Modifier.size(18.dp)) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+        val arrow = Path().apply {
+          moveTo(6.5f * sx, 4.5f * sy)
+          lineTo(19.0f * sx, 11.8f * sy)
+          lineTo(12.6f * sx, 13.0f * sy)
+          lineTo(11.0f * sx, 19.6f * sy)
+          close()
         }
+        drawPath(arrow, Color(0xFF0A0A0A), style = Fill)
       }
     }
 
-    // Direct Selection Tool (hollow white/outlined pointer arrow)
-    Box(
-      modifier =
-        Modifier
-          .minimumInteractiveComponentSize()
-          .clickable(role = Role.Button, onClick = onSelectDirectTool)
-          .semantics { contentDescription = "Direct selection tool" }
-          .testTag("quick_direct_selection_tool_button"),
-      contentAlignment = Alignment.Center,
+    RetroToolToggleKeycap(
+      isActive = isDirectActive,
+      onClick = onSelectDirectTool,
+      contentDescription = "Direct selection tool",
+      testTag = "quick_direct_selection_tool_button",
     ) {
-      val strokeColor = if (isDirectActive) NeoEdWhite else NeoEdBlack
-      val fillColor = if (isDirectActive) NeoEdPurple else NeoEdWhite
+      Canvas(modifier = Modifier.size(18.dp)) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+        val arrow = Path().apply {
+          moveTo(6.5f * sx, 4.5f * sy)
+          lineTo(19.0f * sx, 11.8f * sy)
+          lineTo(12.6f * sx, 13.0f * sy)
+          lineTo(11.0f * sx, 19.6f * sy)
+          close()
+        }
+        drawPath(
+          arrow,
+          Color(0xFF0A0A0A),
+          style = Stroke(width = 2.1f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun RetroToolToggleKeycap(
+  isActive: Boolean,
+  onClick: () -> Unit,
+  contentDescription: String,
+  testTag: String,
+  iconContent: @Composable () -> Unit,
+) {
+  val keyRadius = 12.dp
+  val keyShape = RoundedCornerShape(keyRadius)
+  Box(
+    modifier =
+      Modifier.size(40.dp)
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          role = Role.Button,
+          onClick = onClick,
+        )
+        .semantics { this.contentDescription = contentDescription }
+        .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (isActive) {
+      // Recessed tactile golden-amber cushion with soft top/side inner shadows
       Box(
         modifier =
-          Modifier
-            .size(36.dp)
-            .background(
-              if (isDirectActive) NeoEdPurple else Color.Transparent,
-              RoundedCornerShape(7.dp),
-            )
-            .border(
-              width = if (isDirectActive) 1.8.dp else 0.dp,
-              color = if (isDirectActive) NeoEdBlack else Color.Transparent,
-              shape = RoundedCornerShape(7.dp),
-            ),
+          Modifier.fillMaxSize()
+            .clip(keyShape)
+            .background(Brush.verticalGradient(listOf(Color(0xFFFAD87C), Color(0xFFF5BB3F))))
+            .drawBehind {
+              // Top inner shadow
+              drawRect(
+                brush = Brush.verticalGradient(
+                  colors = listOf(Color(0x479E630A), Color.Transparent),
+                  startY = 0f,
+                  endY = 6.dp.toPx(),
+                ),
+              )
+              // Left inner shadow
+              drawRect(
+                brush = Brush.horizontalGradient(
+                  colors = listOf(Color(0x339E630A), Color.Transparent),
+                  startX = 0f,
+                  endX = 5.dp.toPx(),
+                ),
+              )
+              // Right inner shadow
+              drawRect(
+                brush = Brush.horizontalGradient(
+                  colors = listOf(Color.Transparent, Color(0x339E630A)),
+                  startX = size.width - 5.dp.toPx(),
+                  endX = size.width,
+                ),
+              )
+            }
+            .border(width = 0.75.dp, color = Color(0x52B8780E), shape = keyShape),
         contentAlignment = Alignment.Center,
       ) {
-        Canvas(modifier = Modifier.size(18.dp)) {
-          val sx = size.width / 24f
-          val sy = size.height / 24f
-          val arrow = Path().apply {
-            moveTo(5f * sx, 3f * sy)
-            lineTo(19f * sx, 11f * sy)
-            lineTo(12.2f * sx, 13f * sy)
-            lineTo(9f * sx, 20f * sy)
-            close()
-          }
-          drawPath(arrow, fillColor, style = Fill)
-          drawPath(
-            arrow,
-            strokeColor,
-            style = Stroke(width = 2.2f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-          )
-          drawRect(
-            color = strokeColor,
-            topLeft = Offset(17.5f * sx, 17.5f * sy),
-            size = androidx.compose.ui.geometry.Size(3.5f * sx, 3.5f * sy),
-          )
-        }
+        iconContent()
+      }
+    } else {
+      // Raised ivory keycap with curved black 3D bottom crescent lip
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .drawBehind {
+              val cr = keyRadius.toPx()
+              val lipPx = 2.dp.toPx()
+              val faceH = size.height - lipPx
+              // Black bottom 3D lip peeking smoothly below bottom corners
+              drawRoundRect(
+                color = Color(0xFF0A0A0A),
+                topLeft = Offset(0f, lipPx),
+                size = androidx.compose.ui.geometry.Size(size.width, faceH),
+                cornerRadius = CornerRadius(cr, cr),
+              )
+              // White/ivory raised keycap face
+              drawRoundRect(
+                brush = Brush.verticalGradient(
+                  colors = listOf(Color(0xFFFDFDFB), Color(0xFFF4F3EE)),
+                  startY = 0f,
+                  endY = faceH,
+                ),
+                topLeft = Offset(0f, 0f),
+                size = androidx.compose.ui.geometry.Size(size.width, faceH),
+                cornerRadius = CornerRadius(cr, cr),
+              )
+            }
+            .padding(bottom = 2.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        iconContent()
       }
     }
   }

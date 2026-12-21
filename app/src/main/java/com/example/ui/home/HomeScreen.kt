@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -242,6 +243,17 @@ fun HomeScreen(
             sheetHeightPx = sheetHeightPx,
             sheetPpi = sheetPpi,
             onDismissSheet = { showArtboardSheet = false },
+            onCreateFromCreator = { title, w, h, unitLabel, artboards, colorMode, ppi ->
+              val presetLabel = "$title ($w×$h $unitLabel · $colorMode · ${ppi}ppi)"
+              viewModel.createBlankDesign(
+                title = title,
+                presetName = presetLabel,
+                widthPx = w,
+                heightPx = h,
+                artboardCount = artboards,
+                onCreated = onOpenDesign,
+              )
+            },
             onCreateArtboard = { title, w, h, ppi ->
               showArtboardSheet = false
               val presetLabel = if (title == "New artboard") "Custom (${w}×${h} · ${ppi}ppi)" else "$title (${ppi}ppi)"
@@ -292,6 +304,17 @@ fun HomeScreen(
           sheetHeightPx = sheetHeightPx,
           sheetPpi = sheetPpi,
           onDismissSheet = { showArtboardSheet = false },
+          onCreateFromCreator = { title, w, h, unitLabel, artboards, colorMode, ppi ->
+            val presetLabel = "$title ($w×$h $unitLabel · $colorMode · ${ppi}ppi)"
+            viewModel.createBlankDesign(
+              title = title,
+              presetName = presetLabel,
+              widthPx = w,
+              heightPx = h,
+              artboardCount = artboards,
+              onCreated = onOpenDesign,
+            )
+          },
           onCreateArtboard = { title, w, h, ppi ->
             showArtboardSheet = false
             val presetLabel = if (title == "New artboard") "Custom (${w}×${h} · ${ppi}ppi)" else "$title (${ppi}ppi)"
@@ -346,6 +369,7 @@ private fun NeoPhoneViewportContent(
   sheetHeightPx: Int,
   sheetPpi: Int,
   onDismissSheet: () -> Unit,
+  onCreateFromCreator: (title: String, widthPx: Int, heightPx: Int, unitLabel: String, artboardsCount: Int, colorModeLabel: String, ppi: Int) -> Unit,
   onCreateArtboard: (title: String, widthPx: Int, heightPx: Int, ppi: Int) -> Unit,
 ) {
   Box(modifier = Modifier.fillMaxSize().background(NeoCream)) {
@@ -355,10 +379,10 @@ private fun NeoPhoneViewportContent(
           .then(if (applySystemBarsPadding) Modifier.statusBarsPadding() else Modifier),
       contentPadding =
         PaddingValues(
-          start = 18.dp,
-          end = 18.dp,
-          top = 12.dp,
-          bottom = 120.dp,
+          start = 16.dp,
+          end = 16.dp,
+          top = 10.dp,
+          bottom = 104.dp,
         ),
     ) {
       item(key = "header") {
@@ -371,103 +395,18 @@ private fun NeoPhoneViewportContent(
             text = "Pick a size.\nStart designing.",
             fontFamily = NeoSpaceGrotesk,
             fontWeight = FontWeight.Bold,
-            fontSize = 32.sp,
-            lineHeight = 32.6.sp,
-            letterSpacing = (-1.12).sp,
+            fontSize = 31.sp,
+            lineHeight = 32.5.sp,
+            letterSpacing = (-1.0).sp,
             color = NeoBlack,
-            modifier = Modifier.padding(top = 18.dp, bottom = 12.dp),
+            modifier = Modifier.padding(top = 16.dp, bottom = 14.dp),
           )
         }
 
-        item(key = "search_bar") {
-          NeoSearchAndAddBar(
-            query = searchQuery,
-            onQueryChange = onSearchChange,
-            onNewClick = onNewDefault,
+        item(key = "artboard_creator_card") {
+          ArtboardCreatorCard(
+            onCreate = onCreateFromCreator,
           )
-        }
-
-        item(key = "custom_banner") {
-          NeoCustomArtboardBanner(
-            onNewClick = onNewDefault,
-            onImportClick = onImportClick,
-            modifier = Modifier.padding(top = 18.dp),
-          )
-        }
-
-        item(key = "templates_heading") {
-          Text(
-            text = "Templates by size",
-            fontFamily = NeoSpaceGrotesk,
-            fontWeight = FontWeight.Bold,
-            fontSize = 19.sp,
-            color = NeoBlack,
-            modifier = Modifier.padding(start = 2.dp, top = 22.dp, bottom = 6.dp),
-          )
-        }
-
-        if (filteredGroups.isEmpty()) {
-          item(key = "templates_empty") {
-            Box(
-              modifier =
-                Modifier.fillMaxWidth()
-                  .padding(top = 14.dp)
-                  .neoHardShadow(offsetY = 5.dp, cornerRadius = 14.dp, color = NeoBlack)
-                  .background(NeoWhite, RoundedCornerShape(14.dp))
-                  .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
-                  .padding(18.dp),
-            ) {
-              Text(
-                text = "No templates match \"$searchQuery\".",
-                fontFamily = NeoSpaceGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                color = NeoBlack,
-              )
-            }
-          }
-        } else {
-          filteredGroups.forEach { group ->
-            item(key = "grp_${group.name}") {
-              Text(
-                text = group.name,
-                fontFamily = NeoSpaceGrotesk,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = NeoBlack.copy(alpha = 0.65f),
-                modifier = Modifier.padding(start = 2.dp, top = 14.dp, bottom = 14.dp),
-              )
-            }
-
-            val rows = group.templates.chunked(2)
-            items(
-              items = rows,
-              key = { row -> "row_${group.name}_${row.joinToString("_") { it.name }}" },
-            ) { pair ->
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top,
-              ) {
-                NeoFolderTemplateCard(
-                  template = pair[0],
-                  prefersReducedMotion = prefersReducedMotion,
-                  onClick = { onSelectTemplate(pair[0]) },
-                  modifier = Modifier.weight(1f),
-                )
-                if (pair.size > 1) {
-                  NeoFolderTemplateCard(
-                    template = pair[1],
-                    prefersReducedMotion = prefersReducedMotion,
-                    onClick = { onSelectTemplate(pair[1]) },
-                    modifier = Modifier.weight(1f),
-                  )
-                } else {
-                  Spacer(modifier = Modifier.weight(1f))
-                }
-              }
-            }
-          }
         }
       } else {
         // PROJECTS TAB
@@ -615,7 +554,7 @@ private fun NeoPhoneViewportContent(
       isHomeSelected = selectedTab == HomeBottomTab.HOME,
       prefersReducedMotion = prefersReducedMotion,
       onHomeClick = { onSelectTab(HomeBottomTab.HOME) },
-      onPlusClick = onNewDefault,
+      onPlusClick = onImportClick,
       onProjectsClick = { onSelectTab(HomeBottomTab.PROJECTS) },
       modifier =
         Modifier.align(Alignment.BottomCenter)
@@ -629,9 +568,9 @@ private fun NeoPhoneViewportContent(
           Modifier.align(Alignment.TopCenter)
             .then(if (applySystemBarsPadding) Modifier.statusBarsPadding() else Modifier)
             .padding(top = 12.dp)
-            .neoHardShadow(offsetY = 3.dp, cornerRadius = 999.dp, color = NeoBlack)
+            .neoHardShadow(offsetY = 3.dp, cornerRadius = 999.dp, color = NeoYellow)
             .background(NeoYellow, RoundedCornerShape(999.dp))
-            .border(2.5.dp, NeoBlack, RoundedCornerShape(999.dp))
+            .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(999.dp))
             .padding(horizontal = 16.dp, vertical = 8.dp),
       ) {
         Row(
@@ -708,8 +647,8 @@ private fun RenameProjectDialog(
       Button(
         onClick = { if (title.isNotBlank()) onConfirm(title.trim()) },
         colors = ButtonDefaults.buttonColors(containerColor = NeoYellow, contentColor = NeoBlack),
-        shape = RoundedCornerShape(10.dp),
-        modifier = Modifier.border(2.dp, NeoBlack, RoundedCornerShape(10.dp)).testTag("rename_project_confirm_button"),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.testTag("rename_project_confirm_button"),
       ) {
         Text("Save", fontFamily = NeoSpaceGrotesk, fontWeight = FontWeight.Bold)
       }

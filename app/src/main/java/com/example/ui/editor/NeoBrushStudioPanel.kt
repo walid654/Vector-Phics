@@ -68,22 +68,30 @@ import kotlin.math.sin
 
 private val BRUSH_SWATCH_COLORS =
   listOf(
-    "#0F172A",
+    "#0B1220",
     "#FFFFFF",
     "#EF4444",
     "#F97316",
-    "#EAB308",
+    "#F5B400",
     "#22C55E",
     "#06B6D4",
+  )
+
+private val BRUSH_EXTRA_COLORS =
+  listOf(
     "#4F46E5",
     "#A855F7",
     "#EC4899",
+    "#14B8A6",
+    "#64748B",
+    "#78350F",
+    "#000000",
   )
 
-private val NeoInk = Color(0xFF0F172A)
-private val NeoYellow = Color(0xFFFFD600)
-private val NeoPaper = Color(0xFFFFFFFF)
-private val NeoSubtle = Color(0xFFF3F4F6)
+private val NeoInk = RetroBtnInk
+private val NeoYellow = RetroActiveBottom
+private val NeoPaper = RetroPanelTop
+private val NeoSubtle = RetroWell
 
 @Composable
 fun NeoBrushStudioPanel(
@@ -103,9 +111,10 @@ fun NeoBrushStudioPanel(
   modifier: Modifier = Modifier,
 ) {
   var selectedCategory by remember(activeBrush) {
-    mutableStateOf(activeBrush?.category ?: BrushCategory.CALLIGRAPHIC)
+    mutableStateOf(activeBrush?.category ?: BrushCategory.ARTISTIC)
   }
   var showCustomizeOptions by remember { mutableStateOf(false) }
+  var showCustomColorRow by remember { mutableStateOf(false) }
   val activeColor = parseHexColor(brushColorHex, NeoInk)
   val presets = remember(selectedCategory) {
     BrushKind.entries.filter { it.category == selectedCategory }
@@ -113,296 +122,410 @@ fun NeoBrushStudioPanel(
   val displayBrush = activeBrush ?: presets.firstOrNull() ?: BrushKind.PEN
 
   Column(
-    modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
+    modifier = modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 14.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    // Optional floating brush options card (dial + nib angle/roundness)
     AnimatedVisibility(visible = showCustomizeOptions && !isEraserActive) {
-      Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = NeoPaper,
-        border = BorderStroke(2.dp, NeoInk),
-        shadowElevation = 6.dp,
-        modifier = Modifier.fillMaxWidth().testTag("brush_customize_panel"),
-      ) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text = "${displayBrush.category.label} Brush Options",
-              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-              color = NeoInk,
-            )
-            Surface(
-              onClick = { showCustomizeOptions = false },
-              shape = CircleShape,
-              color = NeoSubtle,
-              border = BorderStroke(1.5.dp, NeoInk),
-              modifier = Modifier.minimumInteractiveComponentSize().size(32.dp).testTag("brush_options_close"),
-            ) {
-              Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close brush options", tint = NeoInk, modifier = Modifier.size(16.dp))
-              }
-            }
-          }
-
-          // Top Illustrator-style preview row: live rotated nib diagram + horizontal stroke preview
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            NibAngleRoundnessDial(
-              angleDeg = brushNibAngleDeg,
-              roundnessPct = brushNibRoundnessPct,
-              color = activeColor,
-              onAngleChange = onSetNibAngle,
-              onRoundnessChange = onSetNibRoundness,
-              modifier = Modifier.size(84.dp).testTag("brush_nib_dial"),
-            )
-
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = Color(0xFFFAFAFA),
-              border = BorderStroke(1.5.dp, NeoInk),
-              modifier = Modifier.weight(1f).height(84.dp),
-            ) {
-              Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                val pts =
-                  (0..24).map { idx ->
-                    val t = idx / 24f
-                    val x = size.width * (0.04f + 0.92f * t)
-                    val y = size.height * (0.5f - 0.24f * sin(t * 2f * PI.toFloat()))
-                    Offset(x, y)
-                  }
-                with(BrushStrokeRenderer) {
-                  drawBrushStroke(
-                    points = pts,
-                    brushKind = displayBrush,
-                    baseColor = activeColor,
-                    strokeWidthPx = (brushStrokeWidthPx * 0.72f).coerceIn(3f, 26f),
-                    nibAngleDeg = brushNibAngleDeg,
-                    nibRoundnessPct = brushNibRoundnessPct,
-                  )
-                }
-              }
-            }
-          }
-
-          BrushOptionSliderRow(
-            label = "Angle",
-            valueText = "${brushNibAngleDeg.roundToInt()}°",
-            value = brushNibAngleDeg,
-            range = -180f..180f,
-            onValueChange = onSetNibAngle,
-            testTag = "brush_angle_slider",
-          )
-          BrushOptionSliderRow(
-            label = "Roundness",
-            valueText = "${brushNibRoundnessPct.roundToInt()}%",
-            value = brushNibRoundnessPct,
-            range = 5f..100f,
-            onValueChange = onSetNibRoundness,
-            testTag = "brush_roundness_slider",
-          )
-          BrushOptionSliderRow(
-            label = "Size",
-            valueText = "${brushStrokeWidthPx.roundToInt()} pt",
-            value = brushStrokeWidthPx,
-            range = 2f..72f,
-            onValueChange = onSetWidth,
-            testTag = "brush_size_slider",
-          )
-        }
-      }
-    }
-
-    // Main floating Brush dock
-    Surface(
-      shape = RoundedCornerShape(20.dp),
-      color = NeoPaper,
-      border = BorderStroke(2.dp, NeoInk),
-      shadowElevation = 6.dp,
-      modifier = Modifier.fillMaxWidth().testTag("neo_brush_studio_panel"),
-    ) {
       Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+          Modifier.fillMaxWidth()
+            .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 8.dp)
+            .padding(12.dp)
+            .testTag("brush_customize_panel"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        // Row 1: Category tabs + Done button
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Text(
+            text = "${displayBrush.category.label} BRUSH OPTIONS".uppercase(),
+            fontFamily = NeoEdSpaceMono,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+            color = RetroLabel,
+          )
+          NeoEdButton(
+            onClick = { showCustomizeOptions = false },
+            cornerRadius = 10.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.size(30.dp).testTag("brush_options_close"),
           ) {
-            BrushCategory.entries.forEach { cat ->
-              val isSelected = !isEraserActive && selectedCategory == cat
-              Surface(
-                onClick = {
-                  selectedCategory = cat
-                  val target = BrushKind.entries.firstOrNull { it.category == cat } ?: BrushKind.PEN
-                  if (activeBrush?.category != cat || isEraserActive) {
-                    onSelectBrush(target)
-                  }
-                },
-                shape = RoundedCornerShape(10.dp),
-                color = if (isSelected) NeoYellow else NeoSubtle,
-                border = BorderStroke(if (isSelected) 2.dp else 1.2.dp, NeoInk),
-                modifier = Modifier.height(40.dp).minimumInteractiveComponentSize().testTag("brush_cat_${cat.name.lowercase()}"),
-              ) {
-                Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-                  Text(
-                    text = cat.label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                      fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    ),
-                    color = NeoInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-              }
-            }
-          }
-
-          Surface(
-            onClick = onDone,
-            shape = RoundedCornerShape(10.dp),
-            color = NeoInk,
-            modifier = Modifier.height(40.dp).minimumInteractiveComponentSize().testTag("brush_done_button"),
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 10.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-              Icon(Icons.Rounded.Check, contentDescription = "Done", tint = Color.White, modifier = Modifier.size(16.dp))
-              Text("Done", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
-            }
+            Text(
+              text = "✕",
+              fontFamily = NeoEdSpaceMono,
+              fontWeight = FontWeight.Bold,
+              fontSize = 12.sp,
+              color = RetroBtnInk,
+            )
           }
         }
 
-        // Row 2: Live preview brush tiles for the active category + Customize + Eraser
         Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          presets.forEach { preset ->
-            val selected = !isEraserActive && activeBrush == preset
-            Surface(
-              onClick = { onSelectBrush(preset) },
-              shape = RoundedCornerShape(12.dp),
-              color = if (selected) NeoYellow.copy(alpha = 0.35f) else Color(0xFFFAFAFA),
-              border = BorderStroke(if (selected) 2.2.dp else 1.2.dp, if (selected) NeoInk else Color(0xFFCBD5E1)),
-              modifier = Modifier.width(86.dp).height(52.dp).testTag("brush_preset_${preset.name.lowercase()}"),
-            ) {
-              Column(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally,
-              ) {
-                Canvas(modifier = Modifier.fillMaxWidth().height(24.dp)) {
-                  val previewPts =
-                    (0..14).map { idx ->
-                      val t = idx / 14f
-                      Offset(size.width * (0.08f + 0.84f * t), size.height * (0.5f - 0.25f * sin(t * 2f * PI.toFloat())))
-                    }
-                  with(BrushStrokeRenderer) {
-                    drawBrushStroke(
-                      points = previewPts,
-                      brushKind = preset,
-                      baseColor = if (preset.category == BrushCategory.ARTISTIC && preset == BrushKind.HIGHLIGHTER) Color(0xFFEAB308) else NeoInk,
-                      strokeWidthPx = 7f,
-                      nibAngleDeg = if (selected) brushNibAngleDeg else preset.defaultNibAngleDeg,
-                      nibRoundnessPct = if (selected) brushNibRoundnessPct else preset.defaultNibRoundnessPct,
-                    )
-                  }
+          NibAngleRoundnessDial(
+            angleDeg = brushNibAngleDeg,
+            roundnessPct = brushNibRoundnessPct,
+            color = activeColor,
+            onAngleChange = onSetNibAngle,
+            onRoundnessChange = onSetNibRoundness,
+            modifier = Modifier.size(80.dp).testTag("brush_nib_dial"),
+          )
+
+          Box(
+            modifier =
+              Modifier.weight(1f)
+                .height(80.dp)
+                .softWellSurface(cornerRadius = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+          ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+              val pts =
+                (0..24).map { idx ->
+                  val t = idx / 24f
+                  val x = size.width * (0.04f + 0.92f * t)
+                  val y = size.height * (0.5f - 0.24f * sin(t * 2f * PI.toFloat()))
+                  Offset(x, y)
                 }
-                Text(
-                  text = preset.label,
-                  style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                  color = NeoInk,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+              with(BrushStrokeRenderer) {
+                drawBrushStroke(
+                  points = pts,
+                  brushKind = displayBrush,
+                  baseColor = activeColor,
+                  strokeWidthPx = (brushStrokeWidthPx * 0.72f).coerceIn(3f, 26f),
+                  nibAngleDeg = brushNibAngleDeg,
+                  nibRoundnessPct = brushNibRoundnessPct,
                 )
               }
             }
           }
+        }
 
-          Surface(
+        BrushOptionSliderRow(
+          label = "ANGLE",
+          valueText = "${brushNibAngleDeg.roundToInt()}°",
+          value = brushNibAngleDeg,
+          range = -180f..180f,
+          onValueChange = onSetNibAngle,
+          testTag = "brush_angle_slider",
+        )
+        BrushOptionSliderRow(
+          label = "ROUND",
+          valueText = "${brushNibRoundnessPct.roundToInt()}%",
+          value = brushNibRoundnessPct,
+          range = 5f..100f,
+          onValueChange = onSetNibRoundness,
+          testTag = "brush_roundness_slider",
+        )
+      }
+    }
+
+    // Main Retro Brush Panel (.bp)
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 10.dp)
+          .padding(10.dp)
+          .testTag("neo_brush_studio_panel"),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      // Row 1: 4 category tabs + orange Done button (.dn)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+      ) {
+        BrushCategory.entries.forEach { cat ->
+          val isSelected = !isEraserActive && selectedCategory == cat
+          NeoEdButton(
             onClick = {
-              if (isEraserActive) onSelectBrush(displayBrush)
-              showCustomizeOptions = !showCustomizeOptions
+              selectedCategory = cat
+              val target = BrushKind.entries.firstOrNull { it.category == cat } ?: BrushKind.PEN
+              if (activeBrush?.category != cat || isEraserActive) {
+                onSelectBrush(target)
+              }
             },
-            shape = RoundedCornerShape(12.dp),
-            color = if (showCustomizeOptions && !isEraserActive) NeoYellow else NeoSubtle,
-            border = BorderStroke(1.5.dp, NeoInk),
-            modifier = Modifier.height(52.dp).minimumInteractiveComponentSize().testTag("brush_customize_button"),
+            backgroundColor = if (isSelected) RetroActiveBottom else RetroBtnTop,
+            cornerRadius = 10.dp,
+            shadowHeight = if (isSelected) 0.dp else 2.dp,
+            modifier =
+              Modifier.weight(1f)
+                .height(38.dp)
+                .testTag("brush_cat_${cat.name.lowercase()}"),
           ) {
-            Column(
-              modifier = Modifier.padding(horizontal = 10.dp),
-              verticalArrangement = Arrangement.Center,
-              horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-              Icon(Icons.Rounded.Tune, contentDescription = "Brush Options", tint = NeoInk, modifier = Modifier.size(18.dp))
-              Text("Options", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = NeoInk)
-            }
+            Text(
+              text = cat.label.uppercase(),
+              fontFamily = NeoEdSpaceMono,
+              fontWeight = FontWeight.Bold,
+              fontSize = 8.5.sp,
+              letterSpacing = (-0.2).sp,
+              color = if (isSelected) RetroActiveInk else RetroBtnInk,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.padding(horizontal = 2.dp),
+            )
           }
+        }
 
-          Surface(
-            onClick = {
-              onSelectEraser(!isEraserActive)
-              if (!isEraserActive) showCustomizeOptions = false
-            },
-            shape = RoundedCornerShape(12.dp),
-            color = if (isEraserActive) NeoYellow else NeoSubtle,
-            border = BorderStroke(1.5.dp, NeoInk),
-            modifier = Modifier.height(52.dp).minimumInteractiveComponentSize().testTag("brush_eraser_button"),
+        NeoEdButton(
+          onClick = onDone,
+          backgroundColor = RetroPuBottom,
+          cornerRadius = 10.dp,
+          shadowHeight = 2.dp,
+          modifier = Modifier.width(74.dp).height(38.dp).testTag("brush_done_button"),
+        ) {
+          Text(
+            text = "✓ DONE",
+            fontFamily = NeoEdSpaceMono,
+            fontWeight = FontWeight.Bold,
+            fontSize = 9.5.sp,
+            letterSpacing = 0.2.sp,
+            color = RetroPuInk,
+            maxLines = 1,
+          )
+        }
+      }
+
+      // Row 2: 3 wave preview presets + Options + Eraser
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        presets.take(3).forEach { preset ->
+          val selected = !isEraserActive && activeBrush == preset
+          NeoEdButton(
+            onClick = { onSelectBrush(preset) },
+            backgroundColor = if (selected) RetroActiveBottom else RetroBtnTop,
+            cornerRadius = 10.dp,
+            shadowHeight = if (selected) 0.dp else 2.dp,
+            modifier = Modifier.weight(1f).height(50.dp).testTag("brush_preset_${preset.name.lowercase()}"),
           ) {
             Column(
-              modifier = Modifier.padding(horizontal = 10.dp),
-              verticalArrangement = Arrangement.Center,
+              modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.SpaceBetween,
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-              Icon(Icons.Rounded.AutoFixHigh, contentDescription = "Eraser", tint = NeoInk, modifier = Modifier.size(18.dp))
-              Text("Eraser", style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold), color = NeoInk)
+              Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
+                val previewPts =
+                  (0..14).map { idx ->
+                    val t = idx / 14f
+                    Offset(size.width * (0.06f + 0.88f * t), size.height * (0.55f - 0.30f * sin(t * 2f * PI.toFloat())))
+                  }
+                with(BrushStrokeRenderer) {
+                  drawBrushStroke(
+                    points = previewPts,
+                    brushKind = preset,
+                    baseColor = if (preset == BrushKind.HIGHLIGHTER) Color(0xFFEAB308) else Color.Black,
+                    strokeWidthPx = 6f,
+                    nibAngleDeg = if (selected) brushNibAngleDeg else preset.defaultNibAngleDeg,
+                    nibRoundnessPct = if (selected) brushNibRoundnessPct else preset.defaultNibRoundnessPct,
+                  )
+                }
+              }
+              Text(
+                text = preset.label.uppercase(),
+                fontFamily = NeoEdSpaceMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 8.5.sp,
+                letterSpacing = (-0.1).sp,
+                color = if (selected) RetroActiveInk else RetroBtnInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
         }
 
-        // Row 3: Quick color swatches
-        if (!isEraserActive) {
+        NeoEdButton(
+          onClick = {
+            if (isEraserActive) onSelectBrush(displayBrush)
+            showCustomizeOptions = !showCustomizeOptions
+          },
+          backgroundColor = if (showCustomizeOptions && !isEraserActive) RetroActiveBottom else RetroBtnTop,
+          cornerRadius = 10.dp,
+          shadowHeight = if (showCustomizeOptions && !isEraserActive) 0.dp else 2.dp,
+          modifier = Modifier.weight(0.85f).height(50.dp).testTag("brush_customize_button"),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(
+              text = "⚙",
+              fontSize = 13.sp,
+              color = if (showCustomizeOptions && !isEraserActive) RetroActiveInk else RetroBtnInk,
+            )
+            Text(
+              text = "OPTIONS",
+              fontFamily = NeoEdSpaceMono,
+              fontWeight = FontWeight.Bold,
+              fontSize = 8.sp,
+              letterSpacing = (-0.2).sp,
+              color = if (showCustomizeOptions && !isEraserActive) RetroActiveInk else RetroBtnInk,
+              maxLines = 1,
+            )
+          }
+        }
+
+        NeoEdButton(
+          onClick = {
+            onSelectEraser(!isEraserActive)
+            if (!isEraserActive) showCustomizeOptions = false
+          },
+          backgroundColor = if (isEraserActive) RetroActiveBottom else RetroBtnTop,
+          cornerRadius = 10.dp,
+          shadowHeight = if (isEraserActive) 0.dp else 2.dp,
+          modifier = Modifier.weight(0.85f).height(50.dp).testTag("brush_eraser_button"),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(
+              text = "⌫",
+              fontSize = 13.sp,
+              color = if (isEraserActive) RetroActiveInk else RetroBtnInk,
+            )
+            Text(
+              text = "ERASER",
+              fontFamily = NeoEdSpaceMono,
+              fontWeight = FontWeight.Bold,
+              fontSize = 8.sp,
+              letterSpacing = (-0.2).sp,
+              color = if (isEraserActive) RetroActiveInk else RetroBtnInk,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+
+      // Inline brush size slider when Options is open (matching HTML input[type=range])
+      if (showCustomizeOptions && !isEraserActive) {
+        Slider(
+          value = brushStrokeWidthPx.coerceIn(2f, 80f),
+          onValueChange = onSetWidth,
+          valueRange = 2f..80f,
+          colors =
+            SliderDefaults.colors(
+              thumbColor = RetroPuBottom,
+              activeTrackColor = RetroPuBottom,
+              inactiveTrackColor = RetroWell,
+            ),
+          modifier = Modifier.fillMaxWidth().height(28.dp).testTag("brush_size_slider"),
+        )
+      }
+
+      // Row 3: 7 circular 30dp color dots + conic-gradient custom dot (.dots)
+      if (!isEraserActive) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          BRUSH_SWATCH_COLORS.forEach { hex ->
+            val isSelected = brushColorHex.equals(hex, ignoreCase = true)
+            Box(
+              modifier =
+                Modifier.weight(1f)
+                  .height(40.dp)
+                  .clickable { onSetColor(hex) }
+                  .testTag("brush_color_${hex.removePrefix("#")}"),
+              contentAlignment = Alignment.Center,
+            ) {
+              Box(
+                modifier =
+                  Modifier.size(30.dp)
+                    .then(
+                      if (isSelected) {
+                        Modifier.border(3.dp, RetroFocusAmber, CircleShape).padding(3.dp)
+                      } else {
+                        Modifier
+                      }
+                    )
+                    .clip(CircleShape)
+                    .background(parseHexColor(hex, NeoInk))
+                    .border(2.dp, RetroSwatchBorder, CircleShape),
+              )
+            }
+          }
+
+          val isCustomColor = BRUSH_SWATCH_COLORS.none { it.equals(brushColorHex, ignoreCase = true) }
+          Box(
+            modifier =
+              Modifier.weight(1f)
+                .height(40.dp)
+                .clickable { showCustomColorRow = !showCustomColorRow }
+                .testTag("brush_color_custom_toggle"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Box(
+              modifier =
+                Modifier.size(30.dp)
+                  .then(
+                    if (isCustomColor) {
+                      Modifier.border(3.dp, RetroFocusAmber, CircleShape).padding(3.dp)
+                    } else {
+                      Modifier
+                    }
+                  )
+                  .clip(CircleShape)
+                  .background(
+                    androidx.compose.ui.graphics.Brush.sweepGradient(
+                      listOf(
+                        Color(0xFFFF0000),
+                        Color(0xFFFFFF00),
+                        Color(0xFF00FF00),
+                        Color(0xFF00FFFF),
+                        Color(0xFF0000FF),
+                        Color(0xFFFF00FF),
+                        Color(0xFFFF0000),
+                      )
+                    )
+                  )
+                  .border(2.dp, RetroSwatchBorder, CircleShape),
+            )
+          }
+        }
+
+        AnimatedVisibility(visible = showCustomColorRow) {
           Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            BRUSH_SWATCH_COLORS.forEach { hex ->
+            BRUSH_EXTRA_COLORS.forEach { hex ->
               val isSelected = brushColorHex.equals(hex, ignoreCase = true)
               Box(
                 modifier =
-                  Modifier.minimumInteractiveComponentSize()
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .background(parseHexColor(hex, NeoInk))
-                    .border(
-                      width = if (isSelected) 2.5.dp else 1.2.dp,
-                      color = if (isSelected) NeoYellow else NeoInk,
-                      shape = CircleShape,
-                    )
-                    .clickable { onSetColor(hex) }
-                    .testTag("brush_color_${hex.removePrefix("#")}"),
-              )
+                  Modifier.weight(1f)
+                    .height(36.dp)
+                    .clickable {
+                      onSetColor(hex)
+                      showCustomColorRow = false
+                    },
+                contentAlignment = Alignment.Center,
+              ) {
+                Box(
+                  modifier =
+                    Modifier.size(26.dp)
+                      .then(
+                        if (isSelected) Modifier.border(2.5.dp, RetroFocusAmber, CircleShape).padding(2.dp)
+                        else Modifier
+                      )
+                      .clip(CircleShape)
+                      .background(parseHexColor(hex, NeoInk))
+                      .border(2.dp, RetroSwatchBorder, CircleShape),
+                )
+              }
             }
           }
         }
@@ -427,9 +550,12 @@ private fun BrushOptionSliderRow(
   ) {
     Text(
       text = label,
-      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-      color = NeoInk,
-      modifier = Modifier.width(68.dp),
+      fontFamily = NeoEdSpaceMono,
+      fontWeight = FontWeight.Bold,
+      fontSize = 10.sp,
+      letterSpacing = 0.6.sp,
+      color = RetroLabel,
+      modifier = Modifier.width(56.dp),
     )
     Slider(
       value = value.coerceIn(range.start, range.endInclusive),
@@ -437,26 +563,24 @@ private fun BrushOptionSliderRow(
       valueRange = range,
       colors =
         SliderDefaults.colors(
-          thumbColor = NeoYellow,
-          activeTrackColor = NeoInk,
-          inactiveTrackColor = Color(0xFFE2E8F0),
+          thumbColor = RetroPuBottom,
+          activeTrackColor = RetroPuBottom,
+          inactiveTrackColor = RetroWell,
         ),
       modifier = Modifier.weight(1f).testTag(testTag),
     )
-    Surface(
-      shape = RoundedCornerShape(8.dp),
-      color = NeoSubtle,
-      border = BorderStroke(1.2.dp, NeoInk),
-      modifier = Modifier.width(56.dp),
+    Box(
+      modifier = Modifier.width(54.dp).softWellSurface(cornerRadius = 8.dp).padding(vertical = 4.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      Box(modifier = Modifier.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-        Text(
-          text = valueText,
-          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-          color = NeoInk,
-          maxLines = 1,
-        )
-      }
+      Text(
+        text = valueText,
+        fontFamily = NeoEdSpaceMono,
+        fontWeight = FontWeight.Bold,
+        fontSize = 10.sp,
+        color = RetroBtnInk,
+        maxLines = 1,
+      )
     }
   }
 }
@@ -471,9 +595,9 @@ private fun NibAngleRoundnessDial(
   modifier: Modifier = Modifier,
 ) {
   Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = Color(0xFFFAFAFA),
-    border = BorderStroke(1.5.dp, NeoInk),
+    shape = RoundedCornerShape(14.dp),
+    color = SoftWell,
+    border = BorderStroke(1.dp, SoftHairline),
     modifier =
       modifier.pointerInput(Unit) {
         detectDragGestures { change, _ ->

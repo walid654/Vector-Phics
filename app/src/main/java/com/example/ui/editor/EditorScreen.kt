@@ -279,6 +279,7 @@ private fun EditorScreenContent(
   var activeToolFlyout by remember { mutableStateOf<EditorToolFlyout?>(null) }
   var showNeoTextSheet by remember { mutableStateOf(false) }
   var showSaveAsSheet by remember { mutableStateOf(false) }
+  var showUnsavedExitDialog by remember { mutableStateOf(false) }
   var neoToastMessage by remember { mutableStateOf<String?>(null) }
   var activeColorTargetStroke by remember { mutableStateOf(false) }
   var editingShapeId by remember { mutableStateOf<String?>(null) }
@@ -428,25 +429,20 @@ private fun EditorScreenContent(
     }
   }
 
-  BackHandler(
-    enabled =
-      activeTopMenu != null ||
-        showNeoTextSheet ||
-        showSaveAsSheet ||
-        showDownloadSheet ||
-        activeToolFlyout != null ||
-        showAddCanvasSheet ||
-        showPageColorInspectorSheet ||
-        uiState.activeContextSheet != null ||
-        uiState.isToolsDockOpen ||
-        uiState.isToolPanelOpen ||
-        uiState.isVectorDraftingMode ||
-        uiState.isDirectNodeEditing ||
-        uiState.selectedIds.isNotEmpty() ||
-        editingTextElementId != null ||
-        editingShapeId != null
-  ) {
+  val hasUnsavedChanges =
+    uiState.isSaving || uiState.saveStatusLabel != "All changes saved"
+
+  fun requestNavigateHome() {
+    if (hasUnsavedChanges) {
+      showUnsavedExitDialog = true
+    } else {
+      onNavigateHome()
+    }
+  }
+
+  BackHandler(enabled = true) {
     when {
+      showUnsavedExitDialog -> showUnsavedExitDialog = false
       activeTopMenu != null -> activeTopMenu = null
       showNeoTextSheet -> showNeoTextSheet = false
       showSaveAsSheet -> showSaveAsSheet = false
@@ -462,6 +458,7 @@ private fun EditorScreenContent(
       uiState.selectedIds.isNotEmpty() -> viewModel.clearSelection()
       uiState.isToolsDockOpen -> viewModel.closeToolsDock()
       uiState.isToolPanelOpen -> viewModel.closeToolPanel()
+      else -> requestNavigateHome()
     }
   }
 
@@ -498,17 +495,18 @@ private fun EditorScreenContent(
         }
       }
     } else {
-      BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding).background(Color.White)) {
+      BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding).background(SoftCanvasBg)) {
         val isWideScreen = false
         val isDockedMode =
           liveEditingText != null ||
             liveEditingShape != null ||
             uiState.isVectorDraftingMode ||
             (uiState.isDrawingMode && !uiState.isToolsDockOpen) ||
+            uiState.activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL ||
             uiState.selectedElements.isNotEmpty()
 
-        Box(modifier = Modifier.fillMaxSize().background(Color.White)) {
-          Column(modifier = Modifier.fillMaxSize().background(Color.White)) {
+        Box(modifier = Modifier.fillMaxSize().background(SoftCanvasBg)) {
+          Column(modifier = Modifier.fillMaxSize().background(SoftCanvasBg)) {
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
               if (false) {
                 NavigationRail(
@@ -644,6 +642,10 @@ private fun EditorScreenContent(
                 onDeleteVectorNode = viewModel::deleteVectorNodeAt,
                 onToggleVectorNodeSmooth = viewModel::toggleVectorNodeSmoothAt,
                 liquifyBrushSizeDp = uiState.liquifyBrushSizeDp,
+                liquifyBrushWidthDp = uiState.liquifyBrushWidthDp,
+                liquifyBrushHeightDp = uiState.liquifyBrushHeightDp,
+                liquifyBrushAngleDeg = uiState.liquifyBrushAngleDeg,
+                liquifyShowBrushSize = uiState.liquifyShowBrushSize,
                 onPrepareLiquifyPath = viewModel::prepareElementForLiquifyLive,
                 onApplyLiquifyBrush = viewModel::applyLiquifyBrush,
                 onPrepareWidthTool = viewModel::prepareElementForWidthTool,
@@ -840,6 +842,20 @@ private fun EditorScreenContent(
                     viewModel.setBrushColor(hex)
                   },
                   onSetBrushWidth = viewModel::setBrushWidth,
+                  onSetElementStrokeWidth = viewModel::applyWidthToolStroke,
+                  onApplyWidthProfilePreset = viewModel::applyWidthProfilePreset,
+                  onSetLiquifyBrushSize = viewModel::setLiquifyBrushSize,
+                  onSetLiquifyBrushWidth = viewModel::setLiquifyBrushWidth,
+                  onSetLiquifyBrushHeight = viewModel::setLiquifyBrushHeight,
+                  onSetLiquifyBrushAngle = viewModel::setLiquifyBrushAngle,
+                  onSetLiquifyIntensity = viewModel::setLiquifyIntensity,
+                  onSetLiquifyDetail = viewModel::setLiquifyDetail,
+                  onSetLiquifyComplexity = viewModel::setLiquifyComplexity,
+                  onSetLiquifyShowBrushSize = viewModel::setLiquifyShowBrushSize,
+                  onSetLiquifyAffectAnchors = viewModel::setLiquifyAffectAnchors,
+                  onSetLiquifyAffectInHandles = viewModel::setLiquifyAffectInHandles,
+                  onSetLiquifyAffectOutHandles = viewModel::setLiquifyAffectOutHandles,
+                  onResetLiquifyOptions = viewModel::resetLiquifyOptions,
                   onClearSelection = viewModel::clearSelection,
                 )
               }
@@ -877,15 +893,8 @@ private fun EditorScreenContent(
               onUndo = viewModel::undo,
               onRedo = viewModel::redo,
               onToggleMenu = { menu ->
-                if (menu == EditorTopMenu.HOME) {
-                  activeTopMenu = null
-                  activeToolFlyout = null
-                  viewModel.saveNow()
-                  onNavigateHome()
-                } else {
-                  activeToolFlyout = null
-                  activeTopMenu = if (activeTopMenu == menu) null else menu
-                }
+                activeToolFlyout = null
+                activeTopMenu = if (activeTopMenu == menu) null else menu
               },
             )
             NeoEditorMenuPanel(
@@ -895,8 +904,10 @@ private fun EditorScreenContent(
                 activeTopMenu = null
                 when {
                   menu == EditorTopMenu.HOME -> {
-                    viewModel.saveNow()
-                    onNavigateHome()
+                    when (label) {
+                      "New" -> showNewCustomArtboardSheet = true
+                      else -> requestNavigateHome()
+                    }
                   }
                   menu == EditorTopMenu.FILE ->
                     when (label) {
@@ -998,12 +1009,12 @@ private fun EditorScreenContent(
               exit = fadeOut() + slideOutVertically { -it / 2 },
             ) {
               Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = NeoEdYellow,
+                shape = RoundedCornerShape(16.dp),
+                color = SoftAmber,
+                shadowElevation = 4.dp,
                 modifier =
                   Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp)
-                    .neoEdHardShadow(offsetY = 3.dp, cornerRadius = 14.dp, color = NeoEdBlack)
-                    .border(2.5.dp, NeoEdBlack, RoundedCornerShape(14.dp))
+                    .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(16.dp))
                     .testTag("background_task_banner"),
               ) {
                 Row(
@@ -1077,7 +1088,7 @@ private fun EditorScreenContent(
                 }
                 viewModel.setBrushColor(hex)
               },
-              modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 20.dp),
+              modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
             )
           }
 
@@ -1088,21 +1099,19 @@ private fun EditorScreenContent(
               liveEditingText == null &&
               liveEditingShape == null &&
               activeToolFlyout == null &&
-              !uiState.activeToolMode.isWarpFamilyTool &&
               uiState.activeToolMode != StudioToolMode.FILL_TOOL &&
               !showNeoTextSheet &&
               !showDownloadSheet &&
               !showSaveAsSheet &&
               uiState.activeContextSheet == null
           if (showQuickFloatingWidgets) {
-            val floatingBottomOffset = if (uiState.selectedElements.isNotEmpty()) 74.dp else 88.dp
             Row(
               modifier =
                 Modifier
                   .align(Alignment.BottomCenter)
                   .fillMaxWidth()
                   .navigationBarsPadding()
-                  .padding(start = 8.dp, end = 8.dp, bottom = floatingBottomOffset),
+                  .padding(start = 10.dp, end = 10.dp, bottom = 84.dp),
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.Bottom,
             ) {
@@ -1164,7 +1173,7 @@ private fun EditorScreenContent(
           NeoEditorToast(
             message = neoToastMessage,
             prefersReducedMotion = prefersReducedMotion,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 148.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 150.dp),
           )
 
           // Spring Neo-brutalist Text Bottom Sheet
@@ -1239,6 +1248,22 @@ private fun EditorScreenContent(
               )
             },
           )
+
+          if (showUnsavedExitDialog) {
+            NeoUnsavedChangesDialog(
+              prefersReducedMotion = prefersReducedMotion,
+              onSaveAndExit = {
+                showUnsavedExitDialog = false
+                viewModel.saveNow()
+                onNavigateHome()
+              },
+              onDiscard = {
+                showUnsavedExitDialog = false
+                onNavigateHome()
+              },
+              onStay = { showUnsavedExitDialog = false },
+            )
+          }
 
           // Compact Mobile Pinned Sheet Dialog for Elements, Text, Uploads, Projects
           // Stays fixed in place when keyboard opens or lowers via the down-arrow
@@ -1869,8 +1894,7 @@ private fun FloatingToolsGridPopup(
   val palette = LocalStudioPalette.current
   val isDrawingOrColorActive =
     uiState.isDrawingMode ||
-      uiState.activeToolMode == StudioToolMode.FILL_TOOL ||
-      uiState.activeToolMode == StudioToolMode.WIDTH_TOOL
+      uiState.activeToolMode == StudioToolMode.FILL_TOOL
 
   // Every Vectorphic & marked Adobe Illustrator tool side-by-side in one scrollable pill bar
   val orderedTools =
@@ -1885,7 +1909,6 @@ private fun FloatingToolsGridPopup(
         StudioToolMode.LINE_TOOL,
         StudioToolMode.SHAPE_TOOL,
         StudioToolMode.PAINT_BRUSH,
-        StudioToolMode.WIDTH_TOOL,
         StudioToolMode.SHAPE_BUILDER,
         StudioToolMode.GRADIENT_TOOL,
         StudioToolMode.EYEDROPPER,
@@ -1957,20 +1980,6 @@ private fun FloatingToolsGridPopup(
                 text = "Eraser: tap strokes to erase",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                 color = palette.textPrimary,
-              )
-            }
-            uiState.activeToolMode == StudioToolMode.WIDTH_TOOL -> {
-              Text(
-                text = "${activeWidthDp.roundToInt()} pt",
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                color = palette.textPrimary,
-              )
-              Slider(
-                value = activeWidthDp.coerceIn(0f, 48f),
-                onValueChange = onSetElementStrokeWidth,
-                valueRange = 0f..48f,
-                colors = SliderDefaults.colors(thumbColor = IndigoDeep, activeTrackColor = IndigoDeep),
-                modifier = Modifier.width(180.dp).height(26.dp),
               )
             }
             else -> {

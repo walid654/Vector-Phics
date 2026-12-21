@@ -29,17 +29,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
 
-// Exact neo-brutalist palette tokens from HTML :root
-internal val NeoYellow = Color(0xFFFFD21F)
-internal val NeoPink = Color(0xFFFF4F7B)
-internal val NeoPurple = Color(0xFF7B61FF)
-internal val NeoCream = Color(0xFFFBF9F4)
-internal val NeoCreamStripe = Color(0xFFF0ECDF)
-internal val NeoBlack = Color(0xFF000000)
-internal val NeoWhite = Color(0xFFFFFFFF)
-internal val NeoRatioText = Color(0xFF444444)
-internal val NeoMutedText = Color(0xFF555555)
-internal val NeoInactiveTab = Color(0xFF666666)
+// Warm cream/stone Neumorphic ("Soft UI") home palette tokens
+internal val NeoYellow = Color(0xFFF0A72B)
+internal val NeoPink = Color(0xFFF0A72B)
+internal val NeoPurple = Color(0xFFF0A72B)
+internal val NeoCream = Color(0xFFEFEDE6)
+internal val NeoCreamStripe = Color(0xFFEAE7DF)
+internal val NeoBlack = Color(0xFF1A1815)
+internal val NeoWhite = Color(0xFFF6F4EF)
+internal val NeoRatioText = Color(0xFF6E6A61)
+internal val NeoMutedText = Color(0xFF6E6A61)
+internal val NeoInactiveTab = Color(0xFF8B867C)
+internal val NeoLogoPurple = Color(0xFF7B61FF)
+internal val NeoLogoBlack = Color(0xFF000000)
 
 // Local bundled Space Grotesk family (no downloadable fonts)
 internal val NeoSpaceGrotesk =
@@ -150,7 +152,8 @@ internal val PLATFORM_TEMPLATE_GROUPS: List<PlatformTemplateGroup> = run {
 }
 
 /**
- * Draws a crisp neo-brutalist hard offset shadow behind any rounded box or circle.
+ * Draws a soft translucent Neumorphic ambient drop shadow behind any rounded box or circle.
+ * Preserves crisp hard offset shadow when NeoLogoPurple is explicitly passed (for the original VP logo).
  */
 internal fun Modifier.neoHardShadow(
   offsetX: Dp = 0.dp,
@@ -162,21 +165,49 @@ internal fun Modifier.neoHardShadow(
   this.drawBehind {
     val ox = offsetX.toPx()
     val oy = offsetY.toPx()
+    val isLogoShadow = color == NeoLogoPurple
+    val resolvedColor =
+      when {
+        isLogoShadow -> color
+        color == NeoBlack || color == Color.Black -> Color(0x1E3A342B)
+        else -> color.copy(alpha = 0.24f)
+      }
     if (isCircle) {
       val radius = minOf(size.width, size.height) / 2f
       drawCircle(
-        color = color,
+        color = resolvedColor.copy(alpha = resolvedColor.alpha * 0.45f),
+        radius = radius + 2.dp.toPx(),
+        center = Offset(size.width / 2f + ox, size.height / 2f + oy * 0.9f),
+      )
+      drawCircle(
+        color = resolvedColor,
         radius = radius,
-        center = Offset(size.width / 2f + ox, size.height / 2f + oy),
+        center = Offset(size.width / 2f + ox, size.height / 2f + oy * 0.65f),
       )
     } else {
       val cr = cornerRadius.toPx()
-      drawRoundRect(
-        color = color,
-        topLeft = Offset(ox, oy),
-        size = size,
-        cornerRadius = CornerRadius(cr, cr),
-      )
+      if (isLogoShadow) {
+        drawRoundRect(
+          color = resolvedColor,
+          topLeft = Offset(ox, oy),
+          size = size,
+          cornerRadius = CornerRadius(cr, cr),
+        )
+      } else {
+        val expand = 2.dp.toPx()
+        drawRoundRect(
+          color = resolvedColor.copy(alpha = resolvedColor.alpha * 0.45f),
+          topLeft = Offset(ox - expand, oy * 0.9f - expand * 0.2f),
+          size = Size(size.width + expand * 2f, size.height + expand * 1.4f),
+          cornerRadius = CornerRadius(cr + expand, cr + expand),
+        )
+        drawRoundRect(
+          color = resolvedColor,
+          topLeft = Offset(ox, oy * 0.7f),
+          size = size,
+          cornerRadius = CornerRadius(cr, cr),
+        )
+      }
     }
   }
 

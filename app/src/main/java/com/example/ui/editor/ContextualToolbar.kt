@@ -278,6 +278,20 @@ fun BottomContextualDock(
   onSelectStudioTool: (StudioToolMode) -> Unit = {},
   onSetBrushColor: (String) -> Unit = {},
   onSetBrushWidth: (Float) -> Unit = {},
+  onSetElementStrokeWidth: (Float) -> Unit = {},
+  onApplyWidthProfilePreset: (String) -> Unit = {},
+  onSetLiquifyBrushSize: (Float) -> Unit = {},
+  onSetLiquifyBrushWidth: (Float) -> Unit = {},
+  onSetLiquifyBrushHeight: (Float) -> Unit = {},
+  onSetLiquifyBrushAngle: (Float) -> Unit = {},
+  onSetLiquifyIntensity: (Float) -> Unit = {},
+  onSetLiquifyDetail: (Float) -> Unit = {},
+  onSetLiquifyComplexity: (Int) -> Unit = {},
+  onSetLiquifyShowBrushSize: (Boolean) -> Unit = {},
+  onSetLiquifyAffectAnchors: (Boolean) -> Unit = {},
+  onSetLiquifyAffectInHandles: (Boolean) -> Unit = {},
+  onSetLiquifyAffectOutHandles: (Boolean) -> Unit = {},
+  onResetLiquifyOptions: () -> Unit = {},
   onClearSelection: () -> Unit,
 ) {
   val selected = uiState.selectedElements
@@ -329,16 +343,14 @@ fun BottomContextualDock(
     modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    // Neo-brutalist floating bar matching Tools tray & Bottom dock
+    // Warm Soft UI floating bottom context bar
     Row(
       modifier =
         Modifier
           .padding(horizontal = 12.dp, vertical = 10.dp)
-          .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
-          .background(NeoEdWhite, RoundedCornerShape(20.dp))
-          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp))
+          .softRaisedCard(cornerRadius = 22.dp, surfaceColor = SoftSurface, shadowOffsetY = 5.dp)
           .horizontalScroll(rememberScrollState())
-          .padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 9.dp)
+          .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
           .testTag("floating_bottom_context_pill"),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -428,12 +440,14 @@ fun BottomContextualDock(
             testTag = "ctx_shape_swap_button",
             onClick = { onOpenSheet(ContextSheet.SHAPE_SWAP) },
           )
-          PillTextButton(
-            label = "Edit",
-            selected = false,
-            testTag = "ctx_shape_edit_label_button",
-            onClick = { onEditShape(primary) },
-          )
+          if (sheet != ContextSheet.WARP && !uiState.activeToolMode.isWarpFamilyTool) {
+            PillTextButton(
+              label = "Edit",
+              selected = false,
+              testTag = "ctx_shape_edit_label_button",
+              onClick = { onEditShape(primary) },
+            )
+          }
           PillColorSwatchIconButton(
             hex = primary.fillColorHex,
             gradientStopsHex = shapeGradStops,
@@ -487,7 +501,9 @@ fun BottomContextualDock(
           }
           SelectionVectorToolButtons(
             uiState = uiState,
+            primary = primary,
             sheet = sheet,
+            onOpenSheet = onOpenSheet,
             onSelectShapeEditTool = onSelectShapeEditTool,
             onSelectStudioTool = onSelectStudioTool,
           )
@@ -583,7 +599,9 @@ fun BottomContextualDock(
           }
           SelectionVectorToolButtons(
             uiState = uiState,
+            primary = primary,
             sheet = sheet,
+            onOpenSheet = onOpenSheet,
             onSelectShapeEditTool = onSelectShapeEditTool,
             onSelectStudioTool = onSelectStudioTool,
           )
@@ -626,8 +644,9 @@ fun BottomContextualDock(
       Column(
         modifier =
           Modifier.fillMaxWidth()
-            .background(NeoEdWhite, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-            .border(2.5.dp, NeoEdBlack, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
+            .neoEdHardShadow(offsetY = (-2).dp, cornerRadius = 26.dp, color = SoftShadowDark)
+            .background(SoftSurface, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .border(1.dp, SoftHighlight, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)),
         horizontalAlignment = Alignment.CenterHorizontally,
       ) {
         Box(
@@ -636,10 +655,10 @@ fun BottomContextualDock(
               .width(42.dp)
               .height(5.dp)
               .clip(RoundedCornerShape(999.dp))
-              .background(NeoEdBlack)
+              .background(Color(0xFFD0CCC2))
               .clickable { onOpenSheet(null) },
         )
-        Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(NeoEdBlack))
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
         ContextualSubPanel(
             sheet = sheet!!,
             uiState = uiState,
@@ -682,6 +701,21 @@ fun BottomContextualDock(
             onApplyPathfinder = onApplyPathfinder,
             onReflect = onReflect,
             onFlipInPlace = onFlipInPlace,
+            onSelectStudioTool = onSelectStudioTool,
+            onSetElementStrokeWidth = onSetElementStrokeWidth,
+            onApplyWidthProfilePreset = onApplyWidthProfilePreset,
+            onSetLiquifyBrushSize = onSetLiquifyBrushSize,
+            onSetLiquifyBrushWidth = onSetLiquifyBrushWidth,
+            onSetLiquifyBrushHeight = onSetLiquifyBrushHeight,
+            onSetLiquifyBrushAngle = onSetLiquifyBrushAngle,
+            onSetLiquifyIntensity = onSetLiquifyIntensity,
+            onSetLiquifyDetail = onSetLiquifyDetail,
+            onSetLiquifyComplexity = onSetLiquifyComplexity,
+            onSetLiquifyShowBrushSize = onSetLiquifyShowBrushSize,
+            onSetLiquifyAffectAnchors = onSetLiquifyAffectAnchors,
+            onSetLiquifyAffectInHandles = onSetLiquifyAffectInHandles,
+            onSetLiquifyAffectOutHandles = onSetLiquifyAffectOutHandles,
+            onResetLiquifyOptions = onResetLiquifyOptions,
         )
       }
     }
@@ -1010,9 +1044,7 @@ fun PenCurvatureDraftBar(
       Modifier.fillMaxWidth()
         .navigationBarsPadding()
         .padding(horizontal = 12.dp, vertical = 10.dp)
-        .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
-        .background(NeoEdWhite, RoundedCornerShape(20.dp))
-        .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp))
+        .softRaisedCard(cornerRadius = 24.dp, surfaceColor = SoftSurface, shadowOffsetY = 6.dp)
         .testTag("pen_curvature_draft_bar"),
   ) {
       Row(
@@ -1346,9 +1378,7 @@ fun DrawingModeBottomStrip(
         Modifier.fillMaxWidth()
           .navigationBarsPadding()
           .padding(horizontal = 12.dp, vertical = 10.dp)
-          .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 20.dp, color = NeoEdBlack)
-          .background(NeoEdWhite, RoundedCornerShape(20.dp))
-          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(20.dp)),
+          .softRaisedCard(cornerRadius = 24.dp, surfaceColor = SoftSurface, shadowOffsetY = 6.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1435,6 +1465,21 @@ private fun ContextualSubPanel(
   onApplyPathfinder: (PathfinderOp) -> Unit = {},
   onReflect: (ReflectDirection, Float) -> Unit = { _, _ -> },
   onFlipInPlace: (Boolean, Boolean) -> Unit = { _, _ -> },
+  onSelectStudioTool: (StudioToolMode) -> Unit = {},
+  onSetElementStrokeWidth: (Float) -> Unit = {},
+  onApplyWidthProfilePreset: (String) -> Unit = {},
+  onSetLiquifyBrushSize: (Float) -> Unit = {},
+  onSetLiquifyBrushWidth: (Float) -> Unit = {},
+  onSetLiquifyBrushHeight: (Float) -> Unit = {},
+  onSetLiquifyBrushAngle: (Float) -> Unit = {},
+  onSetLiquifyIntensity: (Float) -> Unit = {},
+  onSetLiquifyDetail: (Float) -> Unit = {},
+  onSetLiquifyComplexity: (Int) -> Unit = {},
+  onSetLiquifyShowBrushSize: (Boolean) -> Unit = {},
+  onSetLiquifyAffectAnchors: (Boolean) -> Unit = {},
+  onSetLiquifyAffectInHandles: (Boolean) -> Unit = {},
+  onSetLiquifyAffectOutHandles: (Boolean) -> Unit = {},
+  onResetLiquifyOptions: () -> Unit = {},
 ) {
   val palette = LocalStudioPalette.current
   var isFontListExpanded by remember(sheet, primary.id) { mutableStateOf(false) }
@@ -1455,7 +1500,7 @@ private fun ContextualSubPanel(
               ContextSheet.COLOR,
               ContextSheet.STROKE_COLOR,
               ContextSheet.EFFECT_COLOR,
-              ContextSheet.EFFECT_SECONDARY_COLOR -> 312.dp
+              ContextSheet.EFFECT_SECONDARY_COLOR -> 368.dp
               ContextSheet.STYLE -> if (primary is ShapeElement) 310.dp else 244.dp
               ContextSheet.CORNERS -> if (primary is ShapeElement) 264.dp else 244.dp
               ContextSheet.SHAPE_EDIT -> 380.dp
@@ -1471,14 +1516,14 @@ private fun ContextualSubPanel(
               ContextSheet.TEXT_STYLES,
               ContextSheet.REFLECT -> 310.dp
               ContextSheet.PATHFINDER -> 260.dp
+              ContextSheet.WARP -> 250.dp
               else -> 244.dp
             }
         ),
   ) {
     Column(modifier = Modifier.fillMaxWidth()) {
       val showGenericHeader =
-        sheet != ContextSheet.COLOR &&
-          !(sheet == ContextSheet.FONT && !isFontListExpanded)
+        !(sheet == ContextSheet.FONT && !isFontListExpanded)
       if (showGenericHeader) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
@@ -1531,6 +1576,7 @@ private fun ContextualSubPanel(
                   ContextSheet.EFFECT_COLOR -> "Effect color"
                   ContextSheet.EFFECT_SECONDARY_COLOR -> "Effect color 2"
                   ContextSheet.PATHFINDER -> "Pathfinder"
+                  ContextSheet.WARP -> "Warp & Width"
                   ContextSheet.REFLECT -> "Reflect & Mirror"
                   ContextSheet.TRANSPARENCY -> "Transparency"
                   ContextSheet.BLEND -> "Blending Options"
@@ -1556,15 +1602,15 @@ private fun ContextualSubPanel(
                 else -> onClose()
               }
             },
-            backgroundColor = NeoEdYellow,
-            cornerRadius = 10.dp,
+            backgroundColor = SoftAmber,
+            cornerRadius = 12.dp,
             shadowHeight = 2.dp,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.minimumInteractiveComponentSize().size(34.dp),
           ) {
-            Icon(Icons.Rounded.Check, contentDescription = "Apply and close", tint = NeoEdBlack, modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Check, contentDescription = "Apply and close", tint = SoftInk, modifier = Modifier.size(18.dp))
           }
         }
-        Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(NeoEdBlack))
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
       }
 
       when (sheet) {
@@ -1663,6 +1709,8 @@ private fun ContextualSubPanel(
             onSelectGradient = { start, end, angle, stops, isRadial ->
               onUpdateGradient(start, end, angle, stops, isRadial)
             },
+            onPickEyedropper = { onSelectStudioTool(StudioToolMode.EYEDROPPER) },
+            isEyedropperActive = uiState.activeToolMode == StudioToolMode.EYEDROPPER,
           )
         }
 
@@ -1690,6 +1738,8 @@ private fun ContextualSubPanel(
                 )
               }
             },
+            onPickEyedropper = { onSelectStudioTool(StudioToolMode.EYEDROPPER) },
+            isEyedropperActive = uiState.activeToolMode == StudioToolMode.EYEDROPPER,
           )
         }
 
@@ -3015,6 +3065,17 @@ private fun ContextualSubPanel(
           )
         }
 
+        ContextSheet.WARP -> {
+          WarpToolsPanel(
+            uiState = uiState,
+            primary = primary,
+            onSelectTool = onSelectStudioTool,
+            onSetElementStrokeWidth = onSetElementStrokeWidth,
+            onApplyWidthProfilePreset = onApplyWidthProfilePreset,
+            onSetLiquifyBrushSize = onSetLiquifyBrushSize,
+          )
+        }
+
         ContextSheet.REFLECT -> {
           ReflectPanel(
             onReflect = onReflect,
@@ -3325,7 +3386,6 @@ private fun HorizontalToolsFlipRibbon(
       StudioToolMode.LINE_TOOL,
       StudioToolMode.SHAPE_TOOL,
       StudioToolMode.PAINT_BRUSH,
-      StudioToolMode.WIDTH_TOOL,
       StudioToolMode.SHAPE_BUILDER,
       StudioToolMode.GRADIENT_TOOL,
       StudioToolMode.EYEDROPPER,
@@ -4347,14 +4407,14 @@ private fun PillTextButton(
 ) {
   NeoEdButton(
     onClick = onClick,
-    backgroundColor = if (selected) NeoEdYellow else NeoEdWhite,
-    borderColor = NeoEdBlack,
-    cornerRadius = 12.dp,
+    backgroundColor = if (selected) SoftAmber else SoftSurfaceBright,
+    borderColor = if (selected) Color(0x40FFFFFF) else SoftHairline,
+    cornerRadius = 13.dp,
     shadowHeight = if (selected) 3.dp else 2.dp,
     modifier =
       Modifier
         .minimumInteractiveComponentSize()
-        .height(36.dp)
+        .height(38.dp)
         .testTag(testTag),
   ) {
     Text(
@@ -4362,7 +4422,7 @@ private fun PillTextButton(
       fontFamily = NeoEdSpaceGrotesk,
       fontSize = 13.sp,
       fontWeight = FontWeight.Bold,
-      color = NeoEdBlack,
+      color = SoftInk,
       maxLines = 1,
       modifier = Modifier.padding(horizontal = 11.dp),
     )
@@ -4372,10 +4432,37 @@ private fun PillTextButton(
 @Composable
 private fun SelectionVectorToolButtons(
   uiState: EditorUiState,
+  primary: CanvasElement?,
   sheet: ContextSheet?,
+  onOpenSheet: (ContextSheet?) -> Unit,
   onSelectShapeEditTool: (StudioToolMode) -> Unit,
   onSelectStudioTool: (StudioToolMode) -> Unit,
 ) {
+  val canWarp = primary is VectorPathElement || (primary is ShapeElement && !primary.isFrame)
+  if (canWarp) {
+    val warpLabel =
+      if (uiState.activeToolMode.isWarpFamilyTool) {
+        when (uiState.activeToolMode) {
+          StudioToolMode.WIDTH_TOOL -> "Width"
+          StudioToolMode.TWIRL_TOOL -> "Twirl"
+          StudioToolMode.PUCKER_TOOL -> "Pucker"
+          StudioToolMode.BLOAT_TOOL -> "Bloat"
+          StudioToolMode.SCALLOP_TOOL -> "Scallop"
+          StudioToolMode.CRYSTALLIZE_TOOL -> "Crystal"
+          StudioToolMode.WRINKLE_TOOL -> "Wrinkle"
+          else -> "Warp"
+        }
+      } else {
+        "Warp"
+      }
+    PillToolIconTextButton(
+      mode = if (uiState.activeToolMode.isWarpFamilyTool) uiState.activeToolMode else StudioToolMode.WARP_TOOL,
+      label = warpLabel,
+      selected = sheet == ContextSheet.WARP || uiState.activeToolMode.isWarpFamilyTool,
+      testTag = "ctx_tool_warp",
+      onClick = { onOpenSheet(ContextSheet.WARP) },
+    )
+  }
   PillToolIconTextButton(
     mode = StudioToolMode.DIRECT_SELECT,
     label = "Direct",
@@ -4435,17 +4522,17 @@ private fun PillToolIconTextButton(
   testTag: String,
   onClick: () -> Unit,
 ) {
-  val fg = if (selected) NeoEdWhite else NeoEdBlack
+  val fg = SoftInk
   NeoEdButton(
     onClick = onClick,
-    backgroundColor = if (selected) NeoEdPurple else NeoEdWhite,
-    borderColor = NeoEdBlack,
-    cornerRadius = 12.dp,
+    backgroundColor = if (selected) SoftAmber else SoftSurfaceBright,
+    borderColor = if (selected) Color(0x40FFFFFF) else SoftHairline,
+    cornerRadius = 13.dp,
     shadowHeight = if (selected) 3.dp else 2.dp,
     modifier =
       Modifier
         .minimumInteractiveComponentSize()
-        .height(36.dp)
+        .height(38.dp)
         .testTag(testTag),
   ) {
     Row(
@@ -4476,18 +4563,18 @@ private fun PillIconButton(
 ) {
   NeoEdButton(
     onClick = onClick,
-    backgroundColor = if (selected) NeoEdYellow else NeoEdWhite,
-    borderColor = NeoEdBlack,
-    cornerRadius = 12.dp,
+    backgroundColor = if (selected) SoftAmber else SoftSurfaceBright,
+    borderColor = if (selected) Color(0x40FFFFFF) else SoftHairline,
+    cornerRadius = 13.dp,
     shadowHeight = if (selected) 3.dp else 2.dp,
     modifier =
       Modifier
         .minimumInteractiveComponentSize()
-        .size(width = 38.dp, height = 36.dp)
+        .size(width = 40.dp, height = 38.dp)
         .semantics { this.contentDescription = contentDescription }
         .testTag(testTag),
   ) {
-    iconContent(NeoEdBlack)
+    iconContent(SoftInk)
   }
 }
 
@@ -4502,14 +4589,14 @@ private fun PillColorSwatchIconButton(
 ) {
   NeoEdButton(
     onClick = onClick,
-    backgroundColor = if (selected) NeoEdYellow else NeoEdWhite,
-    borderColor = NeoEdBlack,
-    cornerRadius = 12.dp,
+    backgroundColor = if (selected) SoftAmber else SoftSurfaceBright,
+    borderColor = if (selected) Color(0x40FFFFFF) else SoftHairline,
+    cornerRadius = 13.dp,
     shadowHeight = if (selected) 3.dp else 2.dp,
     modifier =
       Modifier
         .minimumInteractiveComponentSize()
-        .size(width = 38.dp, height = 36.dp)
+        .size(width = 40.dp, height = 38.dp)
         .semantics { this.contentDescription = contentDescription }
         .testTag(testTag),
   ) {
@@ -4518,12 +4605,12 @@ private fun PillColorSwatchIconButton(
         Modifier.size(20.dp)
           .clip(CircleShape)
           .background(Brush.linearGradient(gradientStopsHex.map { parseHexColor(it) }))
-          .border(2.dp, NeoEdBlack, CircleShape)
+          .border(1.5.dp, SoftInk.copy(alpha = 0.65f), CircleShape)
       } else {
         Modifier.size(20.dp)
           .clip(CircleShape)
           .background(parseHexColor(hex))
-          .border(2.dp, NeoEdBlack, CircleShape)
+          .border(1.5.dp, SoftInk.copy(alpha = 0.65f), CircleShape)
       }
     Box(modifier = swatchMod)
   }

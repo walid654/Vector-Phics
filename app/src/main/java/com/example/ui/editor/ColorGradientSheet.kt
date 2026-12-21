@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -122,6 +123,8 @@ fun ColorAndGradientSheet(
   primary: CanvasElement,
   onSelectSolidHex: (String) -> Unit,
   onSelectGradient: (startHex: String?, endHex: String?, angleDeg: Float?, stopsHex: List<String>, isRadial: Boolean) -> Unit,
+  onPickEyedropper: (() -> Unit)? = null,
+  isEyedropperActive: Boolean = false,
 ) {
   val supportsGradient =
     primary is TextElement ||
@@ -211,6 +214,8 @@ fun ColorAndGradientSheet(
           viewMode = ColorPickerViewMode.CUSTOM_PICKER
         },
         onExpandPalette = { viewMode = ColorPickerViewMode.FULL_PALETTE },
+        onPickEyedropper = onPickEyedropper,
+        isEyedropperActive = isEyedropperActive,
       )
     }
 
@@ -253,6 +258,8 @@ fun ColorAndGradientSheet(
           )
         },
         onBack = { viewMode = ColorPickerViewMode.QUICK_STRIP },
+        onPickEyedropper = onPickEyedropper,
+        isEyedropperActive = isEyedropperActive,
       )
     }
   }
@@ -263,6 +270,8 @@ fun SolidColorPickerSheet(
   key: String,
   currentHex: String,
   onSelectSolidHex: (String) -> Unit,
+  onPickEyedropper: (() -> Unit)? = null,
+  isEyedropperActive: Boolean = false,
 ) {
   var viewMode by remember(key) { mutableStateOf(ColorPickerViewMode.QUICK_STRIP) }
   var selectedCategory by remember { mutableStateOf(GradientCategory.ALL) }
@@ -278,6 +287,8 @@ fun SolidColorPickerSheet(
         onOpenCustomColor = { viewMode = ColorPickerViewMode.CUSTOM_PICKER },
         onOpenCustomGradient = { viewMode = ColorPickerViewMode.CUSTOM_PICKER },
         onExpandPalette = { viewMode = ColorPickerViewMode.FULL_PALETTE },
+        onPickEyedropper = onPickEyedropper,
+        isEyedropperActive = isEyedropperActive,
       )
     }
 
@@ -307,6 +318,8 @@ fun SolidColorPickerSheet(
         onApplySolid = onSelectSolidHex,
         onApplyGradient = { _, _, _ -> },
         onBack = { viewMode = ColorPickerViewMode.QUICK_STRIP },
+        onPickEyedropper = onPickEyedropper,
+        isEyedropperActive = isEyedropperActive,
       )
     }
   }
@@ -322,6 +335,8 @@ private fun QuickColorStripView(
   onOpenCustomColor: () -> Unit,
   onOpenCustomGradient: () -> Unit,
   onExpandPalette: () -> Unit,
+  onPickEyedropper: (() -> Unit)? = null,
+  isEyedropperActive: Boolean = false,
 ) {
   val initialHsv = remember {
     val safeHex = if (currentHex.equals("#00000000", ignoreCase = true)) "#14B8A6" else currentHex
@@ -343,16 +358,21 @@ private fun QuickColorStripView(
     }
   }
 
-  val featuredSwatches =
+  val swatchRow1 =
     remember {
-      listOf("#14B8A6", "#0D9488", "#115E59", "#F59E0B", "#EF4444", "#4F46E5", "#0F172A", "#FFFFFF")
+      listOf("#000000", "#475569", "#94A3B8", "#FFFFFF", "#EF4444", "#F97316", "#F59E0B", "#EAB308")
     }
+  val swatchRow2 =
+    remember {
+      listOf("#22C55E", "#14B8A6", "#06B6D4", "#3B82F6", "#4F46E5", "#8B5CF6", "#EC4899")
+    }
+  val isTransparent = currentHex.equals("#00000000", ignoreCase = true) && currentStops.isEmpty()
 
   Column(
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-    verticalArrangement = Arrangement.spacedBy(10.dp),
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(9.dp),
   ) {
-    // Live 2D Saturation-Value box matching reference mockup
+    // Live 2D Saturation-Value gradient slide box
     SatValGradientBox(
       hue = hue,
       saturation = sat,
@@ -364,49 +384,146 @@ private fun QuickColorStripView(
         lastEmittedHex = hex
         onSelectSolidHex(hex)
       },
-      modifier = Modifier.fillMaxWidth().height(114.dp),
+      modifier = Modifier.fillMaxWidth().height(106.dp),
     )
 
-    // Hue Rainbow slider matching reference mockup
-    HueRainbowBar(
-      hue = hue,
-      onChange = { h ->
-        hue = h
-        val hex = hsvAlphaToHex(h, sat, value, 1f)
-        lastEmittedHex = hex
-        onSelectSolidHex(hex)
-      },
-      modifier = Modifier.fillMaxWidth().height(20.dp),
-    )
-
-    // 8 rounded-square swatches row matching reference mockup
+    // Hue Rainbow slider + live color preview chip
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      featuredSwatches.forEach { hex ->
-        val isSel = currentStops.isEmpty() && hex.equals(currentHex, ignoreCase = true)
+      HueRainbowBar(
+        hue = hue,
+        onChange = { h ->
+          hue = h
+          val hex = hsvAlphaToHex(h, sat, value, 1f)
+          lastEmittedHex = hex
+          onSelectSolidHex(hex)
+        },
+        modifier = Modifier.weight(1f).height(22.dp),
+      )
+      Box(
+        modifier =
+          Modifier.size(26.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isTransparent) Color.White else parseHexColor(currentHex))
+            .border(1.5.dp, Color(0xFF7D776B), RoundedCornerShape(8.dp))
+      )
+    }
+
+    // Swatches header + live hex
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        "Swatches",
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = Color(0xFF6F6A60),
+      )
+      Text(
+        if (isTransparent) "None" else currentHex.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+        color = Color(0xFF857F73),
+      )
+    }
+
+    // 2-row Swatches grid ending with the Eyedropper (color drop) button
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        swatchRow1.forEach { hex ->
+          val isSel = currentStops.isEmpty() && hex.equals(currentHex, ignoreCase = true)
+          Box(
+            modifier =
+              Modifier.weight(1f)
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(parseHexColor(hex))
+                .border(
+                  width = if (isSel) 2.5.dp else 1.dp,
+                  color = if (isSel) RetroFocusAmber else Color(0xFFCBD5E1),
+                  shape = RoundedCornerShape(8.dp),
+                )
+                .clickable {
+                  val parsed = hexToHsvAlpha(hex)
+                  if (parsed.sat > 0.02f) hue = parsed.hue
+                  sat = parsed.sat
+                  value = parsed.value
+                  lastEmittedHex = hex
+                  onSelectSolidHex(hex)
+                }
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        swatchRow2.forEach { hex ->
+          val isSel = currentStops.isEmpty() && hex.equals(currentHex, ignoreCase = true)
+          Box(
+            modifier =
+              Modifier.weight(1f)
+                .height(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(parseHexColor(hex))
+                .border(
+                  width = if (isSel) 2.5.dp else 1.dp,
+                  color = if (isSel) RetroFocusAmber else Color(0xFFCBD5E1),
+                  shape = RoundedCornerShape(8.dp),
+                )
+                .clickable {
+                  val parsed = hexToHsvAlpha(hex)
+                  if (parsed.sat > 0.02f) hue = parsed.hue
+                  sat = parsed.sat
+                  value = parsed.value
+                  lastEmittedHex = hex
+                  onSelectSolidHex(hex)
+                }
+          )
+        }
+        // Color Drop / Eyedropper button at the end of the Swatches grid
         Box(
           modifier =
             Modifier.weight(1f)
-              .height(34.dp)
-              .clip(RoundedCornerShape(10.dp))
-              .background(parseHexColor(hex))
-              .border(
-                width = if (isSel) 2.5.dp else 1.dp,
-                color = if (isSel) TealAccent else Color(0xFFE2E8F0),
-                shape = RoundedCornerShape(10.dp),
+              .height(30.dp)
+              .clip(RoundedCornerShape(8.dp))
+              .background(
+                when {
+                  isEyedropperActive -> RetroFocusAmber
+                  onPickEyedropper != null -> Color(0xFFFFF4D6)
+                  else -> Color(0xFFF3F2EE)
+                }
               )
-              .clickable {
-                val parsed = hexToHsvAlpha(hex)
-                if (parsed.sat > 0.02f) hue = parsed.hue
-                sat = parsed.sat
-                value = parsed.value
-                lastEmittedHex = hex
-                onSelectSolidHex(hex)
-              }
-        )
+              .border(
+                width = if (isEyedropperActive) 2.dp else 1.5.dp,
+                color =
+                  when {
+                    isEyedropperActive -> RetroBtnInk
+                    onPickEyedropper != null -> RetroFocusAmber
+                    else -> Color(0xFFCBD5E1)
+                  },
+                shape = RoundedCornerShape(8.dp),
+              )
+              .clickable(enabled = onPickEyedropper != null) { onPickEyedropper?.invoke() }
+              .testTag("color_panel_eyedropper_swatch_btn"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Colorize,
+            contentDescription = "Pick color with eyedropper",
+            tint = if (isEyedropperActive) Color.White else RetroBtnInk,
+            modifier = Modifier.size(16.dp),
+          )
+        }
       }
     }
 
@@ -492,6 +609,42 @@ private fun QuickColorStripView(
           ) {
             Icon(Icons.Rounded.Palette, contentDescription = null, tint = TealPrimary, modifier = Modifier.size(14.dp))
             Text("HEX / Alpha", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+          }
+        }
+      }
+
+      if (onPickEyedropper != null) {
+        item(key = "eyedropper_pill") {
+          Surface(
+            onClick = onPickEyedropper,
+            shape = RoundedCornerShape(10.dp),
+            color = if (isEyedropperActive) RetroFocusAmber else Color(0xFFFFF4D6),
+            modifier =
+              Modifier.height(32.dp)
+                .border(
+                  width = if (isEyedropperActive) 1.5.dp else 1.dp,
+                  color = if (isEyedropperActive) RetroBtnInk else RetroFocusAmber,
+                  shape = RoundedCornerShape(10.dp),
+                )
+                .testTag("color_panel_eyedropper_btn"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Icon(
+                Icons.Rounded.Colorize,
+                contentDescription = "Pick color",
+                tint = if (isEyedropperActive) Color.White else RetroActiveInk,
+                modifier = Modifier.size(14.dp),
+              )
+              Text(
+                if (isEyedropperActive) "Tap shape…" else "Eyedropper",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (isEyedropperActive) Color.White else RetroActiveInk,
+              )
+            }
           }
         }
       }
@@ -669,6 +822,8 @@ private fun CustomColorAndGradientPickerView(
   onApplySolid: (String) -> Unit,
   onApplyGradient: (List<String>, Float, Boolean) -> Unit,
   onBack: () -> Unit,
+  onPickEyedropper: (() -> Unit)? = null,
+  isEyedropperActive: Boolean = false,
 ) {
   val gradStops = remember(initialStopsHex) {
     mutableStateListOf<String>().apply {
@@ -910,6 +1065,30 @@ private fun CustomColorAndGradientPickerView(
         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
         Text("Apply")
+      }
+      if (onPickEyedropper != null) {
+        Surface(
+          onClick = onPickEyedropper,
+          shape = RoundedCornerShape(10.dp),
+          color = if (isEyedropperActive) RetroFocusAmber else Color(0xFFFFF4D6),
+          modifier =
+            Modifier.size(48.dp)
+              .border(
+                width = if (isEyedropperActive) 2.dp else 1.5.dp,
+                color = if (isEyedropperActive) RetroBtnInk else RetroFocusAmber,
+                shape = RoundedCornerShape(10.dp),
+              )
+              .testTag("custom_color_eyedropper_btn"),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              Icons.Rounded.Colorize,
+              contentDescription = "Pick color with eyedropper",
+              tint = if (isEyedropperActive) Color.White else RetroBtnInk,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
       }
     }
   }

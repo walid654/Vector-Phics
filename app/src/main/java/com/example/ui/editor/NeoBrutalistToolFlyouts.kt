@@ -89,7 +89,7 @@ internal val PEN_FLYOUT_TOOLS = listOf(
   FlyoutToolSpec(StudioToolMode.PEN, "Pen Tool", "P"),
   FlyoutToolSpec(StudioToolMode.ADD_ANCHOR_POINT, "Add Anchor Point", "+"),
   FlyoutToolSpec(StudioToolMode.DELETE_ANCHOR_POINT, "Delete Anchor Point", "-"),
-  FlyoutToolSpec(StudioToolMode.ANCHOR_POINT, "Anchor Point Tool", "⇧C"),
+  FlyoutToolSpec(StudioToolMode.ANCHOR_POINT, "Anchor Point Tool", "C"),
 )
 
 internal val TYPE_FLYOUT_TOOLS = listOf(
@@ -99,7 +99,7 @@ internal val TYPE_FLYOUT_TOOLS = listOf(
   FlyoutToolSpec(StudioToolMode.VERTICAL_TYPE_TOOL, "Vertical Type Tool"),
   FlyoutToolSpec(StudioToolMode.VERTICAL_AREA_TYPE_TOOL, "Vertical Area Type"),
   FlyoutToolSpec(StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL, "Vert. Type on Path"),
-  FlyoutToolSpec(StudioToolMode.TOUCH_TYPE_TOOL, "Touch Type Tool", "⇧T"),
+  FlyoutToolSpec(StudioToolMode.TOUCH_TYPE_TOOL, "Touch Type Tool", "T"),
 )
 
 internal val SHAPE_FLYOUT_SHAPES = listOf(
@@ -114,7 +114,7 @@ internal val SHAPE_FLYOUT_LINES = listOf(
   FlyoutShapeSpec(ShapeKind.LINE, "Line Segment", "\\"),
   FlyoutShapeSpec(ShapeKind.ARC_LINE, "Arc"),
   FlyoutShapeSpec(ShapeKind.SPIRAL_LINE, "Spiral"),
-  FlyoutShapeSpec(ShapeKind.RECT_GRID, "Rect Grid"),
+  FlyoutShapeSpec(ShapeKind.RECT_GRID, "Rect. Grid"),
   FlyoutShapeSpec(ShapeKind.POLAR_GRID, "Polar Grid"),
 )
 
@@ -124,8 +124,8 @@ internal val ROTATE_FLYOUT_TOOLS = listOf(
 )
 
 internal val WARP_FLYOUT_TOOLS = listOf(
-  FlyoutToolSpec(StudioToolMode.WIDTH_TOOL, "Width Tool", "⇧W"),
-  FlyoutToolSpec(StudioToolMode.WARP_TOOL, "Warp Tool", "⇧R"),
+  FlyoutToolSpec(StudioToolMode.WIDTH_TOOL, "Width Tool", "W"),
+  FlyoutToolSpec(StudioToolMode.WARP_TOOL, "Warp Tool", "R"),
   FlyoutToolSpec(StudioToolMode.TWIRL_TOOL, "Twirl Tool"),
   FlyoutToolSpec(StudioToolMode.PUCKER_TOOL, "Pucker Tool"),
   FlyoutToolSpec(StudioToolMode.BLOAT_TOOL, "Bloat Tool"),
@@ -170,11 +170,9 @@ internal fun NeoToolFlyoutPopover(
     Column(
       modifier =
         Modifier.fillMaxWidth()
-          .heightIn(max = 390.dp)
-          .neoEdHardShadow(offsetY = 5.dp, cornerRadius = 18.dp, color = NeoEdBlack)
-          .background(NeoEdWhite, RoundedCornerShape(18.dp))
-          .border(2.5.dp, NeoEdBlack, RoundedCornerShape(18.dp))
-          .padding(10.dp)
+          .heightIn(max = 420.dp)
+          .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 10.dp)
+          .padding(12.dp)
           .verticalScroll(rememberScrollState())
           .testTag("tool_flyout_${flyout.name.lowercase()}"),
       verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -190,31 +188,32 @@ internal fun NeoToolFlyoutPopover(
         }
 
       Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Text(
-          text = headerTitle,
-          fontFamily = NeoEdSpaceGrotesk,
+          text = headerTitle.uppercase(),
+          fontFamily = NeoEdSpaceMono,
           fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
-          color = NeoEdMuted,
+          fontSize = 10.sp,
+          letterSpacing = 1.0.sp,
+          color = RetroLabel,
         )
-        Box(
-          modifier =
-            Modifier.minimumInteractiveComponentSize()
-              .size(28.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .clickable(role = Role.Button, onClick = onDismiss),
-          contentAlignment = Alignment.Center,
+        NeoEdButton(
+          onClick = onDismiss,
+          backgroundColor = RetroBtnTop,
+          cornerRadius = 10.dp,
+          shadowHeight = 2.dp,
+          prefersReducedMotion = prefersReducedMotion,
+          modifier = Modifier.size(30.dp),
         ) {
           Text(
             text = "✕",
-            fontFamily = NeoEdSpaceGrotesk,
+            fontFamily = NeoEdSpaceMono,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            color = NeoEdBlack,
+            fontSize = 12.sp,
+            color = RetroBtnInk,
           )
         }
       }
@@ -224,8 +223,8 @@ internal fun NeoToolFlyoutPopover(
           FlyoutToolsTwoColGrid(
             specs = SELECT_FLYOUT_TOOLS,
             activeToolMode = activeToolMode,
-            activeBg = NeoEdYellow,
-            activeFg = NeoEdBlack,
+            activeBg = RetroActiveBottom,
+            activeFg = RetroActiveInk,
             prefersReducedMotion = prefersReducedMotion,
             onPick = { mode ->
               onDismiss()
@@ -238,8 +237,8 @@ internal fun NeoToolFlyoutPopover(
           FlyoutToolsTwoColGrid(
             specs = PEN_FLYOUT_TOOLS,
             activeToolMode = activeToolMode,
-            activeBg = NeoEdPurple,
-            activeFg = NeoEdWhite,
+            activeBg = RetroActiveBottom,
+            activeFg = RetroActiveInk,
             prefersReducedMotion = prefersReducedMotion,
             onPick = { mode ->
               onDismiss()
@@ -252,8 +251,8 @@ internal fun NeoToolFlyoutPopover(
           FlyoutToolsTwoColGrid(
             specs = TYPE_FLYOUT_TOOLS,
             activeToolMode = activeToolMode,
-            activeBg = NeoEdPurple,
-            activeFg = NeoEdWhite,
+            activeBg = RetroActiveBottom,
+            activeFg = RetroActiveInk,
             prefersReducedMotion = prefersReducedMotion,
             onPick = { mode ->
               onDismiss()
@@ -265,19 +264,20 @@ internal fun NeoToolFlyoutPopover(
               onDismiss()
               onOpenTextSheet()
             },
-            backgroundColor = NeoEdYellow,
-            cornerRadius = 11.dp,
-            shadowHeight = 3.dp,
+            backgroundColor = RetroActiveBottom,
+            cornerRadius = 10.dp,
+            shadowHeight = 0.dp,
             prefersReducedMotion = prefersReducedMotion,
             modifier = Modifier.fillMaxWidth().testTag("flyout_open_fonts_sheet"),
           ) {
             Text(
-              text = "Fonts, বাংলা & Text Styles…",
-              fontFamily = NeoEdSpaceGrotesk,
+              text = "FONTS, বাংলা & TEXT STYLES…",
+              fontFamily = NeoEdSpaceMono,
               fontWeight = FontWeight.Bold,
-              fontSize = 13.sp,
-              color = NeoEdBlack,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+              fontSize = 10.5.sp,
+              letterSpacing = 0.3.sp,
+              color = RetroActiveInk,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
             )
           }
         }
@@ -292,12 +292,7 @@ internal fun NeoToolFlyoutPopover(
               onAddShape(kind)
             },
           )
-          Box(
-            modifier =
-              Modifier.fillMaxWidth()
-                .height(1.5.dp)
-                .background(NeoEdBlack.copy(alpha = 0.14f)),
-          )
+          Spacer(Modifier.height(4.dp))
           FlyoutSectionLabel("Line Tool")
           FlyoutShapesGrid(
             specs = SHAPE_FLYOUT_LINES,
@@ -313,8 +308,8 @@ internal fun NeoToolFlyoutPopover(
           FlyoutToolsTwoColGrid(
             specs = ROTATE_FLYOUT_TOOLS,
             activeToolMode = activeToolMode,
-            activeBg = NeoEdPurple,
-            activeFg = NeoEdWhite,
+            activeBg = RetroActiveBottom,
+            activeFg = RetroActiveInk,
             prefersReducedMotion = prefersReducedMotion,
             onPick = { mode ->
               onDismiss()
@@ -327,8 +322,8 @@ internal fun NeoToolFlyoutPopover(
           FlyoutToolsTwoColGrid(
             specs = WARP_FLYOUT_TOOLS,
             activeToolMode = activeToolMode,
-            activeBg = NeoEdPurple,
-            activeFg = NeoEdWhite,
+            activeBg = RetroActiveBottom,
+            activeFg = RetroActiveInk,
             prefersReducedMotion = prefersReducedMotion,
             onPick = { mode ->
               onDismiss()
@@ -344,12 +339,13 @@ internal fun NeoToolFlyoutPopover(
 @Composable
 private fun FlyoutSectionLabel(text: String) {
   Text(
-    text = text,
-    fontFamily = NeoEdSpaceGrotesk,
+    text = text.uppercase(),
+    fontFamily = NeoEdSpaceMono,
     fontWeight = FontWeight.Bold,
-    fontSize = 12.sp,
-    color = NeoEdBlack,
-    modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp),
+    fontSize = 10.sp,
+    letterSpacing = 0.8.sp,
+    color = RetroLabel,
+    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
   )
 }
 
@@ -362,21 +358,21 @@ private fun FlyoutToolsTwoColGrid(
   prefersReducedMotion: Boolean,
   onPick: (StudioToolMode) -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     specs.chunked(2).forEach { row ->
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         row.forEach { spec ->
           val isOn = activeToolMode == spec.mode
-          val bg = if (isOn) activeBg else NeoEdWhite
-          val fg = if (isOn) activeFg else NeoEdBlack
+          val bg = if (isOn) activeBg else RetroBtnTop
+          val fg = if (isOn) activeFg else RetroBtnInk
           NeoEdButton(
             onClick = { onPick(spec.mode) },
             backgroundColor = bg,
-            cornerRadius = 11.dp,
-            shadowHeight = 2.dp,
+            cornerRadius = 10.dp,
+            shadowHeight = if (isOn) 0.dp else 2.dp,
             prefersReducedMotion = prefersReducedMotion,
             modifier =
               Modifier.weight(1f)
@@ -384,16 +380,17 @@ private fun FlyoutToolsTwoColGrid(
                 .testTag("submenu_${spec.mode.name.lowercase()}"),
           ) {
             Row(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 9.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-              NeoSubToolIcon(mode = spec.mode, color = fg, filled = isOn)
+              NeoSubToolIcon(mode = spec.mode, color = Color.Black, filled = isOn)
               Text(
-                text = spec.label,
-                fontFamily = NeoEdSpaceGrotesk,
+                text = spec.label.uppercase(),
+                fontFamily = NeoEdSpaceMono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
+                fontSize = 10.sp,
+                letterSpacing = 0.2.sp,
                 color = fg,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -402,10 +399,10 @@ private fun FlyoutToolsTwoColGrid(
               if (spec.shortcut.isNotEmpty()) {
                 Text(
                   text = spec.shortcut,
-                  fontFamily = NeoEdSpaceGrotesk,
-                  fontWeight = FontWeight.SemiBold,
+                  fontFamily = NeoEdSpaceMono,
+                  fontWeight = FontWeight.Bold,
                   fontSize = 10.sp,
-                  color = fg.copy(alpha = 0.65f),
+                  color = RetroLabel,
                   maxLines = 1,
                 )
               }
@@ -426,37 +423,37 @@ private fun FlyoutShapesGrid(
   prefersReducedMotion: Boolean,
   onPick: (ShapeKind) -> Unit,
 ) {
-  Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     specs.chunked(3).forEach { row ->
       Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         row.forEach { spec ->
           val previewShape =
             remember(spec.kind) {
               ShapeElement(
                 shapeKind = spec.kind,
-                fillColorHex = if (spec.kind.isStrokeOnlyLineTool) "#000000" else "#FFD21F",
+                fillColorHex = if (spec.kind.isStrokeOnlyLineTool) "#00000000" else "#FFD21F",
                 strokeColorHex = "#000000",
-                strokeWidthDp = if (spec.kind.isStrokeOnlyLineTool) 4f else 2.2f,
-                cornerRadiusDp = 0f,
+                strokeWidthDp = if (spec.kind.isStrokeOnlyLineTool) 5.5f else 4.8f,
+                cornerRadiusDp = if (spec.kind == ShapeKind.ROUNDED_RECT) 16f else 0f,
                 sides = if (spec.kind == ShapeKind.STAR) 5 else 6,
               )
             }
           NeoEdButton(
             onClick = { onPick(spec.kind) },
-            backgroundColor = NeoEdWhite,
-            cornerRadius = 11.dp,
+            backgroundColor = RetroBtnTop,
+            cornerRadius = 10.dp,
             shadowHeight = 2.dp,
             prefersReducedMotion = prefersReducedMotion,
             modifier =
               Modifier.weight(1f)
-                .heightIn(min = 66.dp)
+                .heightIn(min = 64.dp)
                 .testTag("flyout_shape_${spec.kind.name.lowercase()}"),
           ) {
             Column(
-              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 7.dp),
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 9.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -464,11 +461,12 @@ private fun FlyoutShapesGrid(
                 drawVectorShape(previewShape, 0.30f)
               }
               Text(
-                text = spec.label,
-                fontFamily = NeoEdSpaceGrotesk,
+                text = spec.label.uppercase(),
+                fontFamily = NeoEdSpaceMono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = NeoEdBlack,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.2.sp,
+                color = RetroBtnInk,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

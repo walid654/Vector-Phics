@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -228,9 +229,13 @@ fun DesignCanvasWorkspace(
   onDeleteVectorNode: (String, Int) -> Unit = { _, _ -> },
   onToggleVectorNodeSmooth: (String, Int) -> Unit = { _, _ -> },
   liquifyBrushSizeDp: Float = 44f,
+  liquifyBrushWidthDp: Float = 44f,
+  liquifyBrushHeightDp: Float = 44f,
+  liquifyBrushAngleDeg: Float = 0f,
+  liquifyShowBrushSize: Boolean = true,
   onPrepareLiquifyPath: (String) -> String? = { null },
   onApplyLiquifyBrush: (String, StudioToolMode, Float, Float, Float, Float, Float) -> Unit = { _, _, _, _, _, _, _ -> },
-  onPrepareWidthTool: (String) -> String? = { null },
+  onPrepareWidthTool: (String) -> VectorPathElement? = { null },
   onApplyWidthToolAtPoint: (String, Float, Float) -> Float? = { _, _, _ -> null },
   selectedTouchCharIndex: Int? = null,
   onAttachTypeOnPath: (String, Boolean) -> Unit = { _, _ -> },
@@ -281,12 +286,14 @@ fun DesignCanvasWorkspace(
   var liquifyActiveElId by remember { mutableStateOf<String?>(null) }
   var liquifyActiveArtPos by remember { mutableStateOf<Offset?>(null) }
   var widthToolGuide by remember { mutableStateOf<Triple<Offset, Offset, Offset>?>(null) } // center, leftArm, rightArm (screen px)
-  val liquifyRadiusPx = with(density) { liquifyBrushSizeDp.coerceIn(16f, 110f).dp.toPx() }
+  val liquifyRadiusPx = with(density) { liquifyBrushSizeDp.coerceIn(16f, 140f).dp.toPx() }
+  val liquifyRxPx = with(density) { liquifyBrushWidthDp.coerceIn(16f, 140f).dp.toPx() }
+  val liquifyRyPx = with(density) { liquifyBrushHeightDp.coerceIn(16f, 140f).dp.toPx() }
   val latestLiquifyRadiusPx by rememberUpdatedState(liquifyRadiusPx)
   val liveStrokePoints = remember { mutableStateListOf<Offset>() }
 
   BoxWithConstraints(
-    modifier = modifier.fillMaxSize().background(Color.White)
+    modifier = modifier.fillMaxSize().background(SoftCanvasBg)
   ) {
     val viewportW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
     val viewportH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
@@ -346,7 +353,7 @@ fun DesignCanvasWorkspace(
         activeToolMode == StudioToolMode.WRINKLE_TOOL
     LaunchedEffect(liquifyActiveElId, liquifyActiveArtPos != null, activeToolMode) {
       if (isHoldLiquifyTool && liquifyActiveElId != null) {
-        delay(95L)
+        delay(60L)
         while (true) {
           val elId = liquifyActiveElId ?: break
           val pos = liquifyActiveArtPos ?: break
@@ -358,9 +365,9 @@ fun DesignCanvasWorkspace(
             pos.y,
             0f,
             0f,
-            (latestLiquifyRadiusPx / curScale).coerceAtLeast(24f),
+            (latestLiquifyRadiusPx / curScale).coerceAtLeast(20f),
           )
-          delay(55L)
+          delay(32L)
         }
       }
     }
@@ -494,10 +501,12 @@ fun DesignCanvasWorkspace(
                     onBeginGesture()
                     gestureBegan = true
                     isCanvasInteracting = true
-                    val widthElId = onPrepareWidthTool(targetEl.id) ?: targetEl.id
+                    val preparedPath = onPrepareWidthTool(targetEl.id)
+                    val widthElId = preparedPath?.id ?: targetEl.id
                     activeVectorElementId = widthElId
                     val pathEl =
-                      latestElements.firstOrNull { it.id == widthElId } as? VectorPathElement
+                      preparedPath
+                        ?: (latestElements.firstOrNull { it.id == widthElId } as? VectorPathElement)
                         ?: (targetEl as? VectorPathElement)
                     val cx = targetEl.x + targetEl.width * 0.5f
                     val cy = targetEl.y + targetEl.height * 0.5f
@@ -578,7 +587,7 @@ fun DesignCanvasWorkspace(
                       artDownY,
                       0f,
                       0f,
-                      (latestLiquifyRadiusPx / scale).coerceAtLeast(24f),
+                      (latestLiquifyRadiusPx / scale).coerceAtLeast(20f),
                     )
                   } else {
                     gestureKind = WorkspaceGestureKind.PAN_CANVAS
@@ -1010,7 +1019,7 @@ fun DesignCanvasWorkspace(
                           artCurY,
                           delta.x / curScale,
                           delta.y / curScale,
-                          (latestLiquifyRadiusPx / curScale).coerceAtLeast(24f),
+                          (latestLiquifyRadiusPx / curScale).coerceAtLeast(20f),
                         )
                         primary.consume()
                       }
@@ -1530,10 +1539,17 @@ fun DesignCanvasWorkspace(
               scaleX = zoomScale
               scaleY = zoomScale
             }
-            .border(2.5.dp, Color.Black)
-            .clipToBounds()
+            .softDiffusedShadow(
+              offsetY = 7.dp,
+              blurRadius = 20.dp,
+              cornerRadius = 0.dp,
+              color = Color(0xFF3C3426),
+              peakAlpha = 0.24f,
+              layers = 18,
+            )
             .then(artboardLayerMod)
             .background(parseHexColor(design.activePage.backgroundColorHex, Color.White))
+            .border(1.dp, Color(0xFFC8C4BA))
             .testTag("artboard_page_surface")
       ) {
         val hasCustomBlendModes =
@@ -2188,9 +2204,9 @@ fun DesignCanvasWorkspace(
             }
             var showFloatingMoreMenu by remember(selectedIds) { mutableStateOf(false) }
             var showAlignSubmenu by remember(showFloatingMoreMenu) { mutableStateOf(false) }
-            val primarySelOverlay = selectedListOverlay.lastOrNull()
-            val isShapeSelected = primarySelOverlay is ShapeElement
-            val isFrameSelected = (primarySelOverlay as? ShapeElement)?.isFrame == true
+            val selectedShapesOverlay = selectedListOverlay.filterIsInstance<ShapeElement>()
+            val isShapeSelected = selectedShapesOverlay.isNotEmpty()
+            val isFrameSelected = isShapeSelected && selectedShapesOverlay.all { it.isFrame }
 
             Box(
               modifier =
@@ -2425,23 +2441,41 @@ fun DesignCanvasWorkspace(
     }
 
     val liquifyPosOverlay = liquifyBrushScreenPos
-    if (liquifyPosOverlay != null && activeToolMode.isLiquifyTool) {
+    if (liquifyPosOverlay != null && activeToolMode.isLiquifyTool && liquifyShowBrushSize) {
       Canvas(modifier = Modifier.fillMaxSize()) {
-        drawCircle(
-          color = Color(0xFF7B61FF).copy(alpha = 0.12f),
-          radius = liquifyRadiusPx,
-          center = liquifyPosOverlay,
+        val topLeft = Offset(liquifyPosOverlay.x - liquifyRxPx, liquifyPosOverlay.y - liquifyRyPx)
+        val ovalSize = Size(liquifyRxPx * 2f, liquifyRyPx * 2f)
+        rotate(degrees = liquifyBrushAngleDeg, pivot = liquifyPosOverlay) {
+          drawOval(
+            color = Color(0xFF7B61FF).copy(alpha = 0.08f),
+            topLeft = topLeft,
+            size = ovalSize,
+          )
+          drawOval(
+            color = Color(0xFF1F2937).copy(alpha = 0.85f),
+            topLeft = topLeft,
+            size = ovalSize,
+            style = Stroke(width = 1.6.dp.toPx(), pathEffect = selectionDashEffect),
+          )
+          drawOval(
+            color = Color(0xFF7B61FF).copy(alpha = 0.9f),
+            topLeft = topLeft,
+            size = ovalSize,
+            style = Stroke(width = 1.2.dp.toPx()),
+          )
+        }
+        val crossArm = 6.dp.toPx()
+        drawLine(
+          color = Color(0xFF111827),
+          start = Offset(liquifyPosOverlay.x - crossArm, liquifyPosOverlay.y),
+          end = Offset(liquifyPosOverlay.x + crossArm, liquifyPosOverlay.y),
+          strokeWidth = 1.6.dp.toPx(),
         )
-        drawCircle(
-          color = Color(0xFF7B61FF),
-          radius = liquifyRadiusPx,
-          center = liquifyPosOverlay,
-          style = Stroke(width = 2.dp.toPx(), pathEffect = selectionDashEffect),
-        )
-        drawCircle(
-          color = Color(0xFF7B61FF),
-          radius = 3.dp.toPx(),
-          center = liquifyPosOverlay,
+        drawLine(
+          color = Color(0xFF111827),
+          start = Offset(liquifyPosOverlay.x, liquifyPosOverlay.y - crossArm),
+          end = Offset(liquifyPosOverlay.x, liquifyPosOverlay.y + crossArm),
+          strokeWidth = 1.6.dp.toPx(),
         )
       }
     }

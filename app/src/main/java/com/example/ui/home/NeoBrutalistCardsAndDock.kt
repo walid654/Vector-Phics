@@ -85,9 +85,9 @@ internal fun NeoHeader(modifier: Modifier = Modifier) {
     Box(
       modifier =
         Modifier.size(52.dp)
-          .neoHardShadow(offsetX = 3.dp, offsetY = 3.dp, cornerRadius = 14.dp, color = NeoPurple)
-          .background(NeoBlack, RoundedCornerShape(14.dp))
-          .border(3.dp, NeoBlack, RoundedCornerShape(14.dp)),
+          .neoHardShadow(offsetX = 3.dp, offsetY = 3.dp, cornerRadius = 14.dp, color = NeoLogoPurple)
+          .background(NeoLogoBlack, RoundedCornerShape(14.dp))
+          .border(3.dp, NeoLogoBlack, RoundedCornerShape(14.dp)),
       contentAlignment = Alignment.Center,
     ) {
       Image(
@@ -128,9 +128,8 @@ internal fun NeoSearchAndAddBar(
       modifier =
         Modifier.weight(1f)
           .height(50.dp)
-          .neoHardShadow(offsetY = 5.dp, cornerRadius = 14.dp, color = NeoBlack)
-          .background(NeoWhite, RoundedCornerShape(14.dp))
-          .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
+          .background(NeoCreamStripe, RoundedCornerShape(16.dp))
+          .border(1.dp, Color(0xFFDAD6CC), RoundedCornerShape(16.dp))
           .padding(horizontal = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -187,10 +186,10 @@ internal fun NeoSearchAndAddBar(
       modifier =
         Modifier.size(50.dp)
           .offset(y = pressShiftY)
-          .neoHardShadow(offsetY = shadowY, cornerRadius = 14.dp, color = NeoBlack)
-          .background(NeoYellow, RoundedCornerShape(14.dp))
-          .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
-          .clip(RoundedCornerShape(14.dp))
+          .neoHardShadow(offsetY = shadowY, cornerRadius = 16.dp, color = NeoYellow)
+          .background(NeoYellow, RoundedCornerShape(16.dp))
+          .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(16.dp))
+          .clip(RoundedCornerShape(16.dp))
           .clickable(
             interactionSource = sqInteraction,
             indication = null,
@@ -222,10 +221,10 @@ internal fun NeoCustomArtboardBanner(
   Row(
     modifier =
       modifier.fillMaxWidth()
-        .neoHardShadow(offsetY = 5.dp, cornerRadius = 14.dp, color = NeoBlack)
-        .background(NeoPurple, RoundedCornerShape(14.dp))
-        .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
-        .padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        .neoHardShadow(offsetY = 5.dp, cornerRadius = 18.dp, color = NeoYellow)
+        .background(NeoYellow, RoundedCornerShape(18.dp))
+        .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(18.dp))
+        .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
@@ -234,7 +233,7 @@ internal fun NeoCustomArtboardBanner(
       fontFamily = NeoSpaceGrotesk,
       fontWeight = FontWeight.Bold,
       fontSize = 15.sp,
-      color = NeoWhite,
+      color = NeoBlack,
       modifier = Modifier.weight(1f),
     )
     NeoMiniButton(
@@ -266,10 +265,10 @@ private fun NeoMiniButton(
       modifier
         .minimumInteractiveComponentSize()
         .offset(y = shiftY)
-        .neoHardShadow(offsetY = shadowY, cornerRadius = 10.dp, color = NeoBlack)
-        .background(NeoWhite, RoundedCornerShape(10.dp))
-        .border(2.5.dp, NeoBlack, RoundedCornerShape(10.dp))
-        .clip(RoundedCornerShape(10.dp))
+        .neoHardShadow(offsetY = shadowY, cornerRadius = 12.dp, color = NeoBlack)
+        .background(Color(0xFFFAF9F6), RoundedCornerShape(12.dp))
+        .border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(12.dp))
+        .clip(RoundedCornerShape(12.dp))
         .clickable(
           interactionSource = interaction,
           indication = null,
@@ -336,15 +335,14 @@ internal fun NeoFolderTemplateCard(
         .padding(top = 13.dp)
         .offset(y = pressShiftY),
   ) {
-    // Folder tab sticking out top-left (left: 10dp, top: -13dp, width: 62%, height: 13dp)
+    // Folder tab sticking out top-left
     Box(
       modifier =
         Modifier.fillMaxWidth(0.62f)
           .height(15.dp)
           .align(Alignment.TopStart)
-          .offset(x = 10.dp, y = (-13).dp)
-          .background(template.color, tabShape)
-          .border(2.5.dp, NeoBlack, tabShape),
+          .offset(x = 10.dp, y = (-12).dp)
+          .background(template.color, tabShape),
     )
 
     // Main card body
@@ -352,10 +350,10 @@ internal fun NeoFolderTemplateCard(
       modifier =
         Modifier.fillMaxWidth()
           .heightIn(min = 122.dp)
-          .neoHardShadow(offsetY = shadowY, cornerRadius = 14.dp, color = NeoBlack)
-          .background(NeoWhite, RoundedCornerShape(14.dp))
-          .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
-          .clip(RoundedCornerShape(14.dp))
+          .neoHardShadow(offsetY = shadowY, cornerRadius = 18.dp, color = NeoBlack)
+          .background(NeoWhite, RoundedCornerShape(18.dp))
+          .border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(18.dp))
+          .clip(RoundedCornerShape(18.dp))
           .clickable(
             interactionSource = interaction,
             indication = null,
@@ -435,17 +433,18 @@ internal fun NeoFloatingDock(
   }
 
   Box(
-    modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 16.dp),
+    modifier = modifier.fillMaxWidth(),
     contentAlignment = Alignment.BottomCenter,
   ) {
-    // White capsule dock
+    val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    // Crisp white flush dock with clean dark charcoal top border matching reference image
     Row(
       modifier =
         Modifier.fillMaxWidth()
-          .height(68.dp)
-          .neoHardShadow(offsetY = 5.dp, cornerRadius = 22.dp, color = NeoBlack)
-          .background(NeoWhite, RoundedCornerShape(22.dp))
-          .border(2.5.dp, NeoBlack, RoundedCornerShape(22.dp)),
+          .padding(top = 18.dp)
+          .height(64.dp)
+          .background(Color.White, barShape)
+          .border(2.dp, Color(0xFF1A1815), barShape),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceAround,
     ) {
@@ -456,7 +455,7 @@ internal fun NeoFloatingDock(
         onClick = onHomeClick,
         modifier = Modifier.testTag("home_nav_home"),
       )
-      Spacer(Modifier.width(58.dp))
+      Spacer(Modifier.width(64.dp))
       NeoDockTab(
         label = "Projects",
         selected = !isHomeSelected,
@@ -466,18 +465,16 @@ internal fun NeoFloatingDock(
       )
     }
 
-    // Center overlapping pink "+" button with single post-load wiggle
-    val pressShiftY = if (plusPressed) 4.dp else 0.dp
-    val shadowY = if (plusPressed) 1.dp else 5.dp
+    // Center overlapping yellow "+" circle with crisp black border
+    val pressShiftY = if (plusPressed) 2.dp else 0.dp
     Box(
       modifier =
         Modifier.align(Alignment.TopCenter)
-          .offset { IntOffset(0, (-17.dp + pressShiftY).roundToPx()) }
+          .offset { IntOffset(0, (pressShiftY - 2.dp).roundToPx()) }
           .graphicsLayer { rotationZ = wiggleRotation.value }
           .size(58.dp)
-          .neoHardShadow(offsetY = shadowY, isCircle = true, color = NeoBlack)
-          .background(NeoPink, CircleShape)
-          .border(2.5.dp, NeoBlack, CircleShape)
+          .background(Color(0xFFFAD32C), CircleShape)
+          .border(2.2.dp, Color(0xFF1A1815), CircleShape)
           .clip(CircleShape)
           .clickable(
             interactionSource = plusInteraction,
@@ -598,10 +595,10 @@ internal fun NeoSavedProjectCard(
     modifier =
       modifier
         .fillMaxWidth()
-        .neoHardShadow(offsetY = 5.dp, cornerRadius = 14.dp, color = NeoBlack)
-        .background(NeoWhite, RoundedCornerShape(14.dp))
-        .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
-        .clip(RoundedCornerShape(14.dp))
+        .neoHardShadow(offsetY = 5.dp, cornerRadius = 18.dp, color = NeoBlack)
+        .background(NeoWhite, RoundedCornerShape(18.dp))
+        .border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(18.dp))
+        .clip(RoundedCornerShape(18.dp))
         .clickable(role = Role.Button, onClick = onClick)
         .padding(8.dp)
         .testTag("project_card_${design.id}"),
@@ -611,9 +608,9 @@ internal fun NeoSavedProjectCard(
       modifier =
         Modifier.fillMaxWidth()
           .aspectRatio(4f / 3f)
-          .clip(RoundedCornerShape(10.dp))
+          .clip(RoundedCornerShape(12.dp))
           .background(NeoCreamStripe)
-          .border(2.dp, NeoBlack, RoundedCornerShape(10.dp)),
+          .border(1.dp, Color(0xFFE0DDD4), RoundedCornerShape(12.dp)),
       contentAlignment = Alignment.Center,
     ) {
       ArtboardPreview(
@@ -666,12 +663,12 @@ internal fun NeoSavedProjectCard(
             leadingIcon = { Icon(Icons.Rounded.ContentCopy, null, tint = NeoBlack) },
           )
           DropdownMenuItem(
-            text = { Text("Delete", fontFamily = NeoSpaceGrotesk, fontWeight = FontWeight.Bold, color = NeoPink) },
+            text = { Text("Delete", fontFamily = NeoSpaceGrotesk, fontWeight = FontWeight.Bold, color = Color(0xFFB81918)) },
             onClick = {
               showMenu = false
               onDelete()
             },
-            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = NeoPink) },
+            leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFB81918)) },
           )
         }
       }

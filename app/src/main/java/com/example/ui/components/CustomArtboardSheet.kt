@@ -177,13 +177,13 @@ fun CustomArtboardBottomSheet(
   val previewW = (parsedWidthPx ?: initialWidthPx).coerceIn(50, 8000)
   val previewH = (parsedHeightPx ?: initialHeightPx).coerceIn(50, 8000)
 
-  val sheetBg = if (darkTheme) Color(0xFF131829) else Color.White
-  val cardBg = if (darkTheme) Color(0xFF1C233B) else Color(0xFFF3F4F6)
-  val borderColor = if (darkTheme) Color(0xFF28314D) else Color(0xFFE5E7EB)
-  val primaryText = if (darkTheme) Color(0xFFF9FAFB) else Color(0xFF111827)
-  val secondaryText = if (darkTheme) Color(0xFF9CA3AF) else Color(0xFF6A707E)
-  val accentColor = if (darkTheme) ElectricIndigo else IndigoDeep
-  val tileBg = if (darkTheme) DarkIndigoTile else IndigoTint
+  val sheetBg = if (darkTheme) Color(0xFF131829) else Color(0xFFF6F4EF)
+  val cardBg = if (darkTheme) Color(0xFF1C233B) else Color(0xFFEAE7DF)
+  val borderColor = if (darkTheme) Color(0xFF28314D) else Color(0xFFDAD6CC)
+  val primaryText = if (darkTheme) Color(0xFFF9FAFB) else Color(0xFF1A1815)
+  val secondaryText = if (darkTheme) Color(0xFF9CA3AF) else Color(0xFF6E6A61)
+  val accentColor = if (darkTheme) ElectricIndigo else Color(0xFFE4961E)
+  val tileBg = if (darkTheme) DarkIndigoTile else Color(0xFFFFF3DC)
 
   val fieldColors =
     OutlinedTextFieldDefaults.colors(
@@ -539,8 +539,8 @@ fun CustomArtboardBottomSheet(
         shape = RoundedCornerShape(14.dp),
         colors =
           ButtonDefaults.buttonColors(
-            containerColor = IndigoDeep,
-            contentColor = Color.White,
+            containerColor = Color(0xFFF0A72B),
+            contentColor = Color(0xFF1A1815),
           ),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("confirm_create_custom_artboard_button"),
       ) {

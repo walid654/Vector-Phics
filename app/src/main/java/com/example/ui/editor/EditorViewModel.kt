@@ -40,6 +40,7 @@ import com.example.model.ExportQualityOption
 import com.example.model.ImageElement
 import com.example.model.ShapeElement
 import com.example.model.ShapeKind
+import com.example.model.StrokeStyle
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
 import com.example.model.TextElement
@@ -95,6 +96,7 @@ enum class ContextSheet {
   EFFECT_COLOR,
   EFFECT_SECONDARY_COLOR,
   PATHFINDER,
+  WARP,
   REFLECT,
   TRANSPARENCY,
   BLEND,
@@ -177,9 +179,18 @@ data class EditorUiState(
   val selectedVectorNodeIndex: Int? = null,
   val selectedTouchCharIndex: Int? = null,
   val liquifyBrushSizeDp: Float = 44f,
+  val liquifyBrushWidthDp: Float = 44f,
+  val liquifyBrushHeightDp: Float = 44f,
+  val liquifyBrushAngleDeg: Float = 0f,
   val liquifyIntensityPct: Float = 55f,
   val liquifyDetailLevel: Float = 4f,
+  val liquifyComplexity: Int = 2,
+  val liquifyShowBrushSize: Boolean = true,
+  val liquifyAffectAnchors: Boolean = true,
+  val liquifyAffectInHandles: Boolean = true,
+  val liquifyAffectOutHandles: Boolean = true,
   val eyedropperTargetIds: Set<String> = emptySet(),
+  val eyedropperAppliesToStroke: Boolean = false,
   val zoomScale: Float = 1f,
   val panOffset: Offset = Offset.Zero,
   val showGrid: Boolean = false,
@@ -1113,6 +1124,8 @@ class EditorViewModel(
         }
       }
       StudioToolMode.WIDTH_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        val keepWarpSheet = sel is VectorPathElement || (sel is ShapeElement && !sel.isFrame)
         _uiState.update {
           it.copy(
             activeToolMode = mode,
@@ -1120,10 +1133,10 @@ class EditorViewModel(
             isEraserActive = false,
             isDirectNodeEditing = false,
             isToolsDockOpen = false,
-            activeContextSheet = null,
+            activeContextSheet = if (keepWarpSheet) ContextSheet.WARP else it.activeContextSheet,
             messageBanner =
-              if (it.primarySelected == null) "Width: Drag across any stroke or shape to widen/narrow locally"
-              else "Width: Drag on stroke edge to pull wider or pinch narrower",
+              if (sel == null) "Width: Select a line or stroke to widen/narrow locally"
+              else "Width: Drag across the stroke edge to widen or pinch narrower",
           )
         }
       }
@@ -1134,6 +1147,8 @@ class EditorViewModel(
       StudioToolMode.SCALLOP_TOOL,
       StudioToolMode.CRYSTALLIZE_TOOL,
       StudioToolMode.WRINKLE_TOOL -> {
+        val sel = _uiState.value.primarySelected
+        val keepWarpSheet = sel is VectorPathElement || (sel is ShapeElement && !sel.isFrame)
         _uiState.update {
           it.copy(
             activeToolMode = mode,
@@ -1141,10 +1156,10 @@ class EditorViewModel(
             isEraserActive = false,
             isDirectNodeEditing = false,
             isToolsDockOpen = false,
-            activeContextSheet = null,
+            activeContextSheet = if (keepWarpSheet) ContextSheet.WARP else it.activeContextSheet,
             messageBanner =
-              if (it.primarySelected == null) "${mode.label}: Drag or hold on any stroke or shape"
-              else "${mode.label}: Drag or hold to deform • Adjust Size/Intensity below",
+              if (sel == null) "${mode.label}: Select a shape or path first"
+              else "${mode.label}: Drag or hold on the path edge • Adjust Size & options below",
           )
         }
       }
@@ -1176,16 +1191,21 @@ class EditorViewModel(
       }
       StudioToolMode.EYEDROPPER -> {
         _uiState.update {
+          val forStroke = it.activeContextSheet == ContextSheet.STROKE_COLOR
           it.copy(
             activeToolMode = mode,
             activeBrush = null,
             isEraserActive = false,
             isDirectNodeEditing = false,
             eyedropperTargetIds = it.selectedIds,
+            eyedropperAppliesToStroke = forStroke,
             isToolsDockOpen = false,
             messageBanner =
-              if (it.selectedIds.isNotEmpty()) "Eyedropper: Tap any object to copy its color"
-              else "Eyedropper: Tap any object to sample its color",
+              when {
+                forStroke && it.selectedIds.isNotEmpty() -> "Eyedropper: Tap any object to pick stroke color"
+                it.selectedIds.isNotEmpty() -> "Eyedropper: Tap any object to copy fill, gradient & stroke"
+                else -> "Eyedropper: Tap any object to sample its color"
+              },
           )
         }
       }
@@ -1317,8 +1337,17 @@ class EditorViewModel(
           state.activeContextSheet == sheet -> null
           else -> sheet
         }
+      val wasWarpOpen = state.activeContextSheet == ContextSheet.WARP
+      val nextToolMode =
+        when {
+          nextSheet == ContextSheet.WARP && !state.activeToolMode.isWarpFamilyTool -> StudioToolMode.WARP_TOOL
+          wasWarpOpen && nextSheet != ContextSheet.WARP && state.activeToolMode.isWarpFamilyTool -> StudioToolMode.SELECT
+          else -> state.activeToolMode
+        }
       state.copy(
         activeContextSheet = nextSheet,
+        activeToolMode = nextToolMode,
+        isDirectNodeEditing = if (nextSheet == ContextSheet.WARP) false else state.isDirectNodeEditing,
         isToolsDockOpen = false,
       )
     }
@@ -1630,31 +1659,55 @@ class EditorViewModel(
     val clicked = elements.firstOrNull { it.id == elementId } ?: return
     val currentState = _uiState.value
 
-    // Eyedropper mode: sample color from clicked element and apply to target(s) + brush
+    // Eyedropper mode: copy exact fill, gradient, and stroke appearance from clicked element
     if (currentState.activeToolMode == StudioToolMode.EYEDROPPER) {
-      val sampledHex = elementPrimaryHex(clicked)
-      if (sampledHex != null) {
+      val appearance = sampleAppearance(clicked)
+      val sampledHex =
+        if (currentState.eyedropperAppliesToStroke && appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) {
+          appearance.strokeColorHex
+        } else {
+          appearance.fillColorHex ?: elementPrimaryHex(clicked)
+        }
+      val forStroke = currentState.eyedropperAppliesToStroke
+      if (sampledHex != null || appearance.gradientStopsHex.size >= 2 || !appearance.gradientHexEnd.isNullOrBlank()) {
         val targetIds = currentState.eyedropperTargetIds
         if (targetIds.isNotEmpty()) {
           commitMutation { d ->
             d.updateActivePage { page ->
               page.copy(
                 elements = page.elements.map { el ->
-                  if (el.id in targetIds && !el.isLocked) applyColorToElement(el, sampledHex) else el
+                  if (el.id in targetIds && !el.isLocked) {
+                    applyAppearanceToElement(
+                      target = el,
+                      appearance = appearance,
+                      fallbackHex = sampledHex ?: appearance.strokeColorHex,
+                      forStrokeOnly = forStroke,
+                    )
+                  } else el
                 }
               )
             }
           }
         }
+        val brushHex =
+          appearance.gradientStopsHex.firstOrNull()
+            ?: sampledHex
+            ?: appearance.strokeColorHex
+        val hasGradient = appearance.gradientStopsHex.size >= 2 || !appearance.gradientHexEnd.isNullOrBlank()
         _uiState.update {
           it.copy(
-            brushColorHex = sampledHex,
+            brushColorHex = brushHex,
             activeToolMode = StudioToolMode.SELECT,
             eyedropperTargetIds = emptySet(),
+            eyedropperAppliesToStroke = false,
             selectedIds = targetIds.ifEmpty { setOf(elementId) },
             messageBanner =
-              if (targetIds.isNotEmpty()) "Applied sampled color $sampledHex"
-              else "Sampled color $sampledHex",
+              when {
+                forStroke && targetIds.isNotEmpty() -> "Applied stroke color $brushHex"
+                hasGradient && targetIds.isNotEmpty() -> "Copied gradient & stroke style"
+                targetIds.isNotEmpty() -> "Copied fill & stroke style"
+                else -> "Sampled $brushHex"
+              },
           )
         }
       } else {
@@ -1662,7 +1715,8 @@ class EditorViewModel(
           it.copy(
             activeToolMode = StudioToolMode.SELECT,
             eyedropperTargetIds = emptySet(),
-            messageBanner = "No solid color found on selected item",
+            eyedropperAppliesToStroke = false,
+            messageBanner = "No fill or stroke style found on selected item",
           )
         }
       }
@@ -1882,7 +1936,38 @@ class EditorViewModel(
   }
 
   fun setLiquifyBrushSize(sizeDp: Float) {
-    _uiState.update { it.copy(liquifyBrushSizeDp = sizeDp.coerceIn(16f, 110f)) }
+    val clamped = sizeDp.coerceIn(16f, 140f)
+    _uiState.update {
+      it.copy(
+        liquifyBrushSizeDp = clamped,
+        liquifyBrushWidthDp = clamped,
+        liquifyBrushHeightDp = clamped,
+      )
+    }
+  }
+
+  fun setLiquifyBrushWidth(widthDp: Float) {
+    val clamped = widthDp.coerceIn(16f, 140f)
+    _uiState.update {
+      it.copy(
+        liquifyBrushWidthDp = clamped,
+        liquifyBrushSizeDp = ((clamped + it.liquifyBrushHeightDp) * 0.5f).coerceIn(16f, 140f),
+      )
+    }
+  }
+
+  fun setLiquifyBrushHeight(heightDp: Float) {
+    val clamped = heightDp.coerceIn(16f, 140f)
+    _uiState.update {
+      it.copy(
+        liquifyBrushHeightDp = clamped,
+        liquifyBrushSizeDp = ((it.liquifyBrushWidthDp + clamped) * 0.5f).coerceIn(16f, 140f),
+      )
+    }
+  }
+
+  fun setLiquifyBrushAngle(angleDeg: Float) {
+    _uiState.update { it.copy(liquifyBrushAngleDeg = angleDeg.coerceIn(-180f, 180f)) }
   }
 
   fun setLiquifyIntensity(intensityPct: Float) {
@@ -1891,6 +1976,44 @@ class EditorViewModel(
 
   fun setLiquifyDetail(detail: Float) {
     _uiState.update { it.copy(liquifyDetailLevel = detail.coerceIn(1f, 10f)) }
+  }
+
+  fun setLiquifyComplexity(complexity: Int) {
+    _uiState.update { it.copy(liquifyComplexity = complexity.coerceIn(1, 10)) }
+  }
+
+  fun setLiquifyShowBrushSize(show: Boolean) {
+    _uiState.update { it.copy(liquifyShowBrushSize = show) }
+  }
+
+  fun setLiquifyAffectAnchors(affect: Boolean) {
+    _uiState.update { it.copy(liquifyAffectAnchors = affect) }
+  }
+
+  fun setLiquifyAffectInHandles(affect: Boolean) {
+    _uiState.update { it.copy(liquifyAffectInHandles = affect) }
+  }
+
+  fun setLiquifyAffectOutHandles(affect: Boolean) {
+    _uiState.update { it.copy(liquifyAffectOutHandles = affect) }
+  }
+
+  fun resetLiquifyOptions() {
+    _uiState.update {
+      it.copy(
+        liquifyBrushSizeDp = 44f,
+        liquifyBrushWidthDp = 44f,
+        liquifyBrushHeightDp = 44f,
+        liquifyBrushAngleDeg = 0f,
+        liquifyIntensityPct = 55f,
+        liquifyDetailLevel = 4f,
+        liquifyComplexity = 2,
+        liquifyShowBrushSize = true,
+        liquifyAffectAnchors = true,
+        liquifyAffectInHandles = true,
+        liquifyAffectOutHandles = true,
+      )
+    }
   }
 
   fun applyWidthToolStroke(widthDp: Float) {
@@ -1929,8 +2052,8 @@ class EditorViewModel(
     }
   }
 
-  /** Ensures a shape or path is ready for local Width Tool variable-width dragging. */
-  fun prepareElementForWidthTool(elementId: String): String? {
+  /** Ensures a shape or path is ready for local Width Tool variable-width dragging. Returns the live VectorPathElement immediately so the first tap works without waiting for recomposition. */
+  fun prepareElementForWidthTool(elementId: String): VectorPathElement? {
     val doc = _uiState.value.design ?: return null
     val el = doc.activePage.elements.firstOrNull { it.id == elementId } ?: return null
     if (el.isLocked) return null
@@ -1940,10 +2063,21 @@ class EditorViewModel(
         is ShapeElement -> if (!el.isFrame) buildEditablePathFromShape(el) else return null
         else -> return null
       }
+    val hadThinStroke = pathEl.strokeWidthDp < 1.5f
+    val hasTransparentStroke =
+      pathEl.strokeColorHex.isBlank() || pathEl.strokeColorHex.equals("#00000000", ignoreCase = true)
     val ensured =
-      if (pathEl.strokeWidthDp < 1.5f) pathEl.copy(strokeWidthDp = 8f) else pathEl
+      pathEl.copy(
+        strokeWidthDp = if (hadThinStroke) 8f else pathEl.strokeWidthDp,
+        strokeColorHex = if (hasTransparentStroke) "#0F172A" else pathEl.strokeColorHex,
+      )
     updateSingleElementLive(elementId) { ensured }
-    return ensured.id
+    if (hadThinStroke) {
+      _uiState.update {
+        it.copy(messageBanner = "Added 8 pt stroke so Width Tool can reshape the line")
+      }
+    }
+    return ensured
   }
 
   /**
@@ -2004,6 +2138,167 @@ class EditorViewModel(
       else -> null
     }
 
+  private data class SampledAppearance(
+    val fillColorHex: String?,
+    val gradientHexEnd: String? = null,
+    val gradientStopsHex: List<String> = emptyList(),
+    val gradientAngleDeg: Float = 45f,
+    val isRadialGradient: Boolean = false,
+    val hasStrokeInfo: Boolean = false,
+    val strokeColorHex: String = "#0F172A",
+    val strokeWidthDp: Float = 0f,
+    val strokeStyle: StrokeStyle = StrokeStyle.SOLID,
+  )
+
+  private fun sampleAppearance(el: CanvasElement): SampledAppearance =
+    when (el) {
+      is ShapeElement ->
+        SampledAppearance(
+          fillColorHex = el.fillColorHex,
+          gradientHexEnd = el.gradientHexEnd,
+          gradientStopsHex = el.gradientStopsHex,
+          gradientAngleDeg = el.gradientAngleDeg,
+          isRadialGradient = el.isRadialGradient,
+          hasStrokeInfo = true,
+          strokeColorHex = el.strokeColorHex,
+          strokeWidthDp = el.strokeWidthDp,
+          strokeStyle = el.strokeStyle,
+        )
+      is VectorPathElement ->
+        SampledAppearance(
+          fillColorHex = el.fillColorHex,
+          gradientHexEnd = el.gradientHexEnd,
+          gradientStopsHex = el.gradientStopsHex,
+          gradientAngleDeg = el.gradientAngleDeg,
+          isRadialGradient = el.isRadialGradient,
+          hasStrokeInfo = true,
+          strokeColorHex = el.strokeColorHex,
+          strokeWidthDp = el.strokeWidthDp,
+          strokeStyle = el.strokeStyle,
+        )
+      is TextElement ->
+        SampledAppearance(
+          fillColorHex = el.colorHex,
+          gradientHexEnd = el.gradientHexEnd,
+          gradientStopsHex = el.gradientStopsHex,
+          gradientAngleDeg = el.gradientAngleDeg,
+          isRadialGradient = el.isRadialGradient,
+          hasStrokeInfo = !el.strokeColorHex.isNullOrBlank() || el.strokeWidthDp > 0.1f,
+          strokeColorHex = el.strokeColorHex ?: "#0F172A",
+          strokeWidthDp = el.strokeWidthDp,
+        )
+      is VectorIconElement ->
+        SampledAppearance(
+          fillColorHex = el.fillColorHex,
+          gradientHexEnd = el.gradientHexEnd,
+          gradientStopsHex = el.gradientStopsHex,
+          gradientAngleDeg = el.gradientAngleDeg,
+          isRadialGradient = el.isRadialGradient,
+        )
+      is DrawStrokeElement ->
+        SampledAppearance(
+          fillColorHex = el.colorHex,
+          hasStrokeInfo = true,
+          strokeColorHex = el.colorHex,
+          strokeWidthDp = el.strokeWidthPx,
+        )
+      else -> SampledAppearance(fillColorHex = elementPrimaryHex(el))
+    }
+
+  private fun applyAppearanceToElement(
+    target: CanvasElement,
+    appearance: SampledAppearance,
+    fallbackHex: String,
+    forStrokeOnly: Boolean,
+  ): CanvasElement {
+    val strokeHex =
+      if (appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) appearance.strokeColorHex
+      else fallbackHex
+    if (forStrokeOnly) {
+      return when (target) {
+        is ShapeElement ->
+          target.copy(
+            strokeColorHex = strokeHex,
+            strokeWidthDp =
+              if (target.strokeWidthDp <= 0.1f) {
+                if (appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) appearance.strokeWidthDp else 4f
+              } else target.strokeWidthDp,
+            strokeStyle = if (appearance.hasStrokeInfo) appearance.strokeStyle else target.strokeStyle,
+          )
+        is VectorPathElement ->
+          target.copy(
+            strokeColorHex = strokeHex,
+            strokeWidthDp =
+              if (target.strokeWidthDp <= 0.1f) {
+                if (appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) appearance.strokeWidthDp else 4f
+              } else target.strokeWidthDp,
+            strokeStyle = if (appearance.hasStrokeInfo) appearance.strokeStyle else target.strokeStyle,
+          )
+        is TextElement ->
+          target.copy(
+            strokeColorHex = strokeHex,
+            strokeWidthDp = if (target.strokeWidthDp <= 0.1f) 2f else target.strokeWidthDp,
+          )
+        else -> applyColorToElement(target, strokeHex)
+      }
+    }
+
+    val fillHex = appearance.fillColorHex ?: fallbackHex
+    val stops =
+      when {
+        appearance.gradientStopsHex.size >= 2 -> appearance.gradientStopsHex
+        !appearance.gradientHexEnd.isNullOrBlank() -> listOf(fillHex, appearance.gradientHexEnd)
+        else -> emptyList()
+      }
+    val endHex = if (stops.size >= 2) (appearance.gradientHexEnd ?: stops.last()) else null
+    val startHex = if (stops.size >= 2) stops.first() else fillHex
+
+    return when (target) {
+      is ShapeElement ->
+        target.copy(
+          fillColorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = stops,
+          gradientAngleDeg = appearance.gradientAngleDeg,
+          isRadialGradient = appearance.isRadialGradient,
+          strokeColorHex = if (appearance.hasStrokeInfo) appearance.strokeColorHex else target.strokeColorHex,
+          strokeWidthDp = if (appearance.hasStrokeInfo) appearance.strokeWidthDp else target.strokeWidthDp,
+          strokeStyle = if (appearance.hasStrokeInfo) appearance.strokeStyle else target.strokeStyle,
+        )
+      is VectorPathElement ->
+        target.copy(
+          fillColorHex = if (stops.size >= 2) startHex else appearance.fillColorHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = stops,
+          gradientAngleDeg = appearance.gradientAngleDeg,
+          isRadialGradient = appearance.isRadialGradient,
+          strokeColorHex = if (appearance.hasStrokeInfo) appearance.strokeColorHex else target.strokeColorHex,
+          strokeWidthDp = if (appearance.hasStrokeInfo) appearance.strokeWidthDp else target.strokeWidthDp,
+          strokeStyle = if (appearance.hasStrokeInfo) appearance.strokeStyle else target.strokeStyle,
+        )
+      is TextElement ->
+        target.copy(
+          colorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = stops,
+          gradientAngleDeg = appearance.gradientAngleDeg,
+          isRadialGradient = appearance.isRadialGradient,
+          strokeColorHex = if (appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) appearance.strokeColorHex else null,
+          strokeWidthDp = if (appearance.hasStrokeInfo) appearance.strokeWidthDp else 0f,
+        )
+      is VectorIconElement ->
+        target.copy(
+          fillColorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = stops,
+          gradientAngleDeg = appearance.gradientAngleDeg,
+          isRadialGradient = appearance.isRadialGradient,
+        )
+      is DrawStrokeElement -> target.copy(colorHex = startHex)
+      else -> target
+    }
+  }
+
   private fun applyColorToElement(el: CanvasElement, hex: String): CanvasElement =
     when (el) {
       is ShapeElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
@@ -2031,6 +2326,7 @@ class EditorViewModel(
         isDirectNodeEditing = false,
         selectedVectorNodeIndex = null,
         activeContextSheet = null,
+        activeToolMode = if (it.activeToolMode.isWarpFamilyTool) StudioToolMode.SELECT else it.activeToolMode,
         activeGuides = emptyList(),
         isToolPanelOpen = false,
         isToolsDockOpen = false,
@@ -3182,7 +3478,9 @@ class EditorViewModel(
     }
   }
 
-  /** Ensures an element is a richly subdivided VectorPathElement ready for silky Illustrator-style Liquify / Warp brushes. */
+  private var liquifyTickCounter: Int = 0
+
+  /** Ensures an element is a geometry-preserving subdivided VectorPathElement ready for Illustrator-style Liquify / Warp brushes. */
   fun prepareElementForLiquifyLive(elementId: String): String? {
     val doc = _uiState.value.design ?: return null
     val el = doc.activePage.elements.firstOrNull { it.id == elementId } ?: return null
@@ -3193,8 +3491,9 @@ class EditorViewModel(
         is ShapeElement -> if (!el.isFrame) buildEditablePathFromShape(el) else return null
         else -> return null
       }
+    liquifyTickCounter = 0
     val detail = _uiState.value.liquifyDetailLevel.coerceIn(1f, 10f)
-    val targetCount = (56 + (detail * 12f).toInt()).coerceIn(64, 180)
+    val targetCount = (52 + (detail * 10f).toInt()).coerceIn(60, 160)
     val richNodes =
       subdivideNodesForLiquify(
         nodes = basePath.nodes,
@@ -3208,6 +3507,10 @@ class EditorViewModel(
     return richPath.id
   }
 
+  /**
+   * Exact de Casteljau cubic Bézier subdivision: splits segments proportionally to arc length
+   * while keeping straight lines straight, sharp corners sharp, and curved segments mathematically identical.
+   */
   private fun subdivideNodesForLiquify(
     nodes: List<VectorAnchorNode>,
     isClosed: Boolean,
@@ -3217,58 +3520,292 @@ class EditorViewModel(
   ): List<VectorAnchorNode> {
     if (nodes.size >= targetCount || nodes.size < 2) return nodes
     val segCount = if (isClosed) nodes.size else nodes.lastIndex
+    val w = width.coerceAtLeast(1f)
+    val h = height.coerceAtLeast(1f)
     val segLengths = FloatArray(segCount)
     var totalLen = 0f
     for (i in 0 until segCount) {
       val a = nodes[i]
       val b = nodes[(i + 1) % nodes.size]
-      val dx = (b.xFraction - a.xFraction) * width
-      val dy = (b.yFraction - a.yFraction) * height
       val hasCurve =
-        abs(a.handleOutDx) > 0.002f || abs(a.handleOutDy) > 0.002f ||
-          abs(b.handleInDx) > 0.002f || abs(b.handleInDy) > 0.002f
-      val est = kotlin.math.hypot(dx, dy) * (if (hasCurve) 1.3f else 1f)
+        abs(a.handleOutDx) > 1e-4f || abs(a.handleOutDy) > 1e-4f ||
+          abs(b.handleInDx) > 1e-4f || abs(b.handleInDy) > 1e-4f
+      val chord = kotlin.math.hypot((b.xFraction - a.xFraction) * w, (b.yFraction - a.yFraction) * h)
+      val est =
+        if (hasCurve) {
+          val p0x = a.xFraction * w
+          val p0y = a.yFraction * h
+          val p1x = (a.xFraction + a.handleOutDx) * w
+          val p1y = (a.yFraction + a.handleOutDy) * h
+          val p2x = (b.xFraction + b.handleInDx) * w
+          val p2y = (b.yFraction + b.handleInDy) * h
+          val p3x = b.xFraction * w
+          val p3y = b.yFraction * h
+          val net =
+            kotlin.math.hypot(p1x - p0x, p1y - p0y) +
+              kotlin.math.hypot(p2x - p1x, p2y - p1y) +
+              kotlin.math.hypot(p3x - p2x, p3y - p2y)
+          (chord + net) * 0.5f
+        } else chord
       segLengths[i] = est.coerceAtLeast(1f)
       totalLen += segLengths[i]
     }
     totalLen = totalLen.coerceAtLeast(1f)
 
-    val out = ArrayList<VectorAnchorNode>(targetCount + 4)
+    val out = ArrayList<VectorAnchorNode>(targetCount + 16)
+
+    // Build exact split pieces per segment, tracking updated incoming/outgoing handles cleanly
+    val segInHandles = Array(nodes.size) { i -> Pair(nodes[i].handleInDx, nodes[i].handleInDy) }
+    val segOutHandles = Array(nodes.size) { i -> Pair(nodes[i].handleOutDx, nodes[i].handleOutDy) }
+
+    val pieces = ArrayList<List<VectorAnchorNode>>(segCount)
     for (i in 0 until segCount) {
       val a = nodes[i]
       val b = nodes[(i + 1) % nodes.size]
-      val hasCurve =
-        abs(a.handleOutDx) > 0.002f || abs(a.handleOutDy) > 0.002f ||
-          abs(b.handleInDx) > 0.002f || abs(b.handleInDy) > 0.002f
-      val perSeg = max(2, ((segLengths[i] / totalLen) * targetCount).toInt().coerceAtLeast(2)).coerceAtMost(40)
-      val x0 = a.xFraction
-      val y0 = a.yFraction
-      val x1 = x0 + a.handleOutDx
-      val y1 = y0 + a.handleOutDy
-      val x3 = b.xFraction
-      val y3 = b.yFraction
-      val x2 = x3 + b.handleInDx
-      val y2 = y3 + b.handleInDy
-      for (step in 0 until perSeg) {
-        val t = step / perSeg.toFloat()
-        val px: Float
-        val py: Float
-        if (hasCurve) {
-          val mt = 1f - t
-          px = mt * mt * mt * x0 + 3f * mt * mt * t * x1 + 3f * mt * t * t * x2 + t * t * t * x3
-          py = mt * mt * mt * y0 + 3f * mt * mt * t * y1 + 3f * mt * t * t * y2 + t * t * t * y3
-        } else {
-          px = x0 + (x3 - x0) * t
-          py = y0 + (y3 - y0) * t
-        }
-        out.add(VectorAnchorNode(xFraction = px, yFraction = py, isSmooth = true))
+      val splits = max(1, ((segLengths[i] / totalLen) * targetCount).toInt().coerceIn(1, 32))
+      val segPieces = splitCubicSegmentExact(a, b, splits)
+      // First anchor keeps original handleIn from `a`, updated handleOut from split
+      segOutHandles[i] = Pair(segPieces.first().handleOutDx, segPieces.first().handleOutDy)
+      val nextIdx = (i + 1) % nodes.size
+      segInHandles[nextIdx] = Pair(segPieces.last().handleInDx, segPieces.last().handleInDy)
+      pieces.add(segPieces)
+    }
+
+    for (i in 0 until segCount) {
+      val origA = nodes[i]
+      val segPieces = pieces[i]
+      out.add(
+        origA.copy(
+          handleInDx = segInHandles[i].first,
+          handleInDy = segInHandles[i].second,
+          handleOutDx = segOutHandles[i].first,
+          handleOutDy = segOutHandles[i].second,
+        ),
+      )
+      // Interior newly created anchors preserve exact curvature and smoothness
+      for (k in 1 until segPieces.lastIndex) {
+        out.add(segPieces[k])
       }
     }
     if (!isClosed) {
-      val last = nodes.last()
-      out.add(VectorAnchorNode(xFraction = last.xFraction, yFraction = last.yFraction, isSmooth = last.isSmooth))
+      val lastIdx = nodes.lastIndex
+      val lastOrig = nodes[lastIdx]
+      out.add(
+        lastOrig.copy(
+          handleInDx = segInHandles[lastIdx].first,
+          handleInDy = segInHandles[lastIdx].second,
+          handleOutDx = lastOrig.handleOutDx,
+          handleOutDy = lastOrig.handleOutDy,
+        ),
+      )
     }
-    return recomputeCurvatureHandles(out, isClosed)
+    return out
+  }
+
+  /**
+   * Splits cubic segment from [a] to [b] into [parts] equal-parameter exact sub-segments
+   * using repeated de Casteljau subdivision. Returns [parts + 1] nodes.
+   */
+  private fun splitCubicSegmentExact(
+    a: VectorAnchorNode,
+    b: VectorAnchorNode,
+    parts: Int,
+  ): List<VectorAnchorNode> {
+    if (parts <= 1) return listOf(a, b)
+    val isCurved =
+      abs(a.handleOutDx) > 1e-4f || abs(a.handleOutDy) > 1e-4f ||
+        abs(b.handleInDx) > 1e-4f || abs(b.handleInDy) > 1e-4f
+    var p0x = a.xFraction; var p0y = a.yFraction
+    var p1x = p0x + a.handleOutDx; var p1y = p0y + a.handleOutDy
+    var p3x = b.xFraction; var p3y = b.yFraction
+    var p2x = p3x + b.handleInDx; var p2y = p3y + b.handleInDy
+
+    val result = ArrayList<VectorAnchorNode>(parts + 1)
+    var prevOutDx = 0f
+    var prevOutDy = 0f
+    var prevInDx = a.handleInDx
+    var prevInDy = a.handleInDy
+
+    for (step in 0 until parts) {
+      val remaining = parts - step
+      if (remaining == 1) {
+        val outDx = if (isCurved) p1x - p0x else 0f
+        val outDy = if (isCurved) p1y - p0y else 0f
+        result.add(
+          VectorAnchorNode(
+            xFraction = p0x,
+            yFraction = p0y,
+            handleInDx = prevInDx,
+            handleInDy = prevInDy,
+            handleOutDx = outDx,
+            handleOutDy = outDy,
+            isSmooth = if (step == 0) a.isSmooth else isCurved,
+          ),
+        )
+        prevInDx = if (isCurved) p2x - p3x else 0f
+        prevInDy = if (isCurved) p2y - p3y else 0f
+        result.add(
+          VectorAnchorNode(
+            xFraction = p3x,
+            yFraction = p3y,
+            handleInDx = prevInDx,
+            handleInDy = prevInDy,
+            handleOutDx = b.handleOutDx,
+            handleOutDy = b.handleOutDy,
+            isSmooth = b.isSmooth,
+          ),
+        )
+        break
+      }
+      val t = 1f / remaining.toFloat()
+      val mt = 1f - t
+      val q0x = p0x * mt + p1x * t; val q0y = p0y * mt + p1y * t
+      val q1x = p1x * mt + p2x * t; val q1y = p1y * mt + p2y * t
+      val q2x = p2x * mt + p3x * t; val q2y = p2y * mt + p3y * t
+      val r0x = q0x * mt + q1x * t; val r0y = q0y * mt + q1y * t
+      val r1x = q1x * mt + q2x * t; val r1y = q1y * mt + q2y * t
+      val sx = r0x * mt + r1x * t; val sy = r0y * mt + r1y * t
+
+      prevOutDx = if (isCurved) q0x - p0x else 0f
+      prevOutDy = if (isCurved) q0y - p0y else 0f
+      result.add(
+        VectorAnchorNode(
+          xFraction = p0x,
+          yFraction = p0y,
+          handleInDx = prevInDx,
+          handleInDy = prevInDy,
+          handleOutDx = prevOutDx,
+          handleOutDy = prevOutDy,
+          isSmooth = if (step == 0) a.isSmooth else isCurved,
+        ),
+      )
+      prevInDx = if (isCurved) r0x - sx else 0f
+      prevInDy = if (isCurved) r0y - sy else 0f
+      p0x = sx; p0y = sy
+      p1x = r1x; p1y = r1y
+      p2x = q2x; p2y = q2y
+    }
+    return result
+  }
+
+  /**
+   * Adaptively splits segments overlapping the brush ellipse if they stretched too long
+   * (prevents Twirl spirals, Pucker spikes, and Bloat lobes from flattening into jagged chords).
+   */
+  private fun refineSegmentsNearBrush(
+    nodes: List<VectorAnchorNode>,
+    isClosed: Boolean,
+    pathX: Float,
+    pathY: Float,
+    w: Float,
+    h: Float,
+    brushLocalX: Float,
+    brushLocalY: Float,
+    rx: Float,
+    ry: Float,
+    cosB: Float,
+    sinB: Float,
+    maxEdgeArtPx: Float,
+    maxTotalNodes: Int,
+    checkAngularSpan: Boolean = false,
+  ): List<VectorAnchorNode> {
+    if (nodes.size < 2 || nodes.size >= maxTotalNodes) return nodes
+    val segCount = if (isClosed) nodes.size else nodes.lastIndex
+    var anySplit = false
+    val needsSplit = BooleanArray(segCount)
+    val maxDistRatio = 1.25f
+    val maxCosAngle = cos(0.32).toFloat() // ~18 degrees per segment for silky-smooth round spirals
+    for (i in 0 until segCount) {
+      val a = nodes[i]
+      val b = nodes[(i + 1) % nodes.size]
+      val ax = pathX + a.xFraction * w
+      val ay = pathY + a.yFraction * h
+      val bx = pathX + b.xFraction * w
+      val by = pathY + b.yFraction * h
+      val adx = ax - brushLocalX
+      val ady = ay - brushLocalY
+      val bdx = bx - brushLocalX
+      val bdy = by - brushLocalY
+      val aIn = ellipseNormDist(adx, ady, rx, ry, cosB, sinB) < maxDistRatio
+      val bIn = ellipseNormDist(bdx, bdy, rx, ry, cosB, sinB) < maxDistRatio
+      val mx = (ax + bx) * 0.5f
+      val my = (ay + by) * 0.5f
+      val mIn = ellipseNormDist(mx - brushLocalX, my - brushLocalY, rx, ry, cosB, sinB) < maxDistRatio
+      if (!(aIn || bIn || mIn)) continue
+
+      val edgeLen = kotlin.math.hypot(bx - ax, by - ay)
+      val tooLong = edgeLen > maxEdgeArtPx
+      var tooCurved = false
+      if (checkAngularSpan && !tooLong && edgeLen > 2.5f) {
+        val lenA = kotlin.math.hypot(adx, ady)
+        val lenB = kotlin.math.hypot(bdx, bdy)
+        if (lenA > 2f && lenB > 2f) {
+          val dot = (adx * bdx + ady * bdy) / (lenA * lenB)
+          if (dot < maxCosAngle) tooCurved = true
+        }
+      }
+      if (tooLong || tooCurved) {
+        needsSplit[i] = true
+        anySplit = true
+      }
+    }
+    if (!anySplit) return nodes
+
+    val newNodes = ArrayList<VectorAnchorNode>(nodes.size + 24)
+    val segIn = Array(nodes.size) { i -> Pair(nodes[i].handleInDx, nodes[i].handleInDy) }
+    val segOut = Array(nodes.size) { i -> Pair(nodes[i].handleOutDx, nodes[i].handleOutDy) }
+    val midLists = Array<VectorAnchorNode?>(segCount) { null }
+    var budget = (maxTotalNodes - nodes.size).coerceAtLeast(0)
+
+    for (i in 0 until segCount) {
+      if (!needsSplit[i] || budget <= 0) continue
+      val a = nodes[i]
+      val b = nodes[(i + 1) % nodes.size]
+      val parts = splitCubicSegmentExact(a, b, 2)
+      segOut[i] = Pair(parts[0].handleOutDx, parts[0].handleOutDy)
+      val nextIdx = (i + 1) % nodes.size
+      segIn[nextIdx] = Pair(parts[2].handleInDx, parts[2].handleInDy)
+      midLists[i] = parts[1]
+      budget--
+    }
+    for (i in 0 until segCount) {
+      val origA = nodes[i]
+      newNodes.add(
+        origA.copy(
+          handleInDx = segIn[i].first,
+          handleInDy = segIn[i].second,
+          handleOutDx = segOut[i].first,
+          handleOutDy = segOut[i].second,
+        ),
+      )
+      midLists[i]?.let { newNodes.add(it) }
+    }
+    if (!isClosed) {
+      val lastIdx = nodes.lastIndex
+      val lastOrig = nodes[lastIdx]
+      newNodes.add(
+        lastOrig.copy(
+          handleInDx = segIn[lastIdx].first,
+          handleInDy = segIn[lastIdx].second,
+        ),
+      )
+    }
+    return newNodes
+  }
+
+  private fun ellipseNormDist(
+    dx: Float,
+    dy: Float,
+    rx: Float,
+    ry: Float,
+    cosB: Float,
+    sinB: Float,
+  ): Float {
+    val bx = dx * cosB + dy * sinB
+    val by = -dx * sinB + dy * cosB
+    val nx = bx / rx
+    val ny = by / ry
+    return sqrt(nx * nx + ny * ny)
   }
 
   fun applyLiquifyBrush(
@@ -3280,8 +3817,24 @@ class EditorViewModel(
     deltaArtY: Float,
     brushRadiusArt: Float,
   ) {
-    val intensity = (_uiState.value.liquifyIntensityPct / 55f).coerceIn(0.18f, 2.0f)
-    val detail = _uiState.value.liquifyDetailLevel.coerceIn(1f, 10f)
+    val st = _uiState.value
+    val intensity = (st.liquifyIntensityPct / 55f).coerceIn(0.18f, 2.0f)
+    val detail = st.liquifyDetailLevel.coerceIn(1f, 10f)
+    val complexity = st.liquifyComplexity.coerceIn(1, 10)
+    val affectAnchors = st.liquifyAffectAnchors
+    val affectIn = st.liquifyAffectInHandles
+    val affectOut = st.liquifyAffectOutHandles
+    if (!affectAnchors && !affectIn && !affectOut) return
+
+    // Preserve elliptical aspect ratio relative to the live canvas-scaled brushRadiusArt
+    val baseSizeDp = st.liquifyBrushSizeDp.coerceAtLeast(1f)
+    val aspectW = (st.liquifyBrushWidthDp / baseSizeDp).coerceIn(0.35f, 3.0f)
+    val aspectH = (st.liquifyBrushHeightDp / baseSizeDp).coerceIn(0.35f, 3.0f)
+    val brushAngleRad = Math.toRadians(st.liquifyBrushAngleDeg.toDouble())
+    val cosB = cos(brushAngleRad).toFloat()
+    val sinB = sin(brushAngleRad).toFloat()
+    val tick = ++liquifyTickCounter
+
     updateSingleElementLive(elementId) { el ->
       val pathEl = el as? VectorPathElement ?: return@updateSingleElementLive el
       if (pathEl.nodes.isEmpty() || !pathEl.compoundSvgPath.isNullOrBlank()) return@updateSingleElementLive el
@@ -3301,29 +3854,166 @@ class EditorViewModel(
 
       val w = pathEl.width.coerceAtLeast(1f)
       val h = pathEl.height.coerceAtLeast(1f)
-      val r = brushRadiusArt.coerceAtLeast(24f)
-      val count = pathEl.nodes.size
+      val rBase = brushRadiusArt.coerceAtLeast(20f)
+      val rx = (rBase * aspectW).coerceAtLeast(16f)
+      val ry = (rBase * aspectH).coerceAtLeast(16f)
+      val rEff = (rx + ry) * 0.5f
       val isClosed = pathEl.isClosed
 
+      // Dynamically refine stretched or sharply curving edges inside the brush so spirals/lobes stay completely round
+      val isTwirl = mode == StudioToolMode.TWIRL_TOOL
+      val maxSegLen =
+        if (isTwirl) (kotlin.math.min(rx, ry) * 0.13f).coerceIn(4f, 11f)
+        else (kotlin.math.min(rx, ry) * (0.24f - detail * 0.012f)).coerceIn(6f, 20f)
+      var nodes = pathEl.nodes
+      val passes = if (isTwirl) 2 else 1
+      for (p in 0 until passes) {
+        nodes =
+          refineSegmentsNearBrush(
+            nodes = nodes,
+            isClosed = isClosed,
+            pathX = pathEl.x,
+            pathY = pathEl.y,
+            w = w,
+            h = h,
+            brushLocalX = brushLocalX,
+            brushLocalY = brushLocalY,
+            rx = rx,
+            ry = ry,
+            cosB = cosB,
+            sinB = sinB,
+            maxEdgeArtPx = maxSegLen,
+            maxTotalNodes = 1800,
+            checkAngularSpan = isTwirl,
+          )
+      }
+      val count = nodes.size
+
+      // Cumulative arc length for uniform Scallop / Crystallize / Wrinkle waves independent of node density
+      val arcS = FloatArray(count)
+      for (i in 1 until count) {
+        val prev = nodes[i - 1]
+        val cur = nodes[i]
+        arcS[i] = arcS[i - 1] + kotlin.math.hypot((cur.xFraction - prev.xFraction) * w, (cur.yFraction - prev.yFraction) * h)
+      }
+
+      // Compute smooth elliptical weight with zero slope at the edge (eliminates hard kinks at boundary)
+      fun smoothWeight(px: Float, py: Float): Float {
+        val eDist = ellipseNormDist(px - brushLocalX, py - brushLocalY, rx, ry, cosB, sinB)
+        if (eDist >= 1f) return 0f
+        val f = 1f - eDist
+        return f * f * (3f - 2f * f)
+      }
+
+      // Helper mapping any point (anchor or absolute handle) through the continuous deformation field
+      fun deformPoint(
+        px: Float,
+        py: Float,
+        normX: Float,
+        normY: Float,
+        tanX: Float,
+        tanY: Float,
+        sArc: Float,
+        isHandle: Boolean,
+      ): Pair<Float, Float> {
+        val wt = smoothWeight(px, py)
+        if (wt <= 0f) return Pair(px, py)
+        val dx = px - brushLocalX
+        val dy = py - brushLocalY
+        val dist = sqrt(dx * dx + dy * dy)
+        val ux = if (dist > 0.001f) dx / dist else normX
+        val uy = if (dist > 0.001f) dy / dist else normY
+
+        return when (mode) {
+          StudioToolMode.WARP_TOOL -> {
+            val push = wt * (0.95f * intensity)
+            Pair(px + deltaLocalX * push, py + deltaLocalY * push)
+          }
+          StudioToolMode.TWIRL_TOOL -> {
+            // Smooth CCW vortex swirl matching Adobe Illustrator's Twirl Tool
+            val angleRad = -wt * 0.36f * intensity
+            val c = cos(angleRad)
+            val s = sin(angleRad)
+            Pair(
+              brushLocalX + (dx * c - dy * s),
+              brushLocalY + (dx * s + dy * c),
+            )
+          }
+          StudioToolMode.PUCKER_TOOL -> {
+            val pull = (wt * 0.20f * intensity).coerceAtMost(0.55f)
+            val follow = if (deltaLocalX != 0f || deltaLocalY != 0f) wt * 0.92f * intensity else 0f
+            Pair(
+              px - dx * pull + deltaLocalX * follow,
+              py - dy * pull + deltaLocalY * follow,
+            )
+          }
+          StudioToolMode.BLOAT_TOOL -> {
+            val pushDist = wt * rEff * 0.095f * intensity
+            Pair(px + ux * pushDist, py + uy * pushDist)
+          }
+          StudioToolMode.SCALLOP_TOOL -> {
+            val waveLen = (rEff / (1.8f + complexity * 0.45f)).coerceAtLeast(10f)
+            val phase = (sArc / waveLen) * Math.PI.toFloat() * 2f
+            val wave = sin(phase)
+            val arch = kotlin.math.abs(wave)
+            val radialBias = if (isHandle) -0.95f else -0.55f
+            val amp = rEff * wt * 0.09f * intensity
+            val outDisp = (arch - 0.35f) * amp
+            val cuspPull = (1f - arch) * amp * (if (isHandle) 0.8f else 0.45f)
+            Pair(
+              px + (normX * outDisp * (0.45f + detail * 0.06f)) + (ux * (radialBias * cuspPull)),
+              py + (normY * outDisp * (0.45f + detail * 0.06f)) + (uy * (radialBias * cuspPull)),
+            )
+          }
+          StudioToolMode.CRYSTALLIZE_TOOL -> {
+            val waveLen = (rEff / (2.2f + complexity * 0.65f)).coerceAtLeast(8f)
+            val bucket = kotlin.math.floor((sArc / waveLen).toDouble()).toInt()
+            val hash = kotlin.math.abs(sin(bucket * 12.9898f + complexity * 4.1414f))
+            val isSpike = bucket % 2 == 0
+            val spikeDir = if (isSpike) 1.0f else -0.65f
+            val amp = rEff * wt * (0.09f + detail * 0.012f) * intensity * (0.65f + 0.65f * hash)
+            val dirX = normX * 0.72f + ux * 0.28f
+            val dirY = normY * 0.72f + uy * 0.28f
+            Pair(px + dirX * amp * spikeDir, py + dirY * amp * spikeDir)
+          }
+          StudioToolMode.WRINKLE_TOOL -> {
+            val freqBase = (0.14f + detail * 0.045f + complexity * 0.02f)
+            val hSeed = if (isHandle) 1.9f else 0f
+            val nWave =
+              sin(sArc * freqBase + tick * 0.25f + hSeed) * 0.55f +
+                cos(sArc * (freqBase * 2.1f) - brushLocalX * 0.08f + hSeed * 1.4f) * 0.45f
+            val tWave =
+              sin(sArc * (freqBase * 1.6f) + brushLocalY * 0.08f - hSeed) * 0.4f
+            val ampN = rEff * wt * (if (isHandle) 0.068f else 0.046f) * intensity
+            val ampT = rEff * wt * 0.022f * intensity
+            Pair(
+              px + normX * (nWave * ampN) + tanX * (tWave * ampT),
+              py + normY * (nWave * ampN) + tanY * (tWave * ampT),
+            )
+          }
+          else -> Pair(px, py)
+        }
+      }
+
+      val touched = BooleanArray(count)
       val deformed =
-        pathEl.nodes.mapIndexed { idx, n ->
+        nodes.mapIndexed { idx, n ->
           val nx = pathEl.x + n.xFraction * w
           val ny = pathEl.y + n.yFraction * h
-          val rx = nx - brushLocalX
-          val ry = ny - brushLocalY
-          val dist = sqrt(rx * rx + ry * ry)
-          if (dist >= r) {
+          val absInX = nx + n.handleInDx * w
+          val absInY = ny + n.handleInDy * h
+          val absOutX = nx + n.handleOutDx * w
+          val absOutY = ny + n.handleOutDy * h
+
+          val wAnchor = smoothWeight(nx, ny)
+          val wIn = smoothWeight(absInX, absInY)
+          val wOut = smoothWeight(absOutX, absOutY)
+          if (wAnchor <= 0f && wIn <= 0f && wOut <= 0f) {
             n
           } else {
-            val falloff = (1f - dist / r).coerceIn(0f, 1f)
-            val weight = falloff * falloff
-            val invD = if (dist > 0.001f) 1f / dist else 0f
-            val ux = if (dist > 0.001f) rx * invD else 1f
-            val uy = if (dist > 0.001f) ry * invD else 0f
-
-            // Compute local path normal for Scallop, Crystallize, and Wrinkle
-            val prevN = pathEl.nodes[if (idx > 0) idx - 1 else if (isClosed) count - 1 else idx]
-            val nextN = pathEl.nodes[if (idx < count - 1) idx + 1 else if (isClosed) 0 else idx]
+            touched[idx] = wAnchor > 0.005f
+            val prevN = nodes[if (idx > 0) idx - 1 else if (isClosed) count - 1 else idx]
+            val nextN = nodes[if (idx < count - 1) idx + 1 else if (isClosed) 0 else idx]
             var tx = (nextN.xFraction - prevN.xFraction) * w
             var ty = (nextN.yFraction - prevN.yFraction) * h
             val tLen = sqrt(tx * tx + ty * ty)
@@ -3331,111 +4021,111 @@ class EditorViewModel(
               tx /= tLen
               ty /= tLen
             } else {
-              tx = -uy
-              ty = ux
+              val dx = nx - brushLocalX
+              val dy = ny - brushLocalY
+              val d = sqrt(dx * dx + dy * dy).coerceAtLeast(0.001f)
+              tx = -dy / d
+              ty = dx / d
             }
             val normX = -ty
             val normY = tx
+            val sArc = arcS[idx]
 
-            var newAbsX = nx
-            var newAbsY = ny
-            var hInX = n.handleInDx * w
-            var hInY = n.handleInDy * h
-            var hOutX = n.handleOutDx * w
-            var hOutY = n.handleOutDy * h
+            val (newAx, newAy) =
+              if (affectAnchors && wAnchor > 0f) {
+                deformPoint(nx, ny, normX, normY, tx, ty, sArc, isHandle = false)
+              } else Pair(nx, ny)
+
+            var newHInX = n.handleInDx * w
+            var newHInY = n.handleInDy * h
+            var newHOutX = n.handleOutDx * w
+            var newHOutY = n.handleOutDy * h
             var nextSmooth = n.isSmooth
 
-            when (mode) {
-              StudioToolMode.WARP_TOOL -> {
-                // Smooth Gaussian push along finger drag direction
-                val push = weight * (0.85f * intensity)
-                newAbsX += deltaLocalX * push
-                newAbsY += deltaLocalY * push
+            if (mode == StudioToolMode.CRYSTALLIZE_TOOL && wAnchor > 0.08f) {
+              if (affectIn) {
+                newHInX = 0f
+                newHInY = 0f
               }
-              StudioToolMode.TWIRL_TOOL -> {
-                // Smooth spiral vortex swirl around touch center
-                val angleRad = weight * 0.22f * intensity
-                val c = cos(angleRad)
-                val s = sin(angleRad)
-                newAbsX = brushLocalX + (rx * c - ry * s)
-                newAbsY = brushLocalY + (rx * s + ry * c)
-                val oldHInX = hInX
-                val oldHInY = hInY
-                val oldHOutX = hOutX
-                val oldHOutY = hOutY
-                hInX = oldHInX * c - oldHInY * s
-                hInY = oldHInX * s + oldHInY * c
-                hOutX = oldHOutX * c - oldHOutY * s
-                hOutY = oldHOutX * s + oldHOutY * c
+              if (affectOut) {
+                newHOutX = 0f
+                newHOutY = 0f
               }
-              StudioToolMode.PUCKER_TOOL -> {
-                // Pulls path vertices inward sharply toward touch center (concave spikes)
-                val pull = falloff * weight.coerceAtLeast(falloff * 0.55f) * 0.14f * intensity
-                newAbsX -= rx * pull
-                newAbsY -= ry * pull
+              nextSmooth = false
+            } else if (!isTwirl && mode != StudioToolMode.BLOAT_TOOL && mode != StudioToolMode.WARP_TOOL) {
+              if (affectIn && (wIn > 0f || wAnchor > 0f)) {
+                val (dxIn, dyIn) = deformPoint(absInX, absInY, normX, normY, tx, ty, sArc - 4f, isHandle = true)
+                newHInX = dxIn - newAx
+                newHInY = dyIn - newAy
               }
-              StudioToolMode.BLOAT_TOOL -> {
-                // Pushes path vertices outward smoothly from touch center (convex lobes)
-                val push = (falloff * (0.4f + 0.6f * falloff)) * r * 0.085f * intensity
-                newAbsX += ux * push
-                newAbsY += uy * push
+              if (affectOut && (wOut > 0f || wAnchor > 0f)) {
+                val (dxOut, dyOut) = deformPoint(absOutX, absOutY, normX, normY, tx, ty, sArc + 4f, isHandle = true)
+                newHOutX = dxOut - newAx
+                newHOutY = dyOut - newAy
               }
-              StudioToolMode.SCALLOP_TOOL -> {
-                // Organic wavy scalloped notches radiating along stroke edges (matches video)
-                val freq = 1.6f + detail * 0.28f
-                val wave = sin(idx * freq + dist * 0.06f)
-                val notch = (0.35f + 0.65f * kotlin.math.abs(wave)) * r * weight * 0.085f * intensity
-                val pullSign = if (wave >= 0f) -1f else 0.35f
-                newAbsX += (ux * pullSign * 0.6f + normX * wave * 0.4f) * notch
-                newAbsY += (uy * pullSign * 0.6f + normY * wave * 0.4f) * notch
-                nextSmooth = true
-              }
-              StudioToolMode.CRYSTALLIZE_TOOL -> {
-                // Sharp jagged crystal needles radiating out/in along stroke edges
-                val stepPeriod = (1 + (detail < 3f).compareTo(false)).coerceAtLeast(1)
-                val spike = if ((idx / stepPeriod) % 2 == 0) 1.0f else -0.82f
-                val amp = r * weight * 0.105f * intensity * (0.7f + 0.3f * kotlin.math.abs(sin(idx * 1.7f)))
-                newAbsX += (normX * 0.72f + ux * 0.28f) * amp * spike
-                newAbsY += (normY * 0.72f + uy * 0.28f) * amp * spike
-                hInX = 0f
-                hInY = 0f
-                hOutX = 0f
-                hOutY = 0f
+              if (mode == StudioToolMode.SCALLOP_TOOL && wAnchor > 0.05f) {
                 nextSmooth = false
               }
-              StudioToolMode.WRINKLE_TOOL -> {
-                // Organic ruffled micro-jitter along the path edge normal
-                val freqA = 2.1f + detail * 0.55f
-                val freqB = 3.7f + detail * 0.35f
-                val jitterN =
-                  (sin(idx * freqA + dist * 0.18f) * 0.6f + cos(idx * freqB - brushLocalX * 0.05f) * 0.4f) *
-                    r * weight * 0.055f * intensity
-                val jitterT = sin(idx * (freqA * 0.7f) + brushLocalY * 0.05f) * r * weight * 0.025f * intensity
-                newAbsX += normX * jitterN + tx * jitterT
-                newAbsY += normY * jitterN + ty * jitterT
-              }
-              else -> Unit
             }
 
             n.copy(
-              xFraction = (newAbsX - pathEl.x) / w,
-              yFraction = (newAbsY - pathEl.y) / h,
-              handleInDx = hInX / w,
-              handleInDy = hInY / h,
-              handleOutDx = hOutX / w,
-              handleOutDy = hOutY / h,
+              xFraction = (newAx - pathEl.x) / w,
+              yFraction = (newAy - pathEl.y) / h,
+              handleInDx = newHInX / w,
+              handleInDy = newHInY / h,
+              handleOutDx = newHOutX / w,
+              handleOutDy = newHOutY / h,
               isSmooth = nextSmooth,
             )
           }
         }
-      val smoothed =
-        if (mode == StudioToolMode.WARP_TOOL || mode == StudioToolMode.SCALLOP_TOOL || mode == StudioToolMode.BLOAT_TOOL) {
-          recomputeCurvatureHandles(deformed, isClosed)
+
+      // Local chord-proportional Catmull-Rom smooth handle pass ONLY on touched nodes inside the brush:
+      // Guarantees silky-smooth round circular spirals on both circles AND straight-edged shapes (rectangles/triangles/stars)
+      // while leaving all corners and segments outside the brush 100% untouched.
+      val finalNodes =
+        if (isTwirl || mode == StudioToolMode.BLOAT_TOOL || mode == StudioToolMode.WARP_TOOL) {
+          val smoothed = deformed.toMutableList()
+          for (idx in 0 until count) {
+            if (!touched[idx]) continue
+            if (!isClosed && (idx == 0 || idx == count - 1)) continue
+            val prevIdx = if (idx > 0) idx - 1 else count - 1
+            val nextIdx = if (idx < count - 1) idx + 1 else 0
+            val cur = deformed[idx]
+            val prev = deformed[prevIdx]
+            val next = deformed[nextIdx]
+            val cxN = cur.xFraction * w
+            val cyN = cur.yFraction * h
+            val pxN = prev.xFraction * w
+            val pyN = prev.yFraction * h
+            val nxN = next.xFraction * w
+            val nyN = next.yFraction * h
+            val chordX = nxN - pxN
+            val chordY = nyN - pyN
+            val chordLen = sqrt(chordX * chordX + chordY * chordY)
+            if (chordLen < 0.001f) continue
+            val dirX = chordX / chordLen
+            val dirY = chordY / chordLen
+            val distIn = kotlin.math.hypot(cxN - pxN, cyN - pyN)
+            val distOut = kotlin.math.hypot(nxN - cxN, nyN - cyN)
+            val lenIn = (distIn * 0.33f).coerceAtMost(distIn * 0.45f)
+            val lenOut = (distOut * 0.33f).coerceAtMost(distOut * 0.45f)
+            smoothed[idx] =
+              cur.copy(
+                handleInDx = if (affectIn) (-dirX * lenIn) / w else cur.handleInDx,
+                handleInDy = if (affectIn) (-dirY * lenIn) / h else cur.handleInDy,
+                handleOutDx = if (affectOut) (dirX * lenOut) / w else cur.handleOutDx,
+                handleOutDy = if (affectOut) (dirY * lenOut) / h else cur.handleOutDy,
+                isSmooth = true,
+              )
+          }
+          smoothed
         } else {
           deformed
         }
-      val nextPath = pathEl.copy(nodes = smoothed)
-      if (abs(pathEl.rotationDeg) < 0.05f) tightlyNormalizedVectorPath(nextPath) else nextPath
+
+      // Do NOT normalize bounds mid-drag — that caused drift/jitter; commitVectorNodeGesture normalizes once on release.
+      pathEl.copy(nodes = finalNodes)
     }
   }
 
@@ -4140,10 +4830,15 @@ class EditorViewModel(
   }
 
   fun convertSelectedShapeToFrame() {
+    val selectedShapes = _uiState.value.selectedElements.filterIsInstance<ShapeElement>().filter { !it.isLocked }
+    if (selectedShapes.isEmpty()) return
+    val targetFrame = selectedShapes.any { !it.isFrame }
     updateSelectedShape { shape ->
-      shape.copy(isFrame = !shape.isFrame)
+      shape.copy(isFrame = targetFrame)
     }
-    _uiState.update { it.copy(messageBanner = "Updated shape frame mode") }
+    _uiState.update {
+      it.copy(messageBanner = if (targetFrame) "Changed to frame" else "Reverted from frame")
+    }
   }
 
   fun createComponentFromSelected() {

@@ -174,8 +174,8 @@ internal fun NeoNewArtboardBottomSheet(
           .graphicsLayer {
             translationY = (sheetProgress * offScreenPx) + dragOffsetY.floatValue
           }
-          .background(NeoCream, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-          .border(3.dp, NeoBlack, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+          .background(Color(0xFFF6F4EF), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+          .border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
           .pointerInput(visible) {
             if (!visible) return@pointerInput
             detectVerticalDragGestures(
@@ -214,9 +214,9 @@ internal fun NeoNewArtboardBottomSheet(
           Modifier.align(Alignment.CenterHorizontally)
             .padding(bottom = 12.dp)
             .width(46.dp)
-            .height(6.dp)
+            .height(5.dp)
             .clip(RoundedCornerShape(3.dp))
-            .background(NeoBlack),
+            .background(Color(0xFFD0CCC2)),
       )
 
       // Header row
@@ -320,9 +320,9 @@ internal fun NeoNewArtboardBottomSheet(
         modifier =
           Modifier.fillMaxWidth()
             .height(92.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(NeoCream)
-            .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp)),
+            .clip(RoundedCornerShape(16.dp))
+            .background(NeoCreamStripe)
+            .border(1.dp, Color(0xFFE0DDD4), RoundedCornerShape(16.dp)),
         contentAlignment = Alignment.Center,
       ) {
         // 45-degree repeating checkerboard stripes (#f0ecdf 0..8dp, #fbf9f4 8..16dp)
@@ -404,10 +404,10 @@ internal fun NeoNewArtboardBottomSheet(
             modifier =
               Modifier.weight(1f)
                 .minimumInteractiveComponentSize()
-                .neoHardShadow(offsetY = 3.dp, cornerRadius = 10.dp, color = NeoBlack)
-                .background(if (isOn) NeoPink else NeoWhite, RoundedCornerShape(10.dp))
-                .border(2.5.dp, NeoBlack, RoundedCornerShape(10.dp))
-                .clip(RoundedCornerShape(10.dp))
+                .neoHardShadow(offsetY = 2.dp, cornerRadius = 12.dp, color = if (isOn) NeoYellow else NeoBlack)
+                .background(if (isOn) NeoYellow else Color(0xFFFAF9F6), RoundedCornerShape(12.dp))
+                .border(1.dp, if (isOn) Color(0x45FFFFFF) else Color(0xFFE0DDD4), RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(role = Role.Button) { ppi = chipPpi }
                 .padding(vertical = 8.dp)
                 .testTag("new_artboard_ppi_chip_$chipPpi"),
@@ -426,13 +426,13 @@ internal fun NeoNewArtboardBottomSheet(
 
       Spacer(Modifier.height(14.dp))
 
-      // Purple info summary box
+      // Amber info summary box
       Column(
         modifier =
           Modifier.fillMaxWidth()
-            .background(NeoPurple, RoundedCornerShape(12.dp))
-            .border(2.5.dp, NeoBlack, RoundedCornerShape(12.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .background(NeoCreamStripe, RoundedCornerShape(14.dp))
+            .border(1.dp, Color(0xFFE0DDD4), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
       ) {
         Text(
           text = "${pxW.roundToInt()} × ${pxH.roundToInt()} px\n${formatNum(inW)} × ${formatNum(inH)} in at $ppi ppi",
@@ -440,26 +440,26 @@ internal fun NeoNewArtboardBottomSheet(
           fontWeight = FontWeight.Bold,
           fontSize = 14.sp,
           lineHeight = 19.sp,
-          color = NeoWhite,
+          color = NeoBlack,
         )
       }
 
       Spacer(Modifier.height(14.dp))
 
-      // Yellow "Create artboard" CTA button
+      // Honey-amber "Create artboard" CTA button
       val goInteraction = remember { MutableInteractionSource() }
       val goPressed by goInteraction.collectIsPressedAsState()
-      val goShiftY = if (goPressed) 4.dp else 0.dp
-      val goShadowY = if (goPressed) 1.dp else 5.dp
+      val goShiftY = if (goPressed) 2.dp else 0.dp
+      val goShadowY = if (goPressed) 1.dp else 4.dp
 
       Box(
         modifier =
           Modifier.fillMaxWidth()
             .offset(y = goShiftY)
-            .neoHardShadow(offsetY = goShadowY, cornerRadius = 14.dp, color = NeoBlack)
-            .background(NeoYellow, RoundedCornerShape(14.dp))
-            .border(2.5.dp, NeoBlack, RoundedCornerShape(14.dp))
-            .clip(RoundedCornerShape(14.dp))
+            .neoHardShadow(offsetY = goShadowY, cornerRadius = 16.dp, color = NeoYellow)
+            .background(NeoYellow, RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(
               interactionSource = goInteraction,
               indication = null,
@@ -496,10 +496,9 @@ private fun NeoCloseButton(
       modifier
         .minimumInteractiveComponentSize()
         .size(34.dp)
-        .neoHardShadow(offsetY = 3.dp, cornerRadius = 10.dp, color = NeoBlack)
-        .background(NeoWhite, RoundedCornerShape(10.dp))
-        .border(2.5.dp, NeoBlack, RoundedCornerShape(10.dp))
-        .clip(RoundedCornerShape(10.dp))
+        .background(NeoCreamStripe, RoundedCornerShape(17.dp))
+        .border(1.dp, Color(0xFFE0DDD4), RoundedCornerShape(17.dp))
+        .clip(RoundedCornerShape(17.dp))
         .clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = "Close" },
     contentAlignment = Alignment.Center,
@@ -524,10 +523,9 @@ private fun NeoUnitToggle(
     modifier =
       Modifier.fillMaxWidth()
         .height(44.dp)
-        .neoHardShadow(offsetY = 4.dp, cornerRadius = 12.dp, color = NeoBlack)
-        .background(NeoWhite, RoundedCornerShape(12.dp))
-        .border(2.5.dp, NeoBlack, RoundedCornerShape(12.dp))
-        .clip(RoundedCornerShape(12.dp)),
+        .background(NeoCreamStripe, RoundedCornerShape(14.dp))
+        .border(1.dp, Color(0xFFE0DDD4), RoundedCornerShape(14.dp))
+        .clip(RoundedCornerShape(14.dp)),
   ) {
     val halfWidth = maxWidth / 2
     val targetOffset = if (selected == ArtboardUnit.PX) 0.dp else halfWidth
@@ -539,22 +537,14 @@ private fun NeoUnitToggle(
       label = "unit_toggle_slide",
     )
 
-    // Sliding yellow highlight pill behind active label
+    // Sliding amber highlight pill behind active label
     Box(
       modifier =
         Modifier.offset { IntOffset(slideOffset.roundToPx(), 0) }
           .width(halfWidth)
           .fillMaxHeight()
-          .background(NeoYellow),
-    )
-
-    // Center dividing border
-    Box(
-      modifier =
-        Modifier.align(Alignment.Center)
-          .width(2.5.dp)
-          .fillMaxHeight()
-          .background(NeoBlack),
+          .padding(3.dp)
+          .background(NeoYellow, RoundedCornerShape(11.dp)),
     )
 
     Row(modifier = Modifier.fillMaxSize()) {
@@ -605,9 +595,8 @@ private fun NeoDimensionField(
     Box(
       modifier =
         Modifier.fillMaxWidth()
-          .neoHardShadow(offsetY = 4.dp, cornerRadius = 12.dp, color = NeoBlack)
-          .background(NeoWhite, RoundedCornerShape(12.dp))
-          .border(2.5.dp, NeoBlack, RoundedCornerShape(12.dp))
+          .background(NeoCreamStripe, RoundedCornerShape(14.dp))
+          .border(1.dp, Color(0xFFDAD6CC), RoundedCornerShape(14.dp))
           .padding(horizontal = 12.dp, vertical = 11.dp),
       contentAlignment = Alignment.CenterStart,
     ) {

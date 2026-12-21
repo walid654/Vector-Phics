@@ -496,17 +496,23 @@ class HomeViewModel(
     widthPx: Int,
     heightPx: Int,
     backgroundColorHex: String = "#FFFFFF",
+    artboardCount: Int = 1,
     onCreated: (String) -> Unit,
   ) {
     if (_isCreating.value) return
     viewModelScope.launch {
       _isCreating.value = true
-      val page =
-        DesignPage(
-          id = newId(),
-          name = "Page 1",
-          backgroundColorHex = backgroundColorHex.ifBlank { "#FFFFFF" },
-        )
+      val count = artboardCount.coerceIn(1, 20)
+      val bg = backgroundColorHex.ifBlank { "#FFFFFF" }
+      val pages =
+        (1..count).map { idx ->
+          DesignPage(
+            id = newId(),
+            name = if (count == 1) "Page 1" else "Artboard $idx",
+            backgroundColorHex = bg,
+          )
+        }
+      val firstPage = pages.first()
       val doc =
         DesignDocument(
           id = newId(),
@@ -514,8 +520,8 @@ class HomeViewModel(
           presetName = presetName,
           widthPx = widthPx.coerceIn(50, 8000),
           heightPx = heightPx.coerceIn(50, 8000),
-          activePageId = page.id,
-          pages = listOf(page),
+          activePageId = firstPage.id,
+          pages = pages,
           elementCount = 0,
         )
       repository
