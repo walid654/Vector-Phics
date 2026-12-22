@@ -140,11 +140,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -284,10 +287,31 @@ private fun EditorScreenContent(
   var activeColorTargetStroke by remember { mutableStateOf(false) }
   var editingShapeId by remember { mutableStateOf<String?>(null) }
   var editingTextElementId by remember { mutableStateOf<String?>(null) }
+  var initialInlineTextValue by remember { mutableStateOf<String?>(null) }
   var pendingFrameShapeId by remember { mutableStateOf<String?>(null) }
   var pendingCustomFontIsBangla by remember { mutableStateOf(false) }
   var pendingVectorImportUri by remember { mutableStateOf<android.net.Uri?>(null) }
   val prefersReducedMotion = rememberEditorPrefersReducedMotion()
+  val keyboardController = LocalSoftwareKeyboardController.current
+
+  fun startEditingText(textEl: TextElement) {
+    if (textEl.isLocked) return
+    viewModel.beginInlineTextEdit(textEl.id)
+    initialInlineTextValue = textEl.text
+    editingTextElementId = textEl.id
+  }
+
+  fun finishEditingText(preserveSelection: Boolean = false) {
+    if (editingTextElementId != null) {
+      viewModel.commitInlineTextEdit()
+      editingTextElementId = null
+      initialInlineTextValue = null
+      if (!preserveSelection) {
+        viewModel.clearActiveTextSelection()
+      }
+      keyboardController?.hide()
+    }
+  }
 
   // Toast auto-dismiss after 1.4s matching HTML spec
   LaunchedEffect(neoToastMessage) {
@@ -349,9 +373,9 @@ private fun EditorScreenContent(
     }
 
   val customFontPickerLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      if (uri != null) {
-        viewModel.importCustomFont(context, uri, isBangla = pendingCustomFontIsBangla)
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+      if (uris.isNotEmpty()) {
+        viewModel.importCustomFonts(context, uris, isBangla = pendingCustomFontIsBangla)
       }
     }
 
@@ -369,7 +393,9 @@ private fun EditorScreenContent(
 
   val launchCustomFontPicker: (Boolean) -> Unit = { isBangla ->
     pendingCustomFontIsBangla = isBangla
-    customFontPickerLauncher.launch(arrayOf("*/*"))
+    customFontPickerLauncher.launch(
+      arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/x-font-opentype", "application/octet-stream", "*/*")
+    )
   }
 
   val launchVectorFilePicker: () -> Unit = {
@@ -450,11 +476,12 @@ private fun EditorScreenContent(
       activeToolFlyout != null -> activeToolFlyout = null
       showAddCanvasSheet -> showAddCanvasSheet = false
       showPageColorInspectorSheet -> showPageColorInspectorSheet = false
-      editingTextElementId != null -> editingTextElementId = null
+      editingTextElementId != null -> finishEditingText()
       editingShapeId != null -> editingShapeId = null
       uiState.isVectorDraftingMode -> viewModel.cancelDraftPath()
       uiState.isDirectNodeEditing -> viewModel.exitDirectNodeEditing()
-      uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL -> viewModel.exitGradientTool()
+      uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL ||
+        uiState.eyedropperGradientTargetStopIndex != null -> viewModel.exitGradientTool()
       uiState.activeContextSheet != null -> viewModel.openContextSheet(null)
       uiState.selectedIds.isNotEmpty() -> viewModel.clearSelection()
       uiState.isToolsDockOpen -> viewModel.closeToolsDock()
@@ -498,13 +525,21 @@ private fun EditorScreenContent(
     } else {
       BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(innerPadding).background(SoftCanvasBg)) {
         val isWideScreen = false
+        val isGradientPanelOpen =
+          uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL ||
+            uiState.eyedropperGradientTargetStopIndex != null
+        val isArtboardColorSheetOpen =
+          uiState.selectedElements.isEmpty() &&
+            (uiState.activeContextSheet == ContextSheet.COLOR ||
+              uiState.activeContextSheet == ContextSheet.STROKE_COLOR)
         val isDockedMode =
           liveEditingText != null ||
             liveEditingShape != null ||
             uiState.isVectorDraftingMode ||
             (uiState.isDrawingMode && !uiState.isToolsDockOpen) ||
             uiState.activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL ||
-            uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL ||
+            isGradientPanelOpen ||
+            isArtboardColorSheetOpen ||
             uiState.selectedElements.isNotEmpty()
 
         Box(modifier = Modifier.fillMaxSize().background(SoftCanvasBg)) {
@@ -613,7 +648,7 @@ private fun EditorScreenContent(
                   viewModel.applyEyedropperSampledHex(hex, fallbackForStroke = activeColorTargetStroke)
                 },
                 onClearSelection = {
-                  editingTextElementId = null
+                  finishEditingText()
                   editingShapeId = null
                   viewModel.clearSelection()
                 },
@@ -622,7 +657,7 @@ private fun EditorScreenContent(
                 onUpdateElementLive = viewModel::updateSingleElementLive,
                 onCommitGesture = viewModel::commitElementGesture,
                 onCancelGesture = viewModel::cancelElementGesture,
-                onDoubleTapText = { textEl -> editingTextElementId = textEl.id },
+                onDoubleTapText = { textEl -> startEditingText(textEl) },
                 onDoubleTapShape = { shapeEl -> editingShapeId = shapeEl.id },
                 onDoubleTapTable = { _ -> viewModel.openContextSheet(ContextSheet.TABLE_EDIT) },
                 onCommitDrawStroke = viewModel::addDrawStroke,
@@ -647,6 +682,7 @@ private fun EditorScreenContent(
                 onUpdateGradientLive = viewModel::updateElementGradientLive,
                 onAddGradientStopOnLine = viewModel::addGradientStopAt,
                 onAddFreeformPointOnShape = viewModel::addFreeformPointAt,
+                onExitGradientTool = viewModel::exitGradientTool,
                 onConvertShapeToPath = viewModel::convertShapeToEditablePath,
                 onInsertVectorNode = viewModel::insertVectorNodeOnClosestSegment,
                 onDeleteVectorNode = viewModel::deleteVectorNodeAt,
@@ -663,7 +699,7 @@ private fun EditorScreenContent(
                 onOpenComment = { showCommentDialog = true },
                 onEditSelected = {
                   when (val sel = uiState.primarySelected) {
-                    is TextElement -> editingTextElementId = sel.id
+                    is TextElement -> startEditingText(sel)
                     is ShapeElement -> editingShapeId = sel.id
                     is TableElement -> viewModel.openContextSheet(ContextSheet.TABLE_EDIT, forceOpen = true)
                     else -> if (sel != null) viewModel.openContextSheet(ContextSheet.STYLE, forceOpen = true)
@@ -676,6 +712,7 @@ private fun EditorScreenContent(
                   else viewModel.groupSelected()
                 },
                 onToggleLock = viewModel::toggleLockSelected,
+                onToggleMultiSelect = { viewModel.toggleMultiSelectMode() },
                 onOpenMoreSheet = { viewModel.openContextSheet(ContextSheet.MORE, forceOpen = true) },
                 canPaste = uiState.canPaste,
                 isQuickFlowEnabled = uiState.isQuickFlowEnabled,
@@ -693,7 +730,11 @@ private fun EditorScreenContent(
                 onSwitchPage = viewModel::switchPage,
                 onDeletePage = viewModel::deletePage,
                 onOpenResizeArtboard = { showResizeDialog = true },
-                topReserveDp = 104f,
+                editingTextElementId = editingTextElementId,
+                onInlineTextChange = viewModel::updateTextContentLive,
+                onInlineTextSelectionChange = viewModel::setActiveTextSelection,
+                onInlineTextDone = { finishEditingText() },
+                topReserveDp = if (liveEditingText != null) 70f else 104f,
                 bottomReserveDp = if (isDockedMode) 12f else 156f,
                 modifier =
                   Modifier.weight(1f)
@@ -706,37 +747,42 @@ private fun EditorScreenContent(
               )
             }
 
-            // Bottom Dock: Live text editor / Pen & Curvature bar / Drawing strip / Element Inspector Dock
+            // Bottom Dock: Compact keyboard text bar / Pen & Curvature bar / Drawing strip / Element Inspector Dock
             when {
               liveEditingText != null -> {
+                val hasUncommittedText =
+                  initialInlineTextValue != null && liveEditingText.text != initialInlineTextValue
                 InlineLiveTextEditorBar(
                   element = liveEditingText,
+                  canUndo = uiState.canUndo || hasUncommittedText,
+                  onUndo = {
+                    val editingId = liveEditingText.id
+                    viewModel.undo()
+                    val postUndoEl =
+                      viewModel.uiState.value.design?.activePage?.elements
+                        ?.firstOrNull { it.id == editingId } as? TextElement
+                    if (postUndoEl != null) {
+                      initialInlineTextValue = postUndoEl.text
+                    } else {
+                      editingTextElementId = null
+                      initialInlineTextValue = null
+                      keyboardController?.hide()
+                    }
+                  },
                   onUpdateText = viewModel::updateSelectedText,
                   onOpenColor = {
-                    editingTextElementId = null
+                    finishEditingText(preserveSelection = true)
                     viewModel.openContextSheet(ContextSheet.COLOR)
                   },
-                  onOpenBlend = {
-                    editingTextElementId = null
-                    viewModel.openContextSheet(ContextSheet.BLEND)
-                  },
                   onOpenFont = {
-                    editingTextElementId = null
+                    finishEditingText(preserveSelection = true)
                     viewModel.openContextSheet(ContextSheet.FONT)
                   },
                   onOpenSize = {
-                    editingTextElementId = null
+                    finishEditingText(preserveSelection = true)
                     viewModel.openContextSheet(ContextSheet.FONT_SIZE)
                   },
-                  onOpenFormat = {
-                    editingTextElementId = null
-                    viewModel.openContextSheet(ContextSheet.FORMAT)
-                  },
-                  onOpenStyles = {
-                    editingTextElementId = null
-                    viewModel.openContextSheet(ContextSheet.TEXT_STYLES)
-                  },
-                  onDone = { editingTextElementId = null },
+                  onDone = { finishEditingText(preserveSelection = false) },
                 )
               }
               liveEditingShape != null -> {
@@ -787,7 +833,7 @@ private fun EditorScreenContent(
                   onDone = viewModel::exitTouchTypeMode,
                 )
               }
-              uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL -> {
+              isGradientPanelOpen -> {
                 GradientToolPanel(
                   element = uiState.primarySelected,
                   selectedStopIndex = uiState.selectedGradientStopIndex,
@@ -797,8 +843,12 @@ private fun EditorScreenContent(
                   onUpdateStopColor = viewModel::updateGradientStopColor,
                   onUpdateStopOffset = viewModel::updateGradientStopOffset,
                   onUpdateStopAlpha = viewModel::updateGradientStopAlpha,
+                  onUpdateAllStopsAlpha = viewModel::updateAllGradientStopsAlpha,
                   onUpdateStopMidpoint = viewModel::updateGradientStopMidpoint,
                   onPickColor = viewModel::startGradientStopColorPicker,
+                  isEyedropperActive =
+                    uiState.activeToolMode == StudioToolMode.EYEDROPPER &&
+                      uiState.eyedropperGradientTargetStopIndex != null,
                   onSetGradientTypeV2 = viewModel::setGradientTypeV2,
                   onBeginGesture = viewModel::beginElementGesture,
                   onCommitGesture = viewModel::commitElementGesture,
@@ -826,7 +876,7 @@ private fun EditorScreenContent(
                   uiState = uiState,
                   onOpenSheet = viewModel::openContextSheet,
                   onOpenMoreModal = { viewModel.openContextSheet(ContextSheet.MORE, forceOpen = true) },
-                  onEditText = { textEl -> editingTextElementId = textEl.id },
+                  onEditText = { textEl -> startEditingText(textEl) },
                   onEditShape = { shapeEl -> editingShapeId = shapeEl.id },
                   onPickFrameImage = { shapeId -> launchImagePicker(shapeId) },
                   onSelectShapeEditTool = viewModel::selectShapeEditTool,
@@ -897,10 +947,94 @@ private fun EditorScreenContent(
                   onSetLiquifyAffectInHandles = viewModel::setLiquifyAffectInHandles,
                   onSetLiquifyAffectOutHandles = viewModel::setLiquifyAffectOutHandles,
                   onResetLiquifyOptions = viewModel::resetLiquifyOptions,
+                  onImportCustomFont = launchCustomFontPicker,
+                  onSetTextFontSize = viewModel::setSelectedTextFontSize,
+                  onClearTextSelection = viewModel::clearActiveTextSelection,
                   onClearSelection = viewModel::clearSelection,
                 )
               }
+              isArtboardColorSheetOpen -> {
+                val isStrokeSheet = uiState.activeContextSheet == ContextSheet.STROKE_COLOR
+                Column(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .navigationBarsPadding()
+                      .neoEdHardShadow(offsetY = (-2).dp, cornerRadius = 26.dp, color = SoftShadowDark)
+                      .background(SoftSurface, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                      .border(1.dp, SoftHighlight, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                      .testTag("artboard_color_picker_sheet"),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                  Box(
+                    modifier =
+                      Modifier.padding(top = 10.dp, bottom = 6.dp)
+                        .width(42.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFFD0CCC2))
+                        .clickable { viewModel.openContextSheet(null) },
+                  )
+                  Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    Text(
+                      text = if (isStrokeSheet) "Stroke color" else "Color",
+                      fontFamily = NeoEdSpaceGrotesk,
+                      fontWeight = FontWeight.Bold,
+                      fontSize = 15.sp,
+                      color = NeoEdBlack,
+                    )
+                    NeoEdButton(
+                      onClick = { viewModel.openContextSheet(null) },
+                      backgroundColor = SoftAmber,
+                      cornerRadius = 12.dp,
+                      shadowHeight = 2.dp,
+                      modifier = Modifier.minimumInteractiveComponentSize().size(34.dp),
+                    ) {
+                      Icon(
+                        Icons.Rounded.Check,
+                        contentDescription = "Apply and close",
+                        tint = SoftInk,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+                  }
+                  Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
+                  SolidColorPickerSheet(
+                    key = if (isStrokeSheet) "artboard_stroke" else "artboard_bg_${design.activePage.id}",
+                    currentHex = if (isStrokeSheet) uiState.brushColorHex else design.activePage.backgroundColorHex,
+                    onSelectSolidHex = { hex ->
+                      if (isStrokeSheet) viewModel.setBrushColor(hex)
+                      else viewModel.setPageBackgroundColor(hex)
+                    },
+                    onPickEyedropper = { viewModel.selectStudioTool(StudioToolMode.EYEDROPPER) },
+                    isEyedropperActive = uiState.activeToolMode == StudioToolMode.EYEDROPPER,
+                  )
+                }
+              }
             }
+          }
+
+          // Dismiss Color / Stroke picker sheet when tapping anywhere outside the panel
+          if ((uiState.activeContextSheet == ContextSheet.COLOR ||
+              uiState.activeContextSheet == ContextSheet.STROKE_COLOR) &&
+            uiState.activeToolMode != StudioToolMode.EYEDROPPER
+          ) {
+            Box(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .fillMaxHeight()
+                  .padding(bottom = 368.dp)
+                  .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { viewModel.openContextSheet(null) },
+                  )
+                  .testTag("color_sheet_outside_dismiss"),
+            )
           }
 
           // Dismiss menu panel or open tool flyout when tapping outside
@@ -988,7 +1122,7 @@ private fun EditorScreenContent(
                     when (label) {
                       "Undo" -> viewModel.undo()
                       "Redo" -> viewModel.redo()
-                      "Artboard setting" -> {
+                      "Edit artboard" -> {
                         activeToolFlyout = null
                         showResizeDialog = true
                       }
@@ -1142,8 +1276,7 @@ private fun EditorScreenContent(
               liveEditingText == null &&
               liveEditingShape == null &&
               activeToolFlyout == null &&
-              uiState.activeToolMode != StudioToolMode.FILL_TOOL &&
-              uiState.activeToolMode != StudioToolMode.GRADIENT_TOOL &&
+              !isGradientPanelOpen &&
               !showNeoTextSheet &&
               !showDownloadSheet &&
               !showSaveAsSheet &&
@@ -1513,10 +1646,11 @@ private fun EditorScreenContent(
         showDownloadSheet = true
       },
       onQuickSharePng = { chooserTitle ->
+        val shareScale = if (maxOf(activeDoc.widthPx, activeDoc.heightPx) <= 1400) 2f else 1f
         viewModel.exportWithOptions(
           context = context,
           format = ExportFormat.PNG,
-          scaleMultiplier = 1f,
+          scaleMultiplier = shareScale,
           qualityOption = ExportQualityOption.HIGH,
           transparentBackground = false,
           saveSettings = false,
@@ -1604,17 +1738,14 @@ private fun EditorScreenContent(
     )
   }
 
-  // Resize Artboard Sheet
+  // Resize / Edit Artboard Sheet
   if (showResizeDialog && activeDoc != null) {
     CustomArtboardBottomSheet(
       onDismiss = { showResizeDialog = false },
-      onCreate = { title, presetName, w, h, bgHex ->
+      onCreate = { title, presetName, w, h, _ ->
         viewModel.resizeArtboard(presetName, w, h)
         if (title.isNotBlank() && title != activeDoc.title) {
           viewModel.renameDocument(title)
-        }
-        if (!bgHex.equals(activeDoc.activePage.backgroundColorHex, ignoreCase = true)) {
-          viewModel.setPageBackgroundColor(bgHex)
         }
         showResizeDialog = false
       },
@@ -1623,9 +1754,14 @@ private fun EditorScreenContent(
       initialHeightPx = activeDoc.heightPx,
       initialPresetName = activeDoc.presetName,
       initialBackgroundHex = activeDoc.activePage.backgroundColorHex,
-      sheetTitle = "Artboard Settings",
+      sheetTitle = "Edit Artboard",
       confirmButtonLabel = "Save Settings",
       darkTheme = false,
+      showPresetsAndBackground = false,
+      showArtboardCountControl = true,
+      initialArtboardCount = activeDoc.pages.size,
+      onArtboardCountConfirm = { count -> viewModel.setArtboardCount(count) },
+      sheetHeightFraction = 0.72f,
     )
   }
 
@@ -2559,152 +2695,244 @@ private fun PageInspectorBottomSheet(
 @Composable
 private fun InlineLiveTextEditorBar(
   element: TextElement,
+  canUndo: Boolean,
+  onUndo: () -> Unit,
   onUpdateText: ((TextElement) -> TextElement) -> Unit,
   onOpenColor: () -> Unit,
-  onOpenBlend: () -> Unit,
   onOpenFont: () -> Unit,
   onOpenSize: () -> Unit,
-  onOpenFormat: () -> Unit = {},
-  onOpenStyles: () -> Unit = {},
   onDone: () -> Unit,
 ) {
   val palette = LocalStudioPalette.current
-  val context = LocalContext.current
+  val rainbowBrush = remember {
+    Brush.horizontalGradient(
+      colors =
+        listOf(
+          Color(0xFFEF4444),
+          Color(0xFFF59E0B),
+          Color(0xFF22C55E),
+          Color(0xFF06B6D4),
+          Color(0xFF6366F1),
+          Color(0xFFEC4899),
+        )
+    )
+  }
+
   Surface(
     color = palette.editorSurface,
     tonalElevation = 0.dp,
-    shadowElevation = 8.dp,
-    modifier = Modifier.fillMaxWidth(),
+    shadowElevation = 6.dp,
+    modifier = Modifier.fillMaxWidth().testTag("inline_text_quick_bar"),
   ) {
     Column(
       modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
     ) {
       HorizontalDivider(thickness = 0.5.dp, color = palette.homeCardBorder)
-      Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-          value = element.text,
-          onValueChange = { updated -> onUpdateText { it.copy(text = updated) } },
-          placeholder = { Text("Type text...") },
-          maxLines = 4,
-          modifier = Modifier.fillMaxWidth().testTag("inline_text_input"),
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
+      Row(
+        modifier = Modifier.fillMaxWidth().height(54.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        // Pinned Left: Undo (matches video 0:03, 0:09, 0:32)
+        IconButton(
+          onClick = onUndo,
+          enabled = canUndo,
+          modifier = Modifier.testTag("inline_text_undo_button"),
         ) {
-          Row(
-            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.Undo,
+            contentDescription = "Undo",
+            tint = if (canUndo) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
+            modifier = Modifier.size(21.dp),
+          )
+        }
+
+        // Scrollable Center: Color, Font, Size, B, I, U, S
+        Row(
+          modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+          // Color ("A" with rainbow bar underneath)
+          Box(
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .height(48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpenColor)
+                .padding(horizontal = 8.dp)
+                .testTag("inline_text_color_button"),
+            contentAlignment = Alignment.Center,
           ) {
-            Box(
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .size(30.dp)
-                  .clip(CircleShape)
-                  .background(parseHexColor(element.colorHex))
-                  .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                  .clickable(onClick = onOpenColor)
-                  .testTag("inline_text_color_button")
-            )
-            OutlinedButton(
-              onClick = onOpenFont,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-              modifier = Modifier.height(34.dp).testTag("inline_text_font_button"),
-            ) {
-              Text(StudioFonts.displayNameForKey(context, element.fontFamilyKey), maxLines = 1)
-            }
-            OutlinedButton(
-              onClick = onOpenSize,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-              modifier = Modifier.height(34.dp),
-            ) {
-              Text("${element.fontSizeSp.roundToInt()} pt")
-            }
-            IconButton(
-              onClick = { onUpdateText { it.copy(isBold = !it.isBold) } },
-              modifier =
-                Modifier.size(34.dp)
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(if (element.isBold) IndigoTint else Color.Transparent),
-            ) { Icon(Icons.Rounded.FormatBold, contentDescription = "Bold", tint = if (element.isBold) IndigoDeep else palette.textPrimary) }
-            IconButton(
-              onClick = { onUpdateText { it.copy(isItalic = !it.isItalic) } },
-              modifier =
-                Modifier.size(34.dp)
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(if (element.isItalic) IndigoTint else Color.Transparent),
-            ) { Icon(Icons.Rounded.FormatItalic, contentDescription = "Italic", tint = if (element.isItalic) IndigoDeep else palette.textPrimary) }
-            IconButton(
-              onClick = { onUpdateText { it.copy(isUnderline = !it.isUnderline) } },
-              modifier =
-                Modifier.size(34.dp)
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(if (element.isUnderline) IndigoTint else Color.Transparent),
-            ) { Icon(Icons.Rounded.FormatUnderlined, contentDescription = "Underline", tint = if (element.isUnderline) IndigoDeep else palette.textPrimary) }
-            IconButton(
-              onClick = { onUpdateText { it.copy(isStrikethrough = !it.isStrikethrough) } },
-              modifier =
-                Modifier.size(34.dp)
-                  .clip(RoundedCornerShape(8.dp))
-                  .background(if (element.isStrikethrough) IndigoTint else Color.Transparent),
-            ) { Icon(Icons.Rounded.FormatStrikethrough, contentDescription = "Strikethrough", tint = if (element.isStrikethrough) IndigoDeep else palette.textPrimary) }
-            OutlinedButton(
-              onClick = {
-                val nextAlign =
-                  when (element.textAlign) {
-                    CanvasTextAlign.LEFT -> CanvasTextAlign.CENTER
-                    CanvasTextAlign.CENTER -> CanvasTextAlign.RIGHT
-                    CanvasTextAlign.RIGHT -> CanvasTextAlign.JUSTIFY
-                    CanvasTextAlign.JUSTIFY -> CanvasTextAlign.LEFT
-                  }
-                onUpdateText { it.copy(textAlign = nextAlign) }
-              },
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-              modifier = Modifier.height(34.dp).testTag("inline_text_align_button"),
-            ) {
-              Text(element.textAlign.label, maxLines = 1)
-            }
-            OutlinedButton(
-              onClick = onOpenFormat,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-              modifier = Modifier.height(34.dp).testTag("inline_text_format_button"),
-            ) {
-              Text("Format", maxLines = 1)
-            }
-            OutlinedButton(
-              onClick = onOpenStyles,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-              modifier = Modifier.height(34.dp).testTag("inline_text_styles_button"),
-            ) {
-              Text("Styles", maxLines = 1)
-            }
-            OutlinedButton(
-              onClick = onOpenBlend,
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-              modifier = Modifier.height(34.dp).testTag("inline_text_blend_button"),
-            ) {
-              BlendModeDockIcon(tint = IndigoDeep, modifier = Modifier.size(16.dp))
-              Spacer(Modifier.width(4.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
               Text(
-                if (element.blendMode != ElementBlendMode.NORMAL) element.blendMode.label else "Blend",
-                maxLines = 1,
+                text = "A",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.textPrimary,
+                lineHeight = 16.sp,
+              )
+              Spacer(modifier = Modifier.height(1.dp))
+              Box(
+                modifier =
+                  Modifier.width(18.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(rainbowBrush)
               )
             }
           }
-          Spacer(modifier = Modifier.width(6.dp))
+
+          // Font
+          Box(
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .height(48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpenFont)
+                .padding(horizontal = 8.dp)
+                .testTag("inline_text_font_button"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "Font",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Medium,
+              color = palette.textPrimary,
+              maxLines = 1,
+            )
+          }
+
+          // Size (e.g., "149 pt")
+          Box(
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .height(48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpenSize)
+                .padding(horizontal = 8.dp)
+                .testTag("inline_text_size_button"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = "${element.fontSizeSp.roundToInt()} pt",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Medium,
+              color = palette.textPrimary,
+              maxLines = 1,
+            )
+          }
+
+          // Bold (B)
+          InlineFormatToggleButton(
+            active = element.isBold,
+            onClick = { onUpdateText { it.copy(isBold = !it.isBold) } },
+            testTag = "inline_text_bold_button",
+          ) {
+            Text(
+              text = "B",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.Bold,
+              color = if (element.isBold) IndigoDeep else palette.textPrimary,
+            )
+          }
+
+          // Italic (I)
+          InlineFormatToggleButton(
+            active = element.isItalic,
+            onClick = { onUpdateText { it.copy(isItalic = !it.isItalic) } },
+            testTag = "inline_text_italic_button",
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.FormatItalic,
+              contentDescription = "Italic",
+              tint = if (element.isItalic) IndigoDeep else palette.textPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+
+          // Underline (U)
+          InlineFormatToggleButton(
+            active = element.isUnderline,
+            onClick = { onUpdateText { it.copy(isUnderline = !it.isUnderline) } },
+            testTag = "inline_text_underline_button",
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.FormatUnderlined,
+              contentDescription = "Underline",
+              tint = if (element.isUnderline) IndigoDeep else palette.textPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+
+          // Strikethrough (S)
+          InlineFormatToggleButton(
+            active = element.isStrikethrough,
+            onClick = { onUpdateText { it.copy(isStrikethrough = !it.isStrikethrough) } },
+            testTag = "inline_text_strike_button",
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.FormatStrikethrough,
+              contentDescription = "Strikethrough",
+              tint = if (element.isStrikethrough) IndigoDeep else palette.textPrimary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+
+        // Pinned Right: Done (✓)
+        Box(
+          modifier =
+            Modifier.minimumInteractiveComponentSize()
+              .size(48.dp)
+              .clickable(onClick = onDone)
+              .testTag("inline_text_done"),
+          contentAlignment = Alignment.Center,
+        ) {
           Surface(
-            onClick = onDone,
             shape = CircleShape,
-            color = IndigoDeep,
-            modifier = Modifier.size(38.dp).testTag("inline_text_done"),
+            color = palette.editorSurface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, palette.homeCardBorder),
+            shadowElevation = 1.dp,
+            modifier = Modifier.size(34.dp),
           ) {
             Box(contentAlignment = Alignment.Center) {
-              Icon(Icons.Rounded.Check, contentDescription = "Done editing text", tint = Color.White)
+              Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Done editing text",
+                tint = palette.textPrimary,
+                modifier = Modifier.size(18.dp),
+              )
             }
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun InlineFormatToggleButton(
+  active: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+  content: @Composable () -> Unit,
+) {
+  Box(
+    modifier =
+      Modifier.minimumInteractiveComponentSize()
+        .size(48.dp)
+        .clickable(onClick = onClick)
+        .testTag(testTag),
+    contentAlignment = Alignment.Center,
+  ) {
+    Box(
+      modifier =
+        Modifier.size(34.dp)
+          .clip(CircleShape)
+          .background(if (active) IndigoTint else Color.Transparent),
+      contentAlignment = Alignment.Center,
+    ) {
+      content()
     }
   }
 }

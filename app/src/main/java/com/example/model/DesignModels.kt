@@ -256,6 +256,9 @@ enum class ElementEffect(val label: String) {
   WESTERN("Western"),
   GRAFFITI("Graffiti"),
   BUBBLE("Bubble"),
+  AEROBICS("Aerobics"),
+  ARCADE("Arcade"),
+  COSMIC("Cosmic"),
   PIXEL("Pixel"),
   // Shape Advanced Effects
   RADIOACTIVE("Radioactive"),
@@ -545,7 +548,11 @@ object StudioFonts {
     val dir = customFontsDir(context)
     return dir.listFiles()
       ?.filter { file ->
-        file.isFile && (file.extension.equals("ttf", true) || file.extension.equals("otf", true))
+        file.isFile && (
+          file.extension.equals("ttf", true) ||
+            file.extension.equals("otf", true) ||
+            file.extension.equals("ttc", true)
+        )
       }
       ?.sortedByDescending { it.lastModified() }
       ?.map { file ->
@@ -711,6 +718,13 @@ data class CharTransform(
 }
 
 @Immutable
+data class TextSizeSpan(
+  val start: Int,
+  val end: Int,
+  val fontSizeSp: Float,
+)
+
+@Immutable
 data class TextElement(
   override val id: String = newId(),
   override val name: String = "Text",
@@ -734,6 +748,7 @@ data class TextElement(
   val text: String = "Double-tap to edit",
   val fontFamilyKey: String = "space_grotesk",
   val fontSizeSp: Float = 56f,
+  val fontSizeSpans: List<TextSizeSpan> = emptyList(),
   val colorHex: String = "#0F172A",
   val gradientHexEnd: String? = null,
   val gradientStopsHex: List<String> = emptyList(),
@@ -768,8 +783,28 @@ data class TextElement(
   val pathStartOffsetFraction: Float = 0f,
   val isPathClosed: Boolean = false,
   val charTransforms: Map<Int, CharTransform> = emptyMap(),
+  val kerningEnabled: Boolean = true,
+  val ligaturesEnabled: Boolean = true,
+  val effectDirectionDeg: Float = -45f,
+  val effectOffset: Float = 20f,
+  val effectBlur: Float = 10f,
+  val effectTransparency: Float = 30f,
+  val effectIntensity: Float = 40f,
+  val effectThickness: Float = 50f,
+  val effectRoundness: Float = 50f,
+  val effectSpread: Float = 50f,
+  val effectColorHex: String = "#000000",
+  val effectSecondaryColorHex: String = "#00FFFF",
 ) : CanvasElement {
   val hasCustomPath: Boolean get() = !pathSvgD.isNullOrBlank()
+  fun supportsEffectPrimaryColor(): Boolean =
+    effect == ElementEffect.DROP_SHADOW ||
+      effect == ElementEffect.ECHO ||
+      effect == ElementEffect.OUTLINE ||
+      effect == ElementEffect.BACKGROUND ||
+      effect == ElementEffect.SPLICE ||
+      effect == ElementEffect.GLITCH
+  fun supportsEffectSecondaryColor(): Boolean = effect == ElementEffect.GLITCH
   override fun withBounds(
     x: Float,
     y: Float,
@@ -1201,7 +1236,7 @@ data class ImageElement(
   val unenhancedFilePath: String? = null,
   val preAiEditFilePath: String? = null,
   val enhancedScale: Int = 1,
-  val cornerRadiusDp: Float = 12f,
+  val cornerRadiusDp: Float = 0f,
   val borderColorHex: String = "#0F172A",
   val borderWidthDp: Float = 0f,
 ) : CanvasElement {

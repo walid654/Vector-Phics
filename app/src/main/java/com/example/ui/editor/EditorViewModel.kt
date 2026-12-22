@@ -154,6 +154,17 @@ data class VersionSnapshotItem(
 )
 
 @Immutable
+data class ActiveTextSelection(
+  val elementId: String,
+  val start: Int,
+  val end: Int,
+) {
+  val min: Int get() = minOf(start, end)
+  val max: Int get() = maxOf(start, end)
+  val isCollapsed: Boolean get() = start == end
+}
+
+@Immutable
 data class EditorUiState(
   val isLoading: Boolean = true,
   val loadError: String? = null,
@@ -178,6 +189,7 @@ data class EditorUiState(
   val isDirectNodeEditing: Boolean = false,
   val selectedVectorNodeIndex: Int? = null,
   val selectedTouchCharIndex: Int? = null,
+  val activeTextSelection: ActiveTextSelection? = null,
   val liquifyBrushSizeDp: Float = 44f,
   val liquifyBrushWidthDp: Float = 44f,
   val liquifyBrushHeightDp: Float = 44f,
@@ -269,6 +281,7 @@ class EditorViewModel(
   private var exportJob: Job? = null
   private var importJob: Job? = null
   private var gestureSnapshotBeforeDrag: DesignDocument? = null
+  private var inlineTextSnapshotBeforeEdit: DesignDocument? = null
   private var dragStartPositions: Map<String, Pair<Float, Float>> = emptyMap()
   private var dragCumDx: Float = 0f
   private var dragCumDy: Float = 0f
@@ -363,60 +376,75 @@ class EditorViewModel(
   }
 
   fun importCustomFont(context: Context, uri: Uri, isBangla: Boolean = false) {
+    importCustomFonts(context, listOf(uri), isBangla = isBangla)
+  }
+
+  fun importCustomFonts(context: Context, uris: List<Uri>, isBangla: Boolean = false) {
+    if (uris.isEmpty()) return
     viewModelScope.launch {
-      val result =
+      val results =
         withContext(Dispatchers.IO) {
-          try {
-            var rawName: String? = null
-            context.contentResolver.query(
-              uri,
-              arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-              null,
-              null,
-              null,
-            )?.use { cursor ->
-              if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) rawName = cursor.getString(idx)
+          val imported = mutableListOf<Pair<String, String>>()
+          val dir = com.example.model.StudioFonts.customFontsDir(context)
+          val banglaHintRegex =
+            Regex("bangla|bengali|lipi|kalpurush|solaiman|siyam|hind|noto|baloo|tiro|atma|galada|mina|nikosh|bijoy|unicode|vrinda|sutonny|bornomala|ekush|charu|mukto|bensen|hadi|nilima|alkatra|anek", RegexOption.IGNORE_CASE)
+          for (uri in uris) {
+            try {
+              var rawName: String? = null
+              context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+              )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                  val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                  if (idx >= 0) rawName = cursor.getString(idx)
+                }
               }
-            }
-            val cleanOrig = (rawName ?: "custom_font.ttf").replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val ext =
-              when {
-                cleanOrig.endsWith(".otf", ignoreCase = true) -> "otf"
-                cleanOrig.endsWith(".ttf", ignoreCase = true) -> "ttf"
-                else -> "ttf"
+              val cleanOrig = (rawName ?: "custom_font.ttf").replace(Regex("[^A-Za-z0-9._-]"), "_")
+              val ext =
+                when {
+                  cleanOrig.endsWith(".otf", ignoreCase = true) -> "otf"
+                  cleanOrig.endsWith(".ttc", ignoreCase = true) -> "ttc"
+                  cleanOrig.endsWith(".ttf", ignoreCase = true) -> "ttf"
+                  else -> "ttf"
+                }
+              val stem = cleanOrig.substringBeforeLast('.').ifBlank { "CustomFont" }.take(36)
+              val detectedBangla = isBangla || banglaHintRegex.containsMatchIn(rawName.orEmpty())
+              val langPrefix = if (detectedBangla) "bn__" else "en__"
+              val fileName = "${langPrefix}${stem}_${System.currentTimeMillis()}_${imported.size}.$ext"
+              val outFile = File(dir, fileName)
+              context.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(outFile).use { output -> input.copyTo(output) }
               }
-            val stem = cleanOrig.substringBeforeLast('.').ifBlank { "CustomFont" }.take(36)
-            val langPrefix = if (isBangla) "bn__" else "en__"
-            val fileName = "${langPrefix}${stem}_${System.currentTimeMillis()}.$ext"
-            val dir = com.example.model.StudioFonts.customFontsDir(context)
-            val outFile = File(dir, fileName)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-              FileOutputStream(outFile).use { output -> input.copyTo(output) }
+              if (!outFile.exists() || outFile.length() < 64L) {
+                outFile.delete()
+                continue
+              }
+              val tf = android.graphics.Typeface.createFromFile(outFile)
+              if (tf == null) {
+                outFile.delete()
+                continue
+              }
+              imported.add(
+                com.example.model.StudioFonts.customFontKeyForFile(outFile.name) to stem.replace('_', ' ')
+              )
+            } catch (_: Exception) {
+              // skip invalid item
             }
-            if (!outFile.exists() || outFile.length() < 64L) {
-              outFile.delete()
-              return@withContext null
-            }
-            val tf = android.graphics.Typeface.createFromFile(outFile)
-            if (tf == null) {
-              outFile.delete()
-              return@withContext null
-            }
-            com.example.model.StudioFonts.customFontKeyForFile(outFile.name) to stem.replace('_', ' ')
-          } catch (_: Exception) {
-            null
           }
+          imported
         }
 
-      if (result == null) {
-        _uiState.update { it.copy(messageBanner = "Please select a valid .ttf or .otf font file") }
+      if (results.isEmpty()) {
+        _uiState.update { it.copy(messageBanner = "Please select a valid .ttf, .otf, or .ttc Unicode font file") }
         return@launch
       }
 
-      val (fontKey, displayTitle) = result
       loadCustomFontsDirectory(context)
+      val (fontKey, displayTitle) = results.last()
       val selectedText = _uiState.value.primarySelected as? TextElement
       if (selectedText != null) {
         commitMutation { doc ->
@@ -433,7 +461,10 @@ class EditorViewModel(
             )
           }
         }
-        _uiState.update { it.copy(messageBanner = "Applied font: $displayTitle") }
+        val msg =
+          if (results.size > 1) "Imported ${results.size} fonts • Applied $displayTitle"
+          else "Applied font: $displayTitle"
+        _uiState.update { it.copy(messageBanner = msg) }
       } else {
         addTextPreset(
           label = displayTitle,
@@ -442,7 +473,10 @@ class EditorViewModel(
           isBold = false,
           fontKey = fontKey,
         )
-        _uiState.update { it.copy(messageBanner = "Uploaded font: $displayTitle") }
+        val msg =
+          if (results.size > 1) "Imported ${results.size} Unicode fonts"
+          else "Imported Unicode font: $displayTitle"
+        _uiState.update { it.copy(messageBanner = msg) }
       }
     }
   }
@@ -1118,23 +1152,39 @@ class EditorViewModel(
       }
       StudioToolMode.EYEDROPPER -> {
         _uiState.update {
-          val forStroke = it.activeContextSheet == ContextSheet.STROKE_COLOR
-          it.copy(
-            activeToolMode = mode,
-            activeBrush = null,
-            isEraserActive = false,
-            isDirectNodeEditing = false,
-            activeContextSheet = null,
-            eyedropperTargetIds = it.selectedIds,
-            eyedropperAppliesToStroke = forStroke,
-            isToolsDockOpen = false,
-            messageBanner =
-              when {
-                forStroke && it.selectedIds.isNotEmpty() -> "Eyedropper: Tap or drag on image/shape to pick stroke color"
-                it.selectedIds.isNotEmpty() -> "Eyedropper: Tap or drag on image/shape to pick fill color"
-                else -> "Eyedropper: Tap or drag anywhere to sample color"
-              },
-          )
+          if (it.activeToolMode == StudioToolMode.EYEDROPPER) {
+            // Tapping eyedropper again deselects it while keeping the panel and selection open
+            it.copy(
+              activeToolMode = if (it.eyedropperGradientTargetStopIndex != null) StudioToolMode.GRADIENT_TOOL else StudioToolMode.SELECT,
+              eyedropperTargetIds = emptySet(),
+              eyedropperAppliesToStroke = false,
+              eyedropperGradientTargetStopIndex = null,
+              messageBanner = "Eyedropper off",
+            )
+          } else {
+            val forStroke = it.activeContextSheet == ContextSheet.STROKE_COLOR
+            val keepPanelOpen =
+              it.activeContextSheet == ContextSheet.COLOR ||
+                it.activeContextSheet == ContextSheet.STROKE_COLOR ||
+                it.activeContextSheet == ContextSheet.EFFECT_COLOR ||
+                it.activeContextSheet == ContextSheet.EFFECT_SECONDARY_COLOR
+            it.copy(
+              activeToolMode = mode,
+              activeBrush = null,
+              isEraserActive = false,
+              isDirectNodeEditing = false,
+              activeContextSheet = if (keepPanelOpen) it.activeContextSheet else null,
+              eyedropperTargetIds = it.selectedIds,
+              eyedropperAppliesToStroke = forStroke,
+              isToolsDockOpen = false,
+              messageBanner =
+                when {
+                  forStroke && it.selectedIds.isNotEmpty() -> "Eyedropper: Tap or drag on image/shape to pick stroke color"
+                  it.selectedIds.isNotEmpty() -> "Eyedropper: Tap or drag on image/shape to pick fill color"
+                  else -> "Eyedropper: Tap or drag anywhere to sample color"
+                },
+            )
+          }
         }
       }
     }
@@ -1507,7 +1557,11 @@ class EditorViewModel(
   fun toggleMultiSelectMode(force: Boolean? = null) {
     _uiState.update {
       val next = force ?: !it.multiSelectMode
-      it.copy(multiSelectMode = next, activeContextSheet = null)
+      it.copy(
+        multiSelectMode = next,
+        activeContextSheet = null,
+        messageBanner = if (next) "Select multiple active: Tap shapes to select" else "Select multiple off",
+      )
     }
   }
 
@@ -1535,21 +1589,18 @@ class EditorViewModel(
   }
 
   fun setZoomScale(scale: Float) {
-    val clamped = scale.coerceIn(0.15f, 16.0f)
+    val clamped = scale.coerceIn(0.15f, 20.0f)
     _uiState.update {
-      it.copy(
-        zoomScale = clamped,
-        panOffset = if (clamped <= 1.0f) Offset.Zero else it.panOffset,
-      )
+      it.copy(zoomScale = clamped)
     }
   }
 
   fun setZoomAndPan(scale: Float, pan: Offset) {
-    val clamped = scale.coerceIn(0.15f, 16.0f)
+    val clamped = scale.coerceIn(0.15f, 20.0f)
     _uiState.update {
       it.copy(
         zoomScale = clamped,
-        panOffset = if (clamped <= 1.0f) Offset.Zero else pan,
+        panOffset = pan,
       )
     }
   }
@@ -1647,6 +1698,9 @@ class EditorViewModel(
             clicked is VectorPathElement &&
             state.isDirectNodeEditing
           ) 0 else null,
+        activeTextSelection =
+          if (state.activeTextSelection?.elementId in nextIds && nextIds.size == 1) state.activeTextSelection
+          else null,
         activeContextSheet =
           when {
             openShapeBuilder -> ContextSheet.PATHFINDER
@@ -1746,6 +1800,11 @@ class EditorViewModel(
                   fillColorHex = "#00000000",
                   gradientHexEnd = null,
                   gradientStopsHex = emptyList(),
+                  gradientStops = emptyList(),
+                  gradientVector = emptyList(),
+                  gradientType = "linear",
+                  gradientPoints = emptyList(),
+                  isRadialGradient = false,
                   strokeWidthDp = if (el.strokeWidthDp <= 0f) 3f else el.strokeWidthDp,
                 )
               is VectorPathElement ->
@@ -1754,6 +1813,11 @@ class EditorViewModel(
                   fillColorHex = null,
                   gradientHexEnd = null,
                   gradientStopsHex = emptyList(),
+                  gradientStops = emptyList(),
+                  gradientVector = emptyList(),
+                  gradientType = "linear",
+                  gradientPoints = emptyList(),
+                  isRadialGradient = false,
                   strokeWidthDp = if (el.strokeWidthDp <= 0f) 3f else el.strokeWidthDp,
                 )
               else -> el
@@ -1781,6 +1845,10 @@ class EditorViewModel(
                   fillColorHex = "#FFFFFF",
                   gradientHexEnd = null,
                   gradientStopsHex = emptyList(),
+                  gradientStops = emptyList(),
+                  gradientVector = emptyList(),
+                  gradientType = "linear",
+                  gradientPoints = emptyList(),
                   isRadialGradient = false,
                   strokeColorHex = "#0F172A",
                   strokeWidthDp = 3f,
@@ -1790,6 +1858,10 @@ class EditorViewModel(
                   fillColorHex = "#FFFFFF",
                   gradientHexEnd = null,
                   gradientStopsHex = emptyList(),
+                  gradientStops = emptyList(),
+                  gradientVector = emptyList(),
+                  gradientType = "linear",
+                  gradientPoints = emptyList(),
                   isRadialGradient = false,
                   strokeColorHex = "#0F172A",
                   strokeWidthDp = 3f,
@@ -1976,17 +2048,6 @@ class EditorViewModel(
   }
 
   fun openFillOrStrokeColorSheet(forStroke: Boolean) {
-    val sel = _uiState.value.primarySelected
-    if (sel == null) {
-      _uiState.update {
-        it.copy(
-          activeToolMode = StudioToolMode.FILL_TOOL,
-          isToolsDockOpen = true,
-          messageBanner = "Select a shape to apply color",
-        )
-      }
-      return
-    }
     _uiState.update {
       it.copy(
         isToolsDockOpen = false,
@@ -2230,7 +2291,12 @@ class EditorViewModel(
       return
     }
     val targetIds = state.eyedropperTargetIds.ifEmpty { state.selectedIds }
-    val forStroke = state.eyedropperAppliesToStroke || fallbackForStroke
+    val forStroke =
+      when (state.activeContextSheet) {
+        ContextSheet.COLOR -> false
+        ContextSheet.STROKE_COLOR -> true
+        else -> state.eyedropperAppliesToStroke || fallbackForStroke
+      }
     if (targetIds.isNotEmpty()) {
       commitMutation { d ->
         d.updateActivePage { page ->
@@ -2264,6 +2330,8 @@ class EditorViewModel(
           )
         }
       }
+    } else if (state.activeContextSheet == ContextSheet.COLOR) {
+      commitMutation { d -> d.updateActivePage { it.copy(backgroundColorHex = hex) } }
     }
     _uiState.update {
       it.copy(
@@ -2277,6 +2345,7 @@ class EditorViewModel(
           when {
             forStroke && targetIds.isNotEmpty() -> "Applied stroke color $hex"
             targetIds.isNotEmpty() -> "Applied fill color $hex"
+            state.activeContextSheet == ContextSheet.COLOR -> "Artboard color $hex"
             else -> "Sampled $hex"
           },
       )
@@ -2343,14 +2412,24 @@ class EditorViewModel(
   }
 
   fun clearSelection() {
+    commitInlineTextEdit()
     _uiState.update {
       it.copy(
         selectedIds = emptySet(),
         multiSelectMode = false,
         isDirectNodeEditing = false,
         selectedVectorNodeIndex = null,
+        activeTextSelection = null,
         activeContextSheet = null,
-        activeToolMode = if (it.activeToolMode.isWarpFamilyTool) StudioToolMode.SELECT else it.activeToolMode,
+        eyedropperTargetIds = emptySet(),
+        eyedropperAppliesToStroke = false,
+        eyedropperGradientTargetStopIndex = null,
+        activeToolMode =
+          if (it.activeToolMode.isWarpFamilyTool ||
+            it.activeToolMode == StudioToolMode.GRADIENT_TOOL ||
+            it.activeToolMode == StudioToolMode.EYEDROPPER
+          ) StudioToolMode.SELECT
+          else it.activeToolMode,
         activeGuides = emptyList(),
         isToolPanelOpen = false,
         isToolsDockOpen = false,
@@ -2376,6 +2455,55 @@ class EditorViewModel(
 
   fun setPageBackgroundColor(hex: String) {
     commitMutation { doc -> doc.updateActivePage { it.copy(backgroundColorHex = hex) } }
+  }
+
+  fun setArtboardCount(targetCount: Int) {
+    val cur = _uiState.value.design ?: return
+    val clamped = targetCount.coerceIn(1, 20)
+    if (clamped == cur.pages.size) return
+    if (clamped > cur.pages.size) {
+      val bg = cur.activePage.backgroundColorHex
+      val extras =
+        (cur.pages.size + 1..clamped).map { idx ->
+          DesignPage(
+            id = newId(),
+            name = "Artboard $idx",
+            backgroundColorHex = bg,
+            elements = emptyList(),
+          )
+        }
+      commitMutation { doc ->
+        val nextPages = doc.pages + extras
+        doc.copy(
+          pages = nextPages,
+          elementCount = nextPages.sumOf { it.elements.size },
+        )
+      }
+    } else {
+      val prevActiveId = cur.activePageId
+      var activeWasRemoved = false
+      commitMutation { doc ->
+        val nextPages = doc.pages.take(clamped)
+        val validActive =
+          doc.activePageId.takeIf { id -> nextPages.any { it.id == id } }
+            ?: nextPages.first().id
+        activeWasRemoved = validActive != prevActiveId
+        doc.copy(
+          pages = nextPages,
+          activePageId = validActive,
+          elementCount = nextPages.sumOf { it.elements.size },
+        )
+      }
+      if (activeWasRemoved) {
+        _uiState.update {
+          it.copy(
+            selectedIds = emptySet(),
+            isDirectNodeEditing = false,
+            selectedVectorNodeIndex = null,
+          )
+        }
+      }
+    }
   }
 
   fun addArtboardPage(name: String? = null, backgroundColorHex: String? = null) {
@@ -4470,14 +4598,24 @@ class EditorViewModel(
     val state = _uiState.value
     val sel = state.primarySelected ?: return
     _uiState.update {
-      it.copy(
-        activeToolMode = StudioToolMode.EYEDROPPER,
-        eyedropperTargetIds = setOf(sel.id),
-        eyedropperAppliesToStroke = false,
-        eyedropperGradientTargetStopIndex = state.selectedGradientStopIndex,
-        activeContextSheet = null,
-        messageBanner = "Tap any color on the canvas to pick it for this gradient stop",
-      )
+      if (it.activeToolMode == StudioToolMode.EYEDROPPER && it.eyedropperGradientTargetStopIndex != null) {
+        it.copy(
+          activeToolMode = StudioToolMode.GRADIENT_TOOL,
+          eyedropperTargetIds = emptySet(),
+          eyedropperAppliesToStroke = false,
+          eyedropperGradientTargetStopIndex = null,
+          messageBanner = "Color picker off",
+        )
+      } else {
+        it.copy(
+          activeToolMode = StudioToolMode.EYEDROPPER,
+          eyedropperTargetIds = setOf(sel.id),
+          eyedropperAppliesToStroke = false,
+          eyedropperGradientTargetStopIndex = state.selectedGradientStopIndex,
+          activeContextSheet = null,
+          messageBanner = "Tap any color on the canvas to pick it for this gradient stop",
+        )
+      }
     }
   }
 
@@ -4639,6 +4777,18 @@ class EditorViewModel(
     val baseStops = effectiveGradientStopsFor(sel)
     if (index !in baseStops.indices) return
     val updated = baseStops.toMutableList().apply { this[index] = this[index].copy(alpha = alpha.coerceIn(0f, 100f)) }
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    if (commit) commitSelectedGradient(updated, vec, gType)
+    else updateElementGradientLive(sel.id, updated, vec, gType)
+  }
+
+  fun updateAllGradientStopsAlpha(alpha: Float, commit: Boolean = false) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val clamped = alpha.coerceIn(0f, 100f)
+    val baseStops = effectiveGradientStopsFor(sel)
+    val updated = baseStops.map { it.copy(alpha = clamped) }
     val vec = effectiveGradientVectorFor(sel)
     val gType = effectiveGradientTypeFor(sel)
     if (commit) commitSelectedGradient(updated, vec, gType)
@@ -4956,9 +5106,131 @@ class EditorViewModel(
     }
   }
 
+  fun beginInlineTextEdit(elementId: String) {
+    val doc = _uiState.value.design ?: return
+    if (doc.activePage.elements.none { it.id == elementId && it is TextElement && !it.isLocked }) return
+    if (inlineTextSnapshotBeforeEdit == null) {
+      inlineTextSnapshotBeforeEdit = doc
+    }
+  }
+
+  fun updateTextContentLive(elementId: String, newText: String) {
+    val doc = _uiState.value.design ?: return
+    val currentEl = doc.activePage.elements.firstOrNull { it.id == elementId } as? TextElement ?: return
+    if (currentEl.isLocked || currentEl.text == newText) return
+    if (inlineTextSnapshotBeforeEdit == null) {
+      inlineTextSnapshotBeforeEdit = doc
+    }
+    val ctx = appContext
+    val updatedDoc =
+      doc.updateActivePage { p ->
+        p.copy(
+          elements =
+            p.elements.map { el ->
+              if (el.id == elementId && el is TextElement && !el.isLocked) {
+                val remappedSpans =
+                  com.example.model.TextSizeSpanHelper.remapAfterTextEdit(
+                    spans = el.fontSizeSpans,
+                    oldText = el.text,
+                    newText = newText,
+                    baseFontSizeSp = el.fontSizeSp,
+                  )
+                val raw = el.copy(text = newText, fontSizeSpans = remappedSpans)
+                if (!raw.isTextBox && ctx != null && TextMetricsHelper.metricsAffectingChanged(el, raw)) {
+                  TextMetricsHelper.fitPointText(ctx, raw)
+                } else {
+                  raw
+                }
+              } else el
+            }
+        )
+      }
+    _uiState.update { it.copy(design = updatedDoc) }
+  }
+
+  fun setActiveTextSelection(elementId: String?, start: Int, end: Int) {
+    val next =
+      if (elementId != null && start != end) ActiveTextSelection(elementId, minOf(start, end), maxOf(start, end))
+      else null
+    if (_uiState.value.activeTextSelection != next) {
+      _uiState.update { it.copy(activeTextSelection = next) }
+    }
+  }
+
+  fun clearActiveTextSelection() {
+    if (_uiState.value.activeTextSelection != null) {
+      _uiState.update { it.copy(activeTextSelection = null) }
+    }
+  }
+
+  /**
+   * Resizes the selected character/line range when [EditorUiState.activeTextSelection] is
+   * non-collapsed on the target [TextElement]; otherwise resizes the entire text element.
+   */
+  fun setSelectedTextFontSize(targetSizeSp: Float, deltaSp: Float? = null) {
+    val state = _uiState.value
+    val ids = state.selectedIds
+    if (ids.isEmpty()) return
+    val sel = state.activeTextSelection
+    commitInlineTextEdit()
+    val ctx = appContext
+    commitMutation { doc ->
+      val maxFont = TextMetricsHelper.maxFontSizeForArtboard(doc.widthPx, doc.heightPx)
+      doc.updateActivePage { p ->
+        p.copy(
+          elements =
+            p.elements.map { el ->
+              if (el.id in ids && el is TextElement && !el.isLocked) {
+                val useRange = sel != null && sel.elementId == el.id && !sel.isCollapsed && el.text.isNotEmpty()
+                val updated =
+                  if (useRange && sel != null) {
+                    val curRangeSize =
+                      com.example.model.TextSizeSpanHelper.effectiveSizeForSelection(el, sel.min, sel.max)
+                    val nextSize =
+                      (if (deltaSp != null) curRangeSize + deltaSp else targetSizeSp)
+                        .coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFont)
+                    val nextSpans =
+                      com.example.model.TextSizeSpanHelper.applySizeToRange(
+                        existing = el.fontSizeSpans,
+                        textLength = el.text.length,
+                        baseFontSizeSp = el.fontSizeSp,
+                        rawStart = sel.min,
+                        rawEnd = sel.max,
+                        newSizeSp = nextSize,
+                      )
+                    el.copy(fontSizeSpans = nextSpans)
+                  } else {
+                    val nextSize =
+                      (if (deltaSp != null) el.fontSizeSp + deltaSp else targetSizeSp)
+                        .coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFont)
+                    el.copy(fontSizeSp = nextSize, fontSizeSpans = emptyList())
+                  }
+                if (!updated.isTextBox && ctx != null && TextMetricsHelper.metricsAffectingChanged(el, updated)) {
+                  TextMetricsHelper.fitPointText(ctx, updated)
+                } else {
+                  updated
+                }
+              } else el
+            }
+        )
+      }
+    }
+  }
+
+  fun commitInlineTextEdit() {
+    val before = inlineTextSnapshotBeforeEdit
+    inlineTextSnapshotBeforeEdit = null
+    val current = _uiState.value.design
+    if (before != null && current != null && before != current) {
+      pushUndoSnapshot(before)
+      scheduleAutosave(current)
+    }
+  }
+
   fun updateSelectedText(transform: (TextElement) -> TextElement) {
     val ids = _uiState.value.selectedIds
     if (ids.isEmpty()) return
+    commitInlineTextEdit()
     val ctx = appContext
     commitMutation { doc ->
       val maxFont = TextMetricsHelper.maxFontSizeForArtboard(doc.widthPx, doc.heightPx)
@@ -5776,7 +6048,7 @@ class EditorViewModel(
         p.copy(elements = p.elements.filterNot { it.id in ids && !it.isLocked })
       }
     }
-    _uiState.update { it.copy(selectedIds = emptySet(), activeContextSheet = null) }
+    _uiState.update { it.copy(selectedIds = emptySet(), activeTextSelection = null, activeContextSheet = null) }
   }
 
   fun cutSelected() {
@@ -5900,6 +6172,7 @@ class EditorViewModel(
   }
 
   fun undo() {
+    commitInlineTextEdit()
     val current = _uiState.value.design ?: return
     val previous = undoStack.removeLastOrNull() ?: return
     redoStack.addLast(current)
@@ -5917,6 +6190,7 @@ class EditorViewModel(
   }
 
   fun redo() {
+    commitInlineTextEdit()
     val current = _uiState.value.design ?: return
     val next = redoStack.removeLastOrNull() ?: return
     undoStack.addLast(current)
@@ -6169,10 +6443,12 @@ class EditorViewModel(
   }
 
   fun quickDownloadPngToGallery(context: Context) {
+    val doc = _uiState.value.design
+    val defaultScale = if (doc != null && maxOf(doc.widthPx, doc.heightPx) <= 1400) 2f else 1f
     exportWithOptions(
       context = context,
       format = ExportFormat.PNG,
-      scaleMultiplier = 1f,
+      scaleMultiplier = defaultScale,
       qualityOption = ExportQualityOption.HIGH,
       transparentBackground = false,
       saveSettings = false,

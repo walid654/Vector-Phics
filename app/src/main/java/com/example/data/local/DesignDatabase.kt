@@ -251,6 +251,19 @@ object DesignJsonCodec {
           put("lineHeightMultiplier", element.lineHeightMultiplier.toDouble())
           put("letterSpacingEm", element.letterSpacingEm.toDouble())
           put("effect", element.effect.name)
+          if (element.fontSizeSpans.isNotEmpty()) {
+            val spansArr = JSONArray()
+            element.fontSizeSpans.forEach { sp ->
+              spansArr.put(
+                JSONObject().apply {
+                  put("s", sp.start)
+                  put("e", sp.end)
+                  put("sz", sp.fontSizeSp.toDouble())
+                }
+              )
+            }
+            put("fontSizeSpans", spansArr)
+          }
           if (!element.backgroundColorHex.isNullOrBlank()) {
             put("backgroundColorHex", element.backgroundColorHex)
           }
@@ -580,6 +593,19 @@ object DesignJsonCodec {
           textAlign = align,
           lineHeightMultiplier = obj.optDouble("lineHeightMultiplier", 1.2).toFloat(),
           letterSpacingEm = obj.optDouble("letterSpacingEm", 0.0).toFloat(),
+          fontSizeSpans =
+            buildList {
+              val arr = obj.optJSONArray("fontSizeSpans") ?: return@buildList
+              for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val s = item.optInt("s", 0)
+                val e = item.optInt("e", 0)
+                val sz = item.optDouble("sz", 0.0).toFloat()
+                if (e > s && sz >= 6f) {
+                  add(com.example.model.TextSizeSpan(s, e, sz))
+                }
+              }
+            },
           effect = effect,
           backgroundColorHex = obj.optString("backgroundColorHex").takeIf { it.isNotBlank() },
           backgroundCornerRadiusDp = obj.optDouble("backgroundCornerRadiusDp", 14.0).toFloat(),
@@ -711,7 +737,7 @@ object DesignJsonCodec {
           unenhancedFilePath = obj.optString("unenhancedFilePath").takeIf { it.isNotBlank() },
           preAiEditFilePath = obj.optString("preAiEditFilePath").takeIf { it.isNotBlank() },
           enhancedScale = obj.optInt("enhancedScale", 1).coerceIn(1, 4),
-          cornerRadiusDp = obj.optDouble("cornerRadiusDp", 12.0).toFloat(),
+          cornerRadiusDp = obj.optDouble("cornerRadiusDp", 0.0).toFloat(),
           borderColorHex = obj.optString("borderColorHex", "#0F172A"),
           borderWidthDp = obj.optDouble("borderWidthDp", 0.0).toFloat(),
         )

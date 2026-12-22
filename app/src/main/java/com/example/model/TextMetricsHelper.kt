@@ -322,6 +322,7 @@ object TextMetricsHelper {
     before.text != after.text ||
       before.fontFamilyKey != after.fontFamilyKey ||
       before.fontSizeSp != after.fontSizeSp ||
+      before.fontSizeSpans != after.fontSizeSpans ||
       before.isBold != after.isBold ||
       before.isItalic != after.isItalic ||
       before.isUppercase != after.isUppercase ||
@@ -411,18 +412,24 @@ object TextMetricsHelper {
     } else {
       val isSingleLine = !displayStr.contains('\n')
       val effectiveLineMult = if (isSingleLine && !hasBg) 1.0f else element.lineHeightMultiplier
-      val inkBounds =
-        measurePointTextInkBounds(
-          textPaint = textPaint,
-          displayStr = displayStr,
-          lineHeightMultiplier = effectiveLineMult,
-          isUnderline = element.isUnderline,
-          textAlign = element.textAlign,
-        )
-      // Tiny 1px total anti-alias breathing room so the border hugs right onto the letter ink edges.
       val aaCushion = if (hasBg || hasStroke) 2f else 1f
-      newW = (inkBounds.width + padX + strokePad + aaCushion).coerceAtLeast(16f)
-      newH = (inkBounds.height + padY + strokePad + aaCushion).coerceAtLeast(12f)
+      if (TextSizeSpanHelper.hasActiveSpans(element)) {
+        val spannedBounds = measureSpannedPointTextBounds(textPaint, element, displayStr, effectiveLineMult, 1f, posScale)
+        newW = (spannedBounds.first + padX + strokePad + aaCushion).coerceAtLeast(16f)
+        newH = (spannedBounds.second + padY + strokePad + aaCushion).coerceAtLeast(12f)
+      } else {
+        val inkBounds =
+          measurePointTextInkBounds(
+            textPaint = textPaint,
+            displayStr = displayStr,
+            lineHeightMultiplier = effectiveLineMult,
+            isUnderline = element.isUnderline,
+            textAlign = element.textAlign,
+          )
+        // Tiny 1px total anti-alias breathing room so the border hugs right onto the letter ink edges.
+        newW = (inkBounds.width + padX + strokePad + aaCushion).coerceAtLeast(16f)
+        newH = (inkBounds.height + padY + strokePad + aaCushion).coerceAtLeast(12f)
+      }
     }
 
     val newX =
@@ -462,11 +469,14 @@ object TextMetricsHelper {
       }
     val posScale = if (textEl.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
     val effTextSize = (textEl.fontSizeSp * posScale).coerceAtLeast(MIN_FONT_SIZE_SP * 0.5f)
+    val safeLetterSpacingEm = TextEffectHelper.safeLetterSpacingEm(displayStr, textEl.letterSpacingEm)
+    val openTypeFeatures = TextEffectHelper.fontFeatureSettings(textEl.kerningEnabled, textEl.ligaturesEnabled)
     val textPaint =
       TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = effTextSize
         typeface = Typeface.create(baseTypeface, style)
-        letterSpacing = textEl.letterSpacingEm
+        letterSpacing = safeLetterSpacingEm
+        fontFeatureSettings = openTypeFeatures
         isLinearText = true
         isSubpixelText = true
       }
@@ -518,6 +528,10 @@ object TextMetricsHelper {
           fillColorHex = textEl.colorHex,
           gradientHexEnd = textEl.gradientHexEnd,
           gradientStopsHex = textEl.gradientStopsHex,
+          gradientStops = textEl.gradientStops,
+          gradientVector = textEl.gradientVector,
+          gradientType = textEl.gradientType,
+          gradientPoints = textEl.gradientPoints,
           gradientAngleDeg = textEl.gradientAngleDeg,
           isRadialGradient = textEl.isRadialGradient,
           strokeColorHex = textEl.strokeColorHex ?: "#0F172A",
@@ -592,8 +606,11 @@ object TextMetricsHelper {
           CanvasTextAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
           CanvasTextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
         }
+      val hasSpans = TextSizeSpanHelper.hasActiveSpans(textEl)
+      val textSeq: CharSequence =
+        if (hasSpans) TextSizeSpanHelper.toSpannable(displayStr, textEl, 1f, posScale) else displayStr
       val sl =
-        StaticLayout.Builder.obtain(displayStr, 0, displayStr.length, textPaint, innerW)
+        StaticLayout.Builder.obtain(textSeq, 0, textSeq.length, textPaint, innerW)
           .setAlignment(align)
           .setLineSpacing(0f, textEl.lineHeightMultiplier)
           .setIncludePad(false)
@@ -605,14 +622,70 @@ object TextMetricsHelper {
           TextVerticalAnchor.MIDDLE -> (availH - sl.height) / 2f
           TextVerticalAnchor.BOTTOM -> availH - sl.height
         }
+      val mappedSpans = if (hasSpans) TextSizeSpanHelper.mapSpansToFormattedText(textEl, displayStr) else emptyList()
       for (lineIdx in 0 until sl.lineCount) {
         val sIdx = sl.getLineStart(lineIdx)
         val eIdx = sl.getLineEnd(lineIdx)
-        val lineStr = displayStr.substring(sIdx, eIdx).trimEnd('\n', '\r')
-        if (lineStr.isBlank()) continue
+        val rawLine = displayStr.substring(sIdx, eIdx).trimEnd('\n', '\r')
+        if (rawLine.isBlank()) continue
         val lineLeft = padX + sl.getLineLeft(lineIdx)
         val baselineY = padY + anchorY + sl.getLineBaseline(lineIdx).toFloat()
-        extractLineGlyphOutlines(textPaint, lineStr, lineLeft, baselineY, ::emitGlyph)
+        if (!hasSpans) {
+          extractLineGlyphOutlines(textPaint, rawLine, lineLeft, baselineY, ::emitGlyph)
+        } else {
+          extractSpannedLineGlyphOutlines(
+            basePaint = textPaint,
+            lineStr = rawLine,
+            lineGlobalStart = sIdx,
+            mappedSpans = mappedSpans,
+            baseFontSizePx = effTextSize,
+            posScale = posScale,
+            lineStartX = lineLeft,
+            baselineY = baselineY,
+            emit = ::emitGlyph,
+          )
+        }
+      }
+    } else if (TextSizeSpanHelper.hasActiveSpans(textEl)) {
+      val isSingleLine = !displayStr.contains('\n')
+      val effMult = if (isSingleLine && !hasBg) 1.0f else textEl.lineHeightMultiplier
+      val align =
+        when (textEl.textAlign) {
+          CanvasTextAlign.LEFT, CanvasTextAlign.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
+          CanvasTextAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+          CanvasTextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+      val spannable = TextSizeSpanHelper.toSpannable(displayStr, textEl, 1f, posScale)
+      val boxInnerW = (textEl.width - padX * 2f).coerceAtLeast(1f)
+      val boxInnerH = (textEl.height - padY * 2f).coerceAtLeast(1f)
+      val layoutW = max(boxInnerW, StaticLayout.getDesiredWidth(spannable, textPaint) + 8f).toInt().coerceAtLeast(16)
+      val sl =
+        StaticLayout.Builder.obtain(spannable, 0, spannable.length, textPaint, layoutW)
+          .setAlignment(align)
+          .setLineSpacing(0f, effMult)
+          .setIncludePad(false)
+          .build()
+      val anchorX = padX + (boxInnerW - layoutW) / 2f
+      val anchorY = padY + (boxInnerH - sl.height) / 2f
+      val mappedSpans = TextSizeSpanHelper.mapSpansToFormattedText(textEl, displayStr)
+      for (lineIdx in 0 until sl.lineCount) {
+        val sIdx = sl.getLineStart(lineIdx)
+        val eIdx = sl.getLineEnd(lineIdx)
+        val rawLine = displayStr.substring(sIdx, eIdx).trimEnd('\n', '\r')
+        if (rawLine.isBlank()) continue
+        val lineLeft = anchorX + sl.getLineLeft(lineIdx)
+        val baselineY = anchorY + sl.getLineBaseline(lineIdx).toFloat()
+        extractSpannedLineGlyphOutlines(
+          basePaint = textPaint,
+          lineStr = rawLine,
+          lineGlobalStart = sIdx,
+          mappedSpans = mappedSpans,
+          baseFontSizePx = effTextSize,
+          posScale = posScale,
+          lineStartX = lineLeft,
+          baselineY = baselineY,
+          emit = ::emitGlyph,
+        )
       }
     } else {
       val isSingleLine = !displayStr.contains('\n')
@@ -640,6 +713,79 @@ object TextMetricsHelper {
     return out
   }
 
+  private fun extractSpannedLineGlyphOutlines(
+    basePaint: TextPaint,
+    lineStr: String,
+    lineGlobalStart: Int,
+    mappedSpans: List<TextSizeSpan>,
+    baseFontSizePx: Float,
+    posScale: Float,
+    lineStartX: Float,
+    baselineY: Float,
+    emit: (label: String, path: Path, shiftX: Float, shiftY: Float, extraRot: Float) -> Unit,
+  ) {
+    val lineLen = lineStr.length
+    if (lineLen == 0) return
+    val cuts = sortedSetOf(0, lineLen)
+    for (sp in mappedSpans) {
+      val rs = (sp.start - lineGlobalStart).coerceIn(0, lineLen)
+      val re = (sp.end - lineGlobalStart).coerceIn(0, lineLen)
+      if (re > rs) {
+        cuts.add(rs)
+        cuts.add(re)
+      }
+    }
+    val sorted = cuts.toList()
+    var cursorX = lineStartX
+    for (i in 0 until sorted.size - 1) {
+      val rs = sorted[i]
+      val re = sorted[i + 1]
+      if (re <= rs) continue
+      val gStart = lineGlobalStart + rs
+      val runSizePx =
+        mappedSpans.firstOrNull { gStart >= it.start && gStart < it.end }
+          ?.let { (it.fontSizeSp * posScale).coerceAtLeast(MIN_FONT_SIZE_SP * 0.5f) }
+          ?: baseFontSizePx
+      val runPaint = TextPaint(basePaint).apply { textSize = runSizePx }
+      val runStr = lineStr.substring(rs, re)
+      if (runStr.isNotBlank()) {
+        extractLineGlyphOutlines(runPaint, runStr, cursorX, baselineY, emit)
+      }
+      cursorX += runPaint.measureText(runStr)
+    }
+  }
+
+  private fun measureSpannedPointTextBounds(
+    textPaint: TextPaint,
+    element: TextElement,
+    displayStr: String,
+    lineHeightMultiplier: Float,
+    scale: Float,
+    posScale: Float,
+  ): Pair<Float, Float> {
+    if (displayStr.isBlank()) {
+      val eff = (element.fontSizeSp * scale * posScale).coerceAtLeast(1f)
+      return (eff * 1.4f) to eff
+    }
+    val spannable = TextSizeSpanHelper.toSpannable(displayStr, element, scale, posScale)
+    val maxLineW = max(
+      StaticLayout.getDesiredWidth(spannable, textPaint),
+      element.fontSizeSp * scale * posScale * 0.4f,
+    )
+    val layoutW = ceil(maxLineW).toInt().coerceAtLeast(16) + 8
+    val sl =
+      StaticLayout.Builder.obtain(spannable, 0, spannable.length, textPaint, layoutW)
+        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+        .setLineSpacing(0f, lineHeightMultiplier)
+        .setIncludePad(false)
+        .build()
+    var actualMaxW = 0f
+    for (i in 0 until sl.lineCount) {
+      actualMaxW = max(actualMaxW, sl.getLineWidth(i))
+    }
+    return max(actualMaxW, 1f) to sl.height.toFloat().coerceAtLeast(1f)
+  }
+
   private fun extractLineGlyphOutlines(
     textPaint: TextPaint,
     lineStr: String,
@@ -647,6 +793,29 @@ object TextMetricsHelper {
     baselineY: Float,
     emit: (label: String, path: Path, shiftX: Float, shiftY: Float, extraRot: Float) -> Unit,
   ) {
+    // For Bangla / Indic scripts, preserve contextual HarfBuzz conjunct shaping by outlining each
+    // whitespace-delimited word rather than slicing individual codepoint clusters.
+    val hasComplexScript = lineStr.any { ch -> ch in '\u0900'..'\u0D7F' || ch in '\u0600'..'\u06FF' }
+    if (hasComplexScript) {
+      var i = 0
+      val len = lineStr.length
+      while (i < len) {
+        while (i < len && lineStr[i].isWhitespace()) i++
+        if (i >= len) break
+        val wStart = i
+        while (i < len && !lineStr[i].isWhitespace()) i++
+        val wEnd = i
+        val word = lineStr.substring(wStart, wEnd)
+        val prefixW = if (wStart > 0) textPaint.measureText(lineStr, 0, wStart) else 0f
+        val gp = Path()
+        textPaint.getTextPath(lineStr, wStart, wEnd, lineStartX + prefixW, baselineY, gp)
+        if (!gp.isEmpty) {
+          emit(word.trim(), gp, 0f, 0f, 0f)
+        }
+      }
+      return
+    }
+
     val bi = BreakIterator.getCharacterInstance(Locale.getDefault())
     bi.setText(lineStr)
     var start = bi.first()
@@ -666,36 +835,190 @@ object TextMetricsHelper {
     }
   }
 
+  private fun formatCoord(v: Float): String {
+    val clean = if (abs(v) < 0.0005f) 0f else v
+    return String.format(Locale.US, "%.3f", clean)
+  }
+
+  private fun appendConicAsQuads(
+    sb: StringBuilder,
+    x0: Float,
+    y0: Float,
+    cx: Float,
+    cy: Float,
+    x2: Float,
+    y2: Float,
+    w: Float,
+    normX: (Float) -> Float,
+    normY: (Float) -> Float,
+  ) {
+    // Subdivide rational conic into 4 exact-looking quadratic Bezier segments (Illustrator-smooth)
+    val steps = 4
+    var px = x0
+    var py = y0
+    val denomAtMid = 1f + w
+    if (abs(denomAtMid) < 1e-4f || abs(w - 1f) < 0.01f) {
+      sb.append("Q").append(formatCoord(normX(cx))).append(' ').append(formatCoord(normY(cy)))
+        .append(' ').append(formatCoord(normX(x2))).append(' ').append(formatCoord(normY(y2)))
+      return
+    }
+    fun conicPt(t: Float): Pair<Float, Float> {
+      val mt = 1f - t
+      val b0 = mt * mt
+      val b1 = 2f * mt * t * w
+      val b2 = t * t
+      val d = b0 + b1 + b2
+      return ((b0 * x0 + b1 * cx + b2 * x2) / d) to ((b0 * y0 + b1 * cy + b2 * y2) / d)
+    }
+    for (i in 1..steps) {
+      val t0 = (i - 1).toFloat() / steps
+      val t1 = i.toFloat() / steps
+      val tm = (t0 + t1) * 0.5f
+      val (mx, my) = conicPt(tm)
+      val (ex, ey) = conicPt(t1)
+      // Solve quadratic control point so B(0.5) == (mx, my)
+      val qx = 2f * mx - 0.5f * (px + ex)
+      val qy = 2f * my - 0.5f * (py + ey)
+      sb.append("Q").append(formatCoord(normX(qx))).append(' ').append(formatCoord(normY(qy)))
+        .append(' ').append(formatCoord(normX(ex))).append(' ').append(formatCoord(normY(ey)))
+      px = ex
+      py = ey
+    }
+  }
+
+  /**
+   * True Illustrator-quality vector outline serializer:
+   * - API 34+: extracts exact native font Bezier curves (M/L/Q/C/Z, conic converted to smooth Q)
+   *   via [Path.getPathIterator] with zero point/contour caps and 3-decimal precision.
+   * - API 26..33: uses [Path.approximate] at 0.08px tolerance with zero point/contour caps.
+   * - API 24..25: high-density adaptive [PathMeasure] sampling with zero contour cap.
+   */
   private fun androidPathToNormalizedSvg(path: Path, bounds: RectF): String? {
-    val w = bounds.width().coerceAtLeast(0.5f)
-    val h = bounds.height().coerceAtLeast(0.5f)
-    val sx = 1000f / w
-    val sy = 1000f / h
+    val bw = bounds.width().coerceAtLeast(0.5f)
+    val bh = bounds.height().coerceAtLeast(0.5f)
+    val sx = 1000f / bw
+    val sy = 1000f / bh
+    val normX: (Float) -> Float = { x -> (x - bounds.left) * sx }
+    val normY: (Float) -> Float = { y -> (y - bounds.top) * sy }
+    val sb = StringBuilder(256)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      val iter = path.pathIterator
+      val pts = FloatArray(8)
+      var contourCount = 0
+      var curX = 0f
+      var curY = 0f
+      while (iter.hasNext()) {
+        when (val verb = iter.next(pts, 0)) {
+          android.graphics.PathIterator.VERB_MOVE -> {
+            curX = pts[0]
+            curY = pts[1]
+            if (sb.isNotEmpty() && sb.last() != ' ') sb.append(' ')
+            sb.append('M').append(formatCoord(normX(curX))).append(' ').append(formatCoord(normY(curY)))
+            contourCount++
+          }
+          android.graphics.PathIterator.VERB_LINE -> {
+            curX = pts[2]
+            curY = pts[3]
+            sb.append('L').append(formatCoord(normX(curX))).append(' ').append(formatCoord(normY(curY)))
+          }
+          android.graphics.PathIterator.VERB_QUAD -> {
+            curX = pts[4]
+            curY = pts[5]
+            sb.append('Q')
+              .append(formatCoord(normX(pts[2]))).append(' ').append(formatCoord(normY(pts[3]))).append(' ')
+              .append(formatCoord(normX(curX))).append(' ').append(formatCoord(normY(curY)))
+          }
+          android.graphics.PathIterator.VERB_CONIC -> {
+            appendConicAsQuads(sb, pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], normX, normY)
+            curX = pts[4]
+            curY = pts[5]
+          }
+          android.graphics.PathIterator.VERB_CUBIC -> {
+            curX = pts[6]
+            curY = pts[7]
+            sb.append('C')
+              .append(formatCoord(normX(pts[2]))).append(' ').append(formatCoord(normY(pts[3]))).append(' ')
+              .append(formatCoord(normX(pts[4]))).append(' ').append(formatCoord(normY(pts[5]))).append(' ')
+              .append(formatCoord(normX(curX))).append(' ').append(formatCoord(normY(curY)))
+          }
+          android.graphics.PathIterator.VERB_CLOSE -> {
+            sb.append("Z ")
+          }
+          android.graphics.PathIterator.VERB_DONE -> break
+          else -> {
+            if (verb < 0) break
+          }
+        }
+      }
+      val outStr = sb.toString().trim()
+      return if (contourCount > 0 && outStr.isNotEmpty()) outStr else null
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val approx = path.approximate(0.08f)
+      if (approx.size >= 6) {
+        var contourCount = 0
+        var prevFrac = -1f
+        var prevX = Float.NaN
+        var prevY = Float.NaN
+        var startX = 0f
+        var startY = 0f
+        var i = 0
+        while (i + 2 < approx.size) {
+          val frac = approx[i]
+          val x = approx[i + 1]
+          val y = approx[i + 2]
+          val isMove =
+            i == 0 ||
+              (abs(frac - prevFrac) < 1e-6f && (abs(x - prevX) > 0.01f || abs(y - prevY) > 0.01f))
+          if (isMove) {
+            if (contourCount > 0) {
+              sb.append("Z ")
+            }
+            sb.append('M').append(formatCoord(normX(x))).append(' ').append(formatCoord(normY(y)))
+            startX = x
+            startY = y
+            contourCount++
+          } else {
+            sb.append('L').append(formatCoord(normX(x))).append(' ').append(formatCoord(normY(y)))
+          }
+          prevFrac = frac
+          prevX = x
+          prevY = y
+          i += 3
+        }
+        if (contourCount > 0) {
+          sb.append('Z')
+          val dist = abs(prevX - startX) + abs(prevY - startY)
+          if (dist >= 0f) return sb.toString().trim()
+        }
+      }
+    }
+
     val pm = PathMeasure(path, false)
-    val sb = StringBuilder()
     val pos = FloatArray(2)
     val tan = FloatArray(2)
     var contourCount = 0
-
     do {
       val len = pm.length
-      if (len < 0.5f) continue
-      val steps = (len / 2.2f).toInt().coerceIn(8, 120)
+      if (len < 0.2f) continue
+      val steps = (len / 0.5f).toInt().coerceIn(16, 800)
       for (i in 0..steps) {
         val d = len * (i.toFloat() / steps.toFloat())
         if (pm.getPosTan(d, pos, tan)) {
-          val nx = ((pos[0] - bounds.left) * sx).coerceIn(-50f, 1050f)
-          val ny = ((pos[1] - bounds.top) * sy).coerceIn(-50f, 1050f)
+          val nx = normX(pos[0])
+          val ny = normY(pos[1])
           if (i == 0) {
-            sb.append(String.format(Locale.US, "M%.1f %.1f", nx, ny))
+            sb.append('M').append(formatCoord(nx)).append(' ').append(formatCoord(ny))
           } else {
-            sb.append(String.format(Locale.US, "L%.1f %.1f", nx, ny))
+            sb.append('L').append(formatCoord(nx)).append(' ').append(formatCoord(ny))
           }
         }
       }
       sb.append("Z ")
       contourCount++
-    } while (pm.nextContour() && contourCount < 32)
+    } while (pm.nextContour())
 
     return if (contourCount > 0) sb.toString().trim() else null
   }

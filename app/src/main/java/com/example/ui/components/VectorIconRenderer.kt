@@ -78,8 +78,8 @@ object VectorIconPathCache {
     val key =
       TransformedPathKey(
         d = d,
-        sxQ = (effScaleX * 100f).roundToInt(),
-        syQ = (effScaleY * 100f).roundToInt(),
+        sxQ = (effScaleX * 1000f).roundToInt(),
+        syQ = (effScaleY * 1000f).roundToInt(),
         oxQ = (offX * 100f).roundToInt(),
         oyQ = (offY * 100f).roundToInt(),
         evenOdd = evenOdd,

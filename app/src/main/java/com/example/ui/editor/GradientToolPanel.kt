@@ -137,8 +137,10 @@ internal fun GradientToolPanel(
   onUpdateStopColor: (Int, String, Boolean) -> Unit,
   onUpdateStopOffset: (Int, Float, Boolean) -> Unit,
   onUpdateStopAlpha: (Int, Float, Boolean) -> Unit,
+  onUpdateAllStopsAlpha: (Float, Boolean) -> Unit = { _, _ -> },
   onUpdateStopMidpoint: (Int, Float, Boolean) -> Unit,
   onPickColor: () -> Unit,
+  isEyedropperActive: Boolean = false,
   onSetGradientTypeV2: (String) -> Unit,
   onBeginGesture: () -> Unit,
   onCommitGesture: () -> Unit,
@@ -209,6 +211,7 @@ internal fun GradientToolPanel(
           .clip(RoundedCornerShape(20.dp))
           .background(Brush.verticalGradient(listOf(GpBgTop, GpBgBottom)))
           .border(1.dp, GpBorder, RoundedCornerShape(20.dp))
+          .pointerInput(Unit) { detectTapGestures { /* Consume taps inside the panel */ } }
           .padding(12.dp)
           .testTag("gradient_tool_panel"),
     ) {
@@ -255,29 +258,6 @@ internal fun GradientToolPanel(
                 color = GpClearRed,
               )
             }
-          }
-          Box(
-            modifier =
-              Modifier
-                .minimumInteractiveComponentSize()
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xFFFBFAF7), Color(0xFFE7E5DF))))
-                .border(1.dp, GpBorder, RoundedCornerShape(10.dp))
-                .clickable {
-                  showPresetsList = false
-                  stopColorSheetIndex = null
-                  onClose()
-                }
-                .testTag("gradient_done_button"),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = "✕",
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-              color = GpTextColor,
-            )
           }
         }
       }
@@ -359,8 +339,15 @@ internal fun GradientToolPanel(
               .weight(1f)
               .height(46.dp)
               .clip(RoundedCornerShape(12.dp))
-              .background(Brush.verticalGradient(listOf(Color(0xFFFBFAF7), Color(0xFFE7E5DF))))
-              .border(1.dp, GpBorder, RoundedCornerShape(12.dp))
+              .background(
+                if (isEyedropperActive) Brush.verticalGradient(listOf(GpSegActiveTop, GpSegActiveBottom))
+                else Brush.verticalGradient(listOf(Color(0xFFFBFAF7), Color(0xFFE7E5DF)))
+              )
+              .border(
+                width = if (isEyedropperActive) 2.dp else 1.dp,
+                color = if (isEyedropperActive) GpActiveAmber else GpBorder,
+                shape = RoundedCornerShape(12.dp),
+              )
               .clickable {
                 showPresetsList = false
                 onPickColor()
@@ -374,6 +361,7 @@ internal fun GradientToolPanel(
             val sx = size.width / 24f
             val sy = size.height / 24f
             val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val iconColor = if (isEyedropperActive) GpSegActiveText else Color.Black
             val nib = Path().apply {
               moveTo(17f * sx, 3f * sy)
               lineTo(21f * sx, 7f * sy)
@@ -388,16 +376,16 @@ internal fun GradientToolPanel(
               lineTo(7f * sx, 20f * sy)
               lineTo(17f * sx, 10f * sy)
             }
-            drawPath(nib, Color.Black, style = stroke)
-            drawPath(body, Color.Black, style = stroke)
+            drawPath(nib, iconColor, style = stroke)
+            drawPath(body, iconColor, style = stroke)
           }
           Spacer(Modifier.width(6.dp))
           Text(
-            text = "Pick color",
+            text = if (isEyedropperActive) "Tap canvas…" else "Pick color",
             fontFamily = NeoEdSpaceMono,
             fontWeight = FontWeight.Bold,
             fontSize = 10.5.sp,
-            color = GpTextColor,
+            color = if (isEyedropperActive) GpSegActiveText else GpTextColor,
             maxLines = 1,
           )
         }
@@ -479,6 +467,65 @@ internal fun GradientToolPanel(
           stopColorSheetIndex = idx
         },
         density = density,
+      )
+
+      // Bottom Gradient Opacity slider
+      val avgOpacity =
+        remember(stops) {
+          if (stops.isEmpty()) 100f
+          else stops.map { it.alpha.coerceIn(0f, 100f) }.average().toFloat()
+        }
+      var sliderOpacity by remember(element.id) { mutableFloatStateOf(avgOpacity) }
+      var draggingOpacity by remember(element.id) { mutableStateOf(false) }
+      LaunchedEffect(avgOpacity, draggingOpacity) {
+        if (!draggingOpacity) {
+          sliderOpacity = avgOpacity
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "OPACITY",
+          fontFamily = NeoEdSpaceMono,
+          fontWeight = FontWeight.Bold,
+          fontSize = 10.sp,
+          letterSpacing = 0.8.sp,
+          color = GpHintColor,
+        )
+        Text(
+          text = "${sliderOpacity.roundToInt()}%",
+          fontFamily = NeoEdSpaceMono,
+          fontWeight = FontWeight.Bold,
+          fontSize = 11.sp,
+          color = GpTextColor,
+        )
+      }
+      Slider(
+        value = sliderOpacity,
+        onValueChange = { next ->
+          if (!draggingOpacity) {
+            draggingOpacity = true
+            onBeginGesture()
+          }
+          sliderOpacity = next
+          onUpdateAllStopsAlpha(next, false)
+        },
+        onValueChangeFinished = {
+          draggingOpacity = false
+          onUpdateAllStopsAlpha(sliderOpacity, true)
+          onCommitGesture()
+        },
+        valueRange = 0f..100f,
+        colors = SliderDefaults.colors(
+          thumbColor = GpOpacityAccent,
+          activeTrackColor = GpOpacityAccent,
+          inactiveTrackColor = GpSegTrack,
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("gradient_panel_opacity_slider"),
       )
     }
 

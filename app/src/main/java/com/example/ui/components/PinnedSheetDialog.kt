@@ -31,11 +31,23 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.delay
+
 /**
  * Fixed-height bottom-anchored dialog sheet that remains completely stationary when the software
  * keyboard opens or is dismissed via the down-arrow. Only internal scrollable content consumes
  * IME bottom insets so the outer panel never drops down or jumps.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PinnedSheetDialog(
   onDismissRequest: () -> Unit,
@@ -43,8 +55,28 @@ fun PinnedSheetDialog(
   containerColor: Color = MaterialTheme.colorScheme.surface,
   content: @Composable ColumnScope.() -> Unit,
 ) {
+  val isImeVisible = WindowInsets.isImeVisible
+  var imeRecentlyVisible by remember { mutableStateOf(false) }
+  LaunchedEffect(isImeVisible) {
+    if (isImeVisible) {
+      imeRecentlyVisible = true
+    } else if (imeRecentlyVisible) {
+      delay(350L)
+      imeRecentlyVisible = false
+    }
+  }
+  val focusManager = LocalFocusManager.current
+  val keyboardController = LocalSoftwareKeyboardController.current
+
   Dialog(
-    onDismissRequest = onDismissRequest,
+    onDismissRequest = {
+      if (isImeVisible || imeRecentlyVisible) {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+      } else {
+        onDismissRequest()
+      }
+    },
     properties =
       DialogProperties(
         usePlatformDefaultWidth = false,

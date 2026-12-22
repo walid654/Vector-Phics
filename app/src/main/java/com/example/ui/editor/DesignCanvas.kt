@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,15 +23,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -57,6 +63,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.RotateRight
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -113,10 +120,23 @@ import com.example.export.ArtboardExportEngine
 import com.example.ui.components.PhotoshopBlendEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.BrushKind
@@ -135,6 +155,11 @@ import com.example.model.TextElement
 import com.example.model.TextMetricsHelper
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
+import com.example.model.StudioFonts
+import com.example.model.CanvasTextAlign
+import com.example.model.ElementEffect
+import com.example.model.TextPositionMode
+import com.example.model.TextVerticalAnchor
 import com.example.model.parseHexColor
 import com.example.ui.components.ArtboardElementsLayer
 import com.example.ui.theme.ElectricIndigo
@@ -149,6 +174,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -262,11 +288,13 @@ fun DesignCanvasWorkspace(
   onUpdateGradientLive: (String, List<GradientStop>, List<Float>, String, List<GradientPoint>?) -> Unit = { _, _, _, _, _ -> },
   onAddGradientStopOnLine: (Float) -> Unit = {},
   onAddFreeformPointOnShape: (Float, Float) -> Unit = { _, _ -> },
+  onExitGradientTool: () -> Unit = {},
   onOpenComment: () -> Unit,
   onDuplicateSelected: () -> Unit,
   onDeleteSelected: () -> Unit,
   onToggleGroup: () -> Unit,
   onToggleLock: () -> Unit,
+  onToggleMultiSelect: () -> Unit = {},
   onOpenMoreSheet: () -> Unit,
   canPaste: Boolean = false,
   isQuickFlowEnabled: Boolean = true,
@@ -285,6 +313,10 @@ fun DesignCanvasWorkspace(
   onSwitchPage: (String) -> Unit = {},
   onDeletePage: (String) -> Unit = {},
   onOpenResizeArtboard: () -> Unit = {},
+  editingTextElementId: String? = null,
+  onInlineTextChange: (String, String) -> Unit = { _, _ -> },
+  onInlineTextSelectionChange: (String?, Int, Int) -> Unit = { _, _, _ -> },
+  onInlineTextDone: () -> Unit = {},
   topReserveDp: Float = 62f,
   bottomReserveDp: Float = 152f,
   modifier: Modifier = Modifier,
@@ -378,17 +410,36 @@ fun DesignCanvasWorkspace(
     val fitW = (viewportW - horizPadPx * 2f).coerceAtLeast(48f)
     val fitH = (viewportH - topSafePx - bottomSafePx).coerceAtLeast(64f)
 
+    val pageCount = design.pages.size.coerceAtLeast(1)
+    val gridCols = if (pageCount <= 1) 1 else 2
+    val gridRows = (pageCount + gridCols - 1) / gridCols
+    val artboardGapXDoc =
+      if (pageCount <= 1) 0f
+      else (min(design.widthPx, design.heightPx) * 0.08f).coerceIn(48f, 220f)
+    val artboardGapYDoc =
+      if (pageCount <= 1) 0f
+      else max(design.heightPx * 0.14f, min(design.widthPx, design.heightPx) * 0.10f).coerceIn(80f, 300f)
+    val totalLayoutW = gridCols * design.widthPx.toFloat() + (gridCols - 1) * artboardGapXDoc
+    val totalLayoutH = gridRows * design.heightPx.toFloat() + (gridRows - 1) * artboardGapYDoc
+    val labelTopAllowancePx = if (pageCount > 1) with(density) { 22.dp.toPx() } else 0f
+
     val baseScale =
       min(
-        fitW / design.widthPx.toFloat(),
-        fitH / design.heightPx.toFloat(),
+        fitW / totalLayoutW.coerceAtLeast(1f),
+        (fitH - labelTopAllowancePx).coerceAtLeast(64f) / totalLayoutH.coerceAtLeast(1f),
       )
     val effectiveScale = (baseScale * zoomScale).coerceAtLeast(0.02f)
     val artboardW = design.widthPx * effectiveScale
     val artboardH = design.heightPx * effectiveScale
-    val workCenterY = topSafePx + fitH / 2f
-    val artboardLeft = (viewportW - artboardW) / 2f + panOffset.x
-    val artboardTop = workCenterY - artboardH / 2f + panOffset.y
+    val workCenterY = topSafePx + labelTopAllowancePx * 0.5f + fitH / 2f
+    val gridLeft = (viewportW - totalLayoutW * effectiveScale) / 2f + panOffset.x
+    val gridTop = workCenterY - (totalLayoutH * effectiveScale) / 2f + panOffset.y
+    val activePageIndex =
+      design.pages.indexOfFirst { it.id == design.activePage.id }.coerceAtLeast(0)
+    val activeCol = activePageIndex % gridCols
+    val activeRow = activePageIndex / gridCols
+    val artboardLeft = gridLeft + activeCol * (design.widthPx + artboardGapXDoc) * effectiveScale
+    val artboardTop = gridTop + activeRow * (design.heightPx + artboardGapYDoc) * effectiveScale
     val artboardLeftPx = artboardLeft.roundToInt()
     val artboardTopPx = artboardTop.roundToInt()
 
@@ -402,6 +453,12 @@ fun DesignCanvasWorkspace(
     val latestEffectiveScale by rememberUpdatedState(effectiveScale)
     val latestArtLeft by rememberUpdatedState(artboardLeft)
     val latestArtTop by rememberUpdatedState(artboardTop)
+    val latestGridLeft by rememberUpdatedState(gridLeft)
+    val latestGridTop by rememberUpdatedState(gridTop)
+    val latestGridCols by rememberUpdatedState(gridCols)
+    val latestArtGapXDoc by rememberUpdatedState(artboardGapXDoc)
+    val latestArtGapYDoc by rememberUpdatedState(artboardGapYDoc)
+    val latestOnSwitchPage by rememberUpdatedState(onSwitchPage)
     val latestElements by rememberUpdatedState(design.activePage.elements)
     val latestSelectedIds by rememberUpdatedState(selectedIds)
     val latestToolMode by rememberUpdatedState(activeToolMode)
@@ -420,6 +477,8 @@ fun DesignCanvasWorkspace(
     val latestOnUpdateGradLive by rememberUpdatedState(onUpdateGradientLive)
     val latestOnAddGradStopOnLine by rememberUpdatedState(onAddGradientStopOnLine)
     val latestOnAddFreeformPoint by rememberUpdatedState(onAddFreeformPointOnShape)
+    val latestOnExitGradientTool by rememberUpdatedState(onExitGradientTool)
+    val latestOnInlineTextDone by rememberUpdatedState(onInlineTextDone)
 
     // Press-and-hold progressive ticking matching Adobe Illustrator's Twirl / Pucker / Bloat / Scallop / Crystallize / Wrinkle
     val isHoldLiquifyTool =
@@ -452,12 +511,21 @@ fun DesignCanvasWorkspace(
 
     fun clampPanOffset(targetScale: Float, rawPan: Offset, doc: DesignDocument): Offset {
       val eff = (latestBaseScale * targetScale).coerceAtLeast(0.02f)
-      val newArtW = doc.widthPx * eff
-      val newArtH = doc.heightPx * eff
+      val count = doc.pages.size.coerceAtLeast(1)
+      val cols = if (count <= 1) 1 else 2
+      val rows = (count + cols - 1) / cols
+      val gapX =
+        if (count <= 1) 0f
+        else (min(doc.widthPx, doc.heightPx) * 0.08f).coerceIn(48f, 220f)
+      val gapY =
+        if (count <= 1) 0f
+        else max(doc.heightPx * 0.14f, min(doc.widthPx, doc.heightPx) * 0.10f).coerceIn(80f, 300f)
+      val totalW = (cols * doc.widthPx.toFloat() + (cols - 1) * gapX) * eff
+      val totalH = (rows * doc.heightPx.toFloat() + (rows - 1) * gapY) * eff
       val clampFitW = (latestViewportW - horizPadPx * 2f).coerceAtLeast(48f)
       val clampFitH = (latestViewportH - topSafePx - bottomSafePx).coerceAtLeast(64f)
-      val maxPanX = ((newArtW - clampFitW) / 2f).coerceAtLeast(0f)
-      val maxPanY = ((newArtH - clampFitH) / 2f).coerceAtLeast(0f)
+      val maxPanX = totalW * 0.5f + clampFitW * 0.45f
+      val maxPanY = totalH * 0.5f + clampFitH * 0.45f
       return Offset(
         x = rawPan.x.coerceIn(-maxPanX, maxPanX),
         y = rawPan.y.coerceIn(-maxPanY, maxPanY),
@@ -663,7 +731,6 @@ fun DesignCanvasWorkspace(
                       )
                     val targetEl =
                       hitEl?.takeIf { !it.isLocked && isGradientCapableElement(it) }
-                        ?: gradSel
                     if (targetEl != null) {
                       if (targetEl.id !in latestSelectedIds) {
                         onSelectElement(targetEl.id, false)
@@ -1172,7 +1239,9 @@ fun DesignCanvasWorkspace(
                   val centroid = event.calculateCentroid(useCurrent = false)
                   if (zoomChange != 1f || panChange != Offset.Zero) {
                     val oldScale = activeZoom
-                    val newScale = (oldScale * zoomChange).coerceIn(0.15f, 16.0f)
+                    val boostedZoom =
+                      if (zoomChange != 1f) zoomChange.toDouble().pow(1.18).toFloat() else 1f
+                    val newScale = (oldScale * boostedZoom).coerceIn(0.15f, 20.0f)
                     val factor = newScale / oldScale
                     val viewCenter = Offset(latestViewportW / 2f, latestWorkCenterY)
                     val anchoredPan =
@@ -1798,7 +1867,14 @@ fun DesignCanvasWorkspace(
               }
               // Gesture finished cleanly
               when (gestureKind) {
-                WorkspaceGestureKind.GRADIENT_NEW_LINE,
+                WorkspaceGestureKind.GRADIENT_NEW_LINE -> {
+                  if (gestureBegan) {
+                    onCommitGesture()
+                  } else if (!isMultiTouch && totalMoved <= touchSlopPx) {
+                    // Tapping outside the gradient bar/handles without dragging closes the bar and activates Selection tool
+                    latestOnExitGradientTool()
+                  }
+                }
                 WorkspaceGestureKind.GRADIENT_DRAG_STOP,
                 WorkspaceGestureKind.GRADIENT_DRAG_MIDPOINT,
                 WorkspaceGestureKind.GRADIENT_DRAG_FREE_POINT -> {
@@ -1944,11 +2020,39 @@ fun DesignCanvasWorkspace(
                     lastTapTime = 0L
                     lastTapTargetId = null
                   } else if (hitOnDown != null) {
+                    if (latestToolMode == StudioToolMode.GRADIENT_TOOL) {
+                      latestOnExitGradientTool()
+                    }
                     onSelectElement(hitOnDown.id, false)
                     lastTapTime = upTime
                     lastTapTargetId = hitOnDown.id
                   } else if (latestToolMode != StudioToolMode.HAND_PAN) {
-                    onClearSelection()
+                    val tappedOtherPage =
+                      if (latestDesign.pages.size > 1) {
+                        val curScale = latestEffectiveScale
+                        val gLeft = latestGridLeft
+                        val gTop = latestGridTop
+                        val gCols = latestGridCols
+                        val gapX = latestArtGapXDoc
+                        val gapY = latestArtGapYDoc
+                        val pageW = latestDesign.widthPx * curScale
+                        val pageH = latestDesign.heightPx * curScale
+                        latestDesign.pages.withIndex().firstOrNull { (idx, page) ->
+                          if (page.id == latestDesign.activePage.id) return@firstOrNull false
+                          val col = idx % gCols
+                          val row = idx / gCols
+                          val pLeft = gLeft + col * (latestDesign.widthPx + gapX) * curScale
+                          val pTop = gTop + row * (latestDesign.heightPx + gapY) * curScale
+                          downPos.x in pLeft..(pLeft + pageW) && downPos.y in pTop..(pTop + pageH)
+                        }?.value
+                      } else {
+                        null
+                      }
+                    if (tappedOtherPage != null) {
+                      latestOnSwitchPage(tappedOtherPage.id)
+                    } else {
+                      onClearSelection()
+                    }
                     lastTapTime = 0L
                     lastTapTargetId = null
                   }
@@ -1974,11 +2078,54 @@ fun DesignCanvasWorkspace(
         }
       }
 
-      // 2. Artboard Page Surface (fixed baseScale layout + GPU pan/zoom transform)
+      // 2. Artboard Page Surfaces (fixed baseScale layout + GPU pan/zoom transform)
       val baseArtWdp =
         with(density) { (design.widthPx * baseScale).roundToInt().coerceAtLeast(1).toDp() }
       val baseArtHdp =
         with(density) { (design.heightPx * baseScale).roundToInt().coerceAtLeast(1).toDp() }
+
+      // Render inactive artboards in the 2-column grid behind the active artboard
+      if (design.pages.size > 1) {
+        design.pages.forEachIndexed { idx, page ->
+          if (page.id != design.activePage.id) {
+            val col = idx % gridCols
+            val row = idx / gridCols
+            val pLeft = gridLeft + col * (design.widthPx + artboardGapXDoc) * effectiveScale
+            val pTop = gridTop + row * (design.heightPx + artboardGapYDoc) * effectiveScale
+            Box(
+              modifier =
+                Modifier.wrapContentSize(align = Alignment.TopStart, unbounded = true)
+                  .size(width = baseArtWdp, height = baseArtHdp)
+                  .graphicsLayer {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    translationX = pLeft
+                    translationY = pTop
+                    scaleX = zoomScale
+                    scaleY = zoomScale
+                  }
+                  .softDiffusedShadow(
+                    offsetY = 6.dp,
+                    blurRadius = 16.dp,
+                    cornerRadius = 0.dp,
+                    color = Color(0xFF3C3426),
+                    peakAlpha = 0.16f,
+                    layers = 12,
+                  )
+                  .background(parseHexColor(page.backgroundColorHex, Color.White))
+                  .border(1.dp, Color(0xFFC8C4BA))
+                  .testTag("artboard_page_surface_$idx")
+            ) {
+              ArtboardElementsLayer(
+                elements = page.elements,
+                scale = baseScale,
+                isInteracting = isCanvasInteracting,
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
+          }
+        }
+      }
+
       val artboardLayerMod =
         if (hasBlendModes) {
           Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -2007,7 +2154,10 @@ fun DesignCanvasWorkspace(
             )
             .then(artboardLayerMod)
             .background(parseHexColor(design.activePage.backgroundColorHex, Color.White))
-            .border(1.dp, Color(0xFFC8C4BA))
+            .border(
+              width = if (design.pages.size > 1) 2.dp else 1.dp,
+              color = if (design.pages.size > 1) SoftAmberBottom else Color(0xFFC8C4BA),
+            )
             .testTag("artboard_page_surface")
       ) {
         val hasCustomBlendModes =
@@ -2016,7 +2166,7 @@ fun DesignCanvasWorkspace(
               it.isVisible && PhotoshopBlendEngine.isCustomPhotoshopMode(it.blendMode)
             }
           }
-        if (hasCustomBlendModes && !isCanvasInteracting) {
+        if (hasCustomBlendModes && !isCanvasInteracting && editingTextElementId == null) {
           val context = LocalContext.current
           val psPreviewBitmap by
             produceState<androidx.compose.ui.graphics.ImageBitmap?>(
@@ -2054,6 +2204,7 @@ fun DesignCanvasWorkspace(
               elements = design.activePage.elements,
               scale = baseScale,
               isInteracting = isCanvasInteracting,
+              hiddenElementId = editingTextElementId,
               modifier = Modifier.fillMaxSize(),
             )
           }
@@ -2062,6 +2213,7 @@ fun DesignCanvasWorkspace(
             elements = design.activePage.elements,
             scale = baseScale,
             isInteracting = isCanvasInteracting,
+            hiddenElementId = editingTextElementId,
             modifier = Modifier.fillMaxSize(),
           )
         }
@@ -2200,6 +2352,7 @@ fun DesignCanvasWorkspace(
 
       // 4. Selection Outlines, Visual 8 Handles, Rotate + Move Knobs, and Direct Vector Node Overlay
       if (selectedList.isNotEmpty() &&
+        editingTextElementId == null &&
         activeBrush == null &&
         !isEraserActive &&
         activeToolMode != StudioToolMode.PEN &&
@@ -2496,11 +2649,48 @@ fun DesignCanvasWorkspace(
       }
     }
 
+    // Non-scaled crisp Artboard labels for multi-artboard projects (tap to switch active artboard)
+    if (design.pages.size > 1 && editingTextElementId == null) {
+      val labelOffsetY = with(density) { 22.dp.toPx() }
+      design.pages.forEachIndexed { idx, page ->
+        val col = idx % gridCols
+        val row = idx / gridCols
+        val pLeft = gridLeft + col * (design.widthPx + artboardGapXDoc) * effectiveScale
+        val pTop = gridTop + row * (design.heightPx + artboardGapYDoc) * effectiveScale
+        val isActivePage = page.id == design.activePage.id
+        val labelText = page.name.ifBlank { "Artboard ${idx + 1}" }
+        Box(
+          modifier =
+            Modifier.offset {
+              IntOffset(pLeft.roundToInt(), (pTop - labelOffsetY).roundToInt())
+            }
+              .clip(RoundedCornerShape(6.dp))
+              .background(if (isActivePage) SoftAmberTop.copy(alpha = 0.92f) else Color.Transparent)
+              .clickable { onSwitchPage(page.id) }
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+              .testTag("artboard_label_$idx"),
+        ) {
+          Text(
+            text = labelText,
+            style =
+              MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                fontWeight = if (isActivePage) FontWeight.SemiBold else FontWeight.Medium,
+              ),
+            color = if (isActivePage) SoftActiveDark else Color(0xFF6B655B),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+
     val selectedListOverlay = selectedList
 
     // Sibling Overlay for Floating Action Pill + Live HUD Badge
     // Kept OUTSIDE the canvas pointerInput so tapping Edit/Duplicate/Delete/More is instant & race-free!
     if (selectedListOverlay.isNotEmpty() &&
+      editingTextElementId == null &&
       activeBrush == null &&
       !isEraserActive &&
       activeToolMode != StudioToolMode.PEN &&
@@ -2524,8 +2714,17 @@ fun DesignCanvasWorkspace(
           (viewportW - pillWidthEst - with(density) { 10.dp.toPx() }).coerceAtLeast(12f),
         )
 
+      var showFloatingMoreMenu by remember(selectedIds) { mutableStateOf(false) }
+      var frozenPillPos by remember(selectedIds) { mutableStateOf<Offset?>(null) }
+      val effectivePillPos =
+        if (showFloatingMoreMenu && frozenPillPos != null) frozenPillPos!!
+        else Offset(pillX, pillY)
+
       Box(
-        modifier = Modifier.offset { IntOffset(pillX.roundToInt(), pillY.roundToInt()) },
+        modifier =
+          Modifier.offset {
+            IntOffset(effectivePillPos.x.roundToInt(), effectivePillPos.y.roundToInt())
+          },
         contentAlignment = Alignment.Center,
       ) {
         Surface(
@@ -2660,8 +2859,9 @@ fun DesignCanvasWorkspace(
                 modifier = Modifier.size(19.dp),
               )
             }
-            var showFloatingMoreMenu by remember(selectedIds) { mutableStateOf(false) }
             var showAlignSubmenu by remember(showFloatingMoreMenu) { mutableStateOf(false) }
+            var lastTappedHAlign by remember(showFloatingMoreMenu, showAlignSubmenu) { mutableStateOf<AlignmentAction?>(null) }
+            var lastTappedVAlign by remember(showFloatingMoreMenu, showAlignSubmenu) { mutableStateOf<AlignmentAction?>(null) }
             val selectedShapesOverlay = selectedListOverlay.filterIsInstance<ShapeElement>()
             val isShapeSelected = selectedShapesOverlay.isNotEmpty()
             val isFrameSelected = isShapeSelected && selectedShapesOverlay.all { it.isFrame }
@@ -2672,7 +2872,15 @@ fun DesignCanvasWorkspace(
                   .size(32.dp)
                   .clip(CircleShape)
                   .background(if (showFloatingMoreMenu) Color(0xFFE5E7EB) else Color.Transparent)
-                  .clickable { showFloatingMoreMenu = !showFloatingMoreMenu }
+                  .clickable {
+                    if (showFloatingMoreMenu) {
+                      showFloatingMoreMenu = false
+                      frozenPillPos = null
+                    } else {
+                      frozenPillPos = Offset(pillX, pillY)
+                      showFloatingMoreMenu = true
+                    }
+                  }
                   .testTag("floating_pill_more"),
               contentAlignment = Alignment.Center,
             ) {
@@ -2685,14 +2893,17 @@ fun DesignCanvasWorkspace(
 
               DropdownMenu(
                 expanded = showFloatingMoreMenu,
-                onDismissRequest = { showFloatingMoreMenu = false },
+                onDismissRequest = {
+                  showFloatingMoreMenu = false
+                  frozenPillPos = null
+                },
                 offset = DpOffset(x = 0.dp, y = 8.dp),
                 shape = RoundedCornerShape(16.dp),
                 containerColor = Color.White,
                 shadowElevation = 10.dp,
                 tonalElevation = 0.dp,
                 border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                modifier = Modifier.width(268.dp).testTag("floating_more_dropdown"),
+                modifier = Modifier.width(288.dp).testTag("floating_more_dropdown"),
               ) {
                 FloatingMoreMenuRow(
                   icon = Icons.Outlined.ContentCopy,
@@ -2701,6 +2912,7 @@ fun DesignCanvasWorkspace(
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
+                    frozenPillPos = null
                     onCopySelected()
                   },
                 )
@@ -2712,6 +2924,7 @@ fun DesignCanvasWorkspace(
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
+                    frozenPillPos = null
                     onPasteClipboard()
                   },
                 )
@@ -2722,6 +2935,7 @@ fun DesignCanvasWorkspace(
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
+                    frozenPillPos = null
                     onDuplicateSelected()
                   },
                 )
@@ -2732,7 +2946,18 @@ fun DesignCanvasWorkspace(
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
+                    frozenPillPos = null
                     onDeleteSelected()
+                  },
+                )
+                FloatingMoreMenuRow(
+                  icon = Icons.Rounded.SelectAll,
+                  label = if (multiSelectMode) "Select multiple (Active)" else "Select multiple",
+                  textColor = if (multiSelectMode) IndigoDeep else studioPalette.textPrimary,
+                  onClick = {
+                    showFloatingMoreMenu = false
+                    frozenPillPos = null
+                    onToggleMultiSelect()
                   },
                 )
 
@@ -2744,6 +2969,7 @@ fun DesignCanvasWorkspace(
                 Row(
                   modifier =
                     Modifier.fillMaxWidth()
+                      .heightIn(min = 48.dp)
                       .clickable { showAlignSubmenu = !showAlignSubmenu }
                       .padding(horizontal = 14.dp, vertical = 9.dp)
                       .testTag("floating_more_align_to_page"),
@@ -2771,38 +2997,83 @@ fun DesignCanvasWorkspace(
                 }
 
                 AnimatedVisibility(visible = showAlignSubmenu) {
-                  Row(
+                  val alignRows =
+                    listOf(
+                      listOf(
+                        AlignmentAction.LEFT to "Left",
+                        AlignmentAction.CENTER_H to "Center",
+                        AlignmentAction.RIGHT to "Right",
+                      ),
+                      listOf(
+                        AlignmentAction.TOP to "Top",
+                        AlignmentAction.MIDDLE_V to "Middle",
+                        AlignmentAction.BOTTOM to "Bottom",
+                      ),
+                    )
+                  Column(
                     modifier =
                       Modifier.fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                   ) {
-                    listOf(
-                      AlignmentAction.LEFT to "Left",
-                      AlignmentAction.CENTER_H to "Center",
-                      AlignmentAction.RIGHT to "Right",
-                      AlignmentAction.TOP to "Top",
-                      AlignmentAction.MIDDLE_V to "Middle",
-                      AlignmentAction.BOTTOM to "Bottom",
-                    ).forEach { (action, label) ->
-                      Surface(
-                        onClick = {
-                          onAlignSelected(action)
-                          showFloatingMoreMenu = false
-                        },
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFF3F4F6),
-                        modifier = Modifier.weight(1f),
+                    alignRows.forEach { rowItems ->
+                      Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                       ) {
-                        Box(
-                          modifier = Modifier.padding(vertical = 8.dp),
-                          contentAlignment = Alignment.Center,
-                        ) {
-                          FloatingAlignPageIcon(
-                            action = action,
-                            tint = studioPalette.textPrimary,
-                            modifier = Modifier.size(16.dp),
-                          )
+                        rowItems.forEach { (action, label) ->
+                          val active =
+                            when (action) {
+                              AlignmentAction.LEFT,
+                              AlignmentAction.CENTER_H,
+                              AlignmentAction.RIGHT -> lastTappedHAlign == action
+                              AlignmentAction.TOP,
+                              AlignmentAction.MIDDLE_V,
+                              AlignmentAction.BOTTOM -> lastTappedVAlign == action
+                            }
+                          Surface(
+                            onClick = {
+                              when (action) {
+                                AlignmentAction.LEFT,
+                                AlignmentAction.CENTER_H,
+                                AlignmentAction.RIGHT -> lastTappedHAlign = action
+                                AlignmentAction.TOP,
+                                AlignmentAction.MIDDLE_V,
+                                AlignmentAction.BOTTOM -> lastTappedVAlign = action
+                              }
+                              onAlignSelected(action)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) SoftAmberTop else Color.Transparent,
+                            border = null,
+                            modifier =
+                              Modifier.weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("floating_more_align_${label.lowercase()}"),
+                          ) {
+                            Row(
+                              modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                              verticalAlignment = Alignment.CenterVertically,
+                              horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            ) {
+                              FloatingAlignPageIcon(
+                                action = action,
+                                tint = if (active) SoftActiveDark else studioPalette.textPrimary,
+                                modifier = Modifier.size(15.dp),
+                              )
+                              Text(
+                                text = label,
+                                style =
+                                  MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                  ),
+                                color = if (active) SoftActiveDark else studioPalette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                              )
+                            }
+                          }
                         }
                       }
                     }
@@ -2821,6 +3092,7 @@ fun DesignCanvasWorkspace(
                     textColor = studioPalette.textPrimary,
                     onClick = {
                       showFloatingMoreMenu = false
+                      frozenPillPos = null
                       onChangeToFrame()
                     },
                   )
@@ -2837,6 +3109,7 @@ fun DesignCanvasWorkspace(
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
+                    frozenPillPos = null
                     onToggleGroup()
                   },
                 )
@@ -2847,6 +3120,7 @@ fun DesignCanvasWorkspace(
                   textColor = studioPalette.textPrimary,
                   onClick = {
                     showFloatingMoreMenu = false
+                    frozenPillPos = null
                     onToggleLock()
                   },
                 )
@@ -3201,6 +3475,30 @@ fun DesignCanvasWorkspace(
       }
     }
 
+    val editingTextEl =
+      editingTextElementId?.let { editId ->
+        design.activePage.elements.firstOrNull { it.id == editId } as? TextElement
+      }
+    if (editingTextEl != null) {
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .pointerInput(editingTextEl.id) {
+              detectTapGestures { latestOnInlineTextDone() }
+            }
+            .testTag("inline_canvas_text_backdrop")
+      )
+      InlineCanvasTextOverlay(
+        element = editingTextEl,
+        artboardLeft = artboardLeft,
+        artboardTop = artboardTop,
+        effectiveScale = effectiveScale,
+        viewportWidthPx = viewportW,
+        onTextChange = { updated -> onInlineTextChange(editingTextEl.id, updated) },
+        onSelectionChange = { s, e -> onInlineTextSelectionChange(editingTextEl.id, s, e) },
+      )
+    }
+
     val hudText = liveResizeBadge ?: rotatingAngleBadge?.let { "$it°" }
     hudText?.let { text ->
       Surface(
@@ -3216,6 +3514,251 @@ fun DesignCanvasWorkspace(
           modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun InlineCanvasTextOverlay(
+  element: TextElement,
+  artboardLeft: Float,
+  artboardTop: Float,
+  effectiveScale: Float,
+  viewportWidthPx: Float,
+  onTextChange: (String) -> Unit,
+  onSelectionChange: (Int, Int) -> Unit = { _, _ -> },
+) {
+  val context = LocalContext.current
+  val density = LocalDensity.current
+  val focusRequester = remember(element.id) { FocusRequester() }
+  val keyboardController = LocalSoftwareKeyboardController.current
+
+  var textFieldValue by remember(element.id) {
+    mutableStateOf(
+      TextFieldValue(
+        text = element.text,
+        selection = TextRange(element.text.length),
+      )
+    )
+  }
+
+  // Sync external updates (such as Undo/Redo) without disturbing active IME composing spans (critical for Bangla).
+  LaunchedEffect(element.text) {
+    if (element.text != textFieldValue.text) {
+      textFieldValue =
+        TextFieldValue(
+          text = element.text,
+          selection = TextRange(element.text.length),
+        )
+    }
+  }
+
+  LaunchedEffect(element.id) {
+    delay(40L)
+    runCatching { focusRequester.requestFocus() }
+    keyboardController?.show()
+  }
+
+  val spanSizeVisualTransformation =
+    remember(element.fontSizeSpans, element.fontSizeSp, effectiveScale, density, element.textPosition) {
+      val posScaleLocal = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
+      val spans = element.fontSizeSpans
+      if (spans.isEmpty()) {
+        androidx.compose.ui.text.input.VisualTransformation.None
+      } else {
+        androidx.compose.ui.text.input.VisualTransformation { text ->
+          val annotated =
+            androidx.compose.ui.text.buildAnnotatedString {
+              append(text.text)
+              for (sp in spans) {
+                val s = sp.start.coerceIn(0, text.text.length)
+                val e = sp.end.coerceIn(0, text.text.length)
+                if (e > s) {
+                  val px = (sp.fontSizeSp * effectiveScale * posScaleLocal).coerceAtLeast(10f)
+                  val spUnit = with(density) { px.toSp() }
+                  addStyle(androidx.compose.ui.text.SpanStyle(fontSize = spUnit), s, e)
+                }
+              }
+            }
+          androidx.compose.ui.text.input.TransformedText(
+            annotated,
+            androidx.compose.ui.text.input.OffsetMapping.Identity,
+          )
+        }
+      }
+    }
+
+  val resolvedFamily = remember(context, element.fontFamilyKey) {
+    StudioFonts.resolveComposeFontFamily(context, element.fontFamilyKey)
+  }
+  val hasBangla = remember(element.text) {
+    element.text.any { ch -> ch in '\u0980'..'\u09FF' }
+  }
+  val posScale = if (element.textPosition == TextPositionMode.NORMAL) 1f else 0.70f
+  val fontSizeSp = with(density) { (element.fontSizeSp * effectiveScale * posScale).coerceAtLeast(10f).toSp() }
+  val isSingleLinePoint = !element.isTextBox && element.backgroundColorHex.isNullOrBlank() && !element.text.contains('\n')
+  val lineHeightSp =
+    if (isSingleLinePoint) TextUnit.Unspecified
+    else with(density) { (element.fontSizeSp * element.lineHeightMultiplier * effectiveScale).coerceAtLeast(12f).toSp() }
+  val letterSpacingSp =
+    if (hasBangla || abs(element.letterSpacingEm) < 0.001f) TextUnit.Unspecified
+    else with(density) { (element.fontSizeSp * element.letterSpacingEm * effectiveScale).toSp() }
+
+  val textDecoration =
+    when {
+      element.isUnderline && element.isStrikethrough ->
+        TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough))
+      element.isUnderline -> TextDecoration.Underline
+      element.isStrikethrough -> TextDecoration.LineThrough
+      else -> TextDecoration.None
+    }
+  val align =
+    when (element.textAlign) {
+      CanvasTextAlign.LEFT -> TextAlign.Start
+      CanvasTextAlign.CENTER -> TextAlign.Center
+      CanvasTextAlign.RIGHT -> TextAlign.End
+      CanvasTextAlign.JUSTIFY -> TextAlign.Justify
+    }
+  val baselineShift =
+    when (element.textPosition) {
+      TextPositionMode.SUPERSCRIPT -> BaselineShift.Superscript
+      TextPositionMode.SUBSCRIPT -> BaselineShift.Subscript
+      TextPositionMode.NORMAL -> BaselineShift.None
+    }
+  val textColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
+  val cursorColor = Color(0xFF4F46E5)
+
+  val textStyle =
+    TextStyle(
+      fontFamily = resolvedFamily,
+      fontSize = fontSizeSp,
+      fontWeight = if (element.isBold) FontWeight.Bold else FontWeight.Normal,
+      fontStyle = if (element.isItalic) FontStyle.Italic else FontStyle.Normal,
+      textDecoration = textDecoration,
+      textAlign = align,
+      lineHeight = lineHeightSp,
+      letterSpacing = letterSpacingSp,
+      baselineShift = baselineShift,
+      color = textColor,
+      platformStyle = PlatformTextStyle(includeFontPadding = false),
+    )
+
+  val autoBgColor =
+    when {
+      !element.backgroundColorHex.isNullOrBlank() -> parseHexColor(element.backgroundColorHex, Color.Transparent)
+      element.effect == ElementEffect.BACKGROUND -> Color(0xFFEEF2FF)
+      else -> null
+    }
+  val bgCorner = (element.backgroundCornerRadiusDp * effectiveScale).coerceAtLeast(0f).dp
+  val padH = if (autoBgColor != null) (12f * effectiveScale).coerceAtLeast(4f).dp else 4.dp
+  val padV = if (autoBgColor != null) (6f * effectiveScale).coerceAtLeast(2f).dp else 2.dp
+
+  val boxLeftPx = artboardLeft + element.x * effectiveScale
+  val boxTopPx = artboardTop + element.y * effectiveScale
+  val boxWPx = (element.width * effectiveScale).coerceAtLeast(24f)
+  val boxHPx = (element.height * effectiveScale).coerceAtLeast(24f)
+  val minPointWidthDp = with(density) { (element.fontSizeSp * effectiveScale * 0.55f).coerceAtLeast(28f).toDp() }
+  val maxViewportWidthDp = with(density) { (viewportWidthPx - 24f).coerceAtLeast(120f).toDp() }
+  val boxWDp = with(density) { boxWPx.toDp() }
+  val boxHDp = with(density) { boxHPx.toDp() }
+
+  val centerAlign =
+    when (element.verticalAnchor) {
+      TextVerticalAnchor.TOP ->
+        when (element.textAlign) {
+          CanvasTextAlign.CENTER -> Alignment.TopCenter
+          CanvasTextAlign.RIGHT -> Alignment.TopEnd
+          else -> Alignment.TopStart
+        }
+      TextVerticalAnchor.MIDDLE ->
+        when (element.textAlign) {
+          CanvasTextAlign.CENTER -> Alignment.Center
+          CanvasTextAlign.RIGHT -> Alignment.CenterEnd
+          else -> Alignment.CenterStart
+        }
+      TextVerticalAnchor.BOTTOM ->
+        when (element.textAlign) {
+          CanvasTextAlign.CENTER -> Alignment.BottomCenter
+          CanvasTextAlign.RIGHT -> Alignment.BottomEnd
+          else -> Alignment.BottomStart
+        }
+    }
+
+  val borderColor = Color(0xFF64748B).copy(alpha = 0.72f)
+  val borderModifier =
+    if (autoBgColor != null) {
+      Modifier
+        .background(autoBgColor, RoundedCornerShape(bgCorner))
+        .border(1.dp, borderColor, RoundedCornerShape(bgCorner))
+    } else {
+      Modifier
+        .background(Color.White.copy(alpha = 0.04f))
+        .border(1.dp, borderColor)
+    }
+
+  Box(
+    modifier =
+      Modifier.offset { IntOffset(boxLeftPx.roundToInt(), boxTopPx.roundToInt()) }
+        .size(width = boxWDp, height = boxHDp)
+        .graphicsLayer {
+          rotationZ = element.rotationDeg
+          scaleX = if (element.flipX) -1f else 1f
+          scaleY = if (element.flipY) -1f else 1f
+          alpha = element.opacity
+        },
+    contentAlignment = centerAlign,
+  ) {
+    Box(
+      modifier =
+        Modifier
+          .wrapContentSize(align = centerAlign, unbounded = true)
+          .then(
+            if (element.isTextBox) {
+              Modifier.size(width = boxWDp, height = boxHDp)
+            } else {
+              Modifier
+                .widthIn(min = maxOf(boxWDp, minPointWidthDp), max = maxViewportWidthDp)
+                .wrapContentHeight(unbounded = true)
+            }
+          )
+          .then(borderModifier)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {
+              runCatching { focusRequester.requestFocus() }
+              keyboardController?.show()
+            },
+          )
+          .padding(horizontal = padH, vertical = padV)
+          .testTag("inline_canvas_text_box"),
+      contentAlignment = centerAlign,
+    ) {
+      BasicTextField(
+        value = textFieldValue,
+        onValueChange = { next ->
+          val selChanged = next.selection != textFieldValue.selection
+          textFieldValue = next
+          if (selChanged) {
+            onSelectionChange(next.selection.start, next.selection.end)
+          }
+          if (next.text != element.text) {
+            onTextChange(next.text)
+          }
+        },
+        textStyle = textStyle,
+        visualTransformation = spanSizeVisualTransformation,
+        cursorBrush = SolidColor(cursorColor),
+        singleLine = false,
+        modifier =
+          Modifier
+            .then(
+              if (element.isTextBox) Modifier.fillMaxWidth()
+              else Modifier.widthIn(min = minPointWidthDp)
+            )
+            .focusRequester(focusRequester)
+            .testTag("inline_text_input"),
+      )
     }
   }
 }

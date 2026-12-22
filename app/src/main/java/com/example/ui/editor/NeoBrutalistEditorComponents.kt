@@ -331,7 +331,7 @@ internal enum class EditorTopMenu(val label: String, val items: List<EditorMenuI
     listOf(
       EditorMenuItem("Undo"),
       EditorMenuItem("Redo"),
-      EditorMenuItem("Artboard setting"),
+      EditorMenuItem("Edit artboard"),
       EditorMenuItem("Copy"),
       EditorMenuItem("Paste"),
       EditorMenuItem("Duplicate"),
@@ -773,36 +773,6 @@ internal fun NeoEditorBottomToolStrip(
       onDismiss = { onChangeToolFlyout(null) },
     )
 
-    // Optional Fill swatch strip above scrollable tool bar
-    if (activeToolFlyout == null && activeToolMode == StudioToolMode.FILL_TOOL) {
-      Row(
-        modifier =
-          Modifier.fillMaxWidth()
-            .softRaisedCard(cornerRadius = 18.dp, shadowOffsetY = 6.dp)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        StudioSwatchHexes.take(10).forEach { hex ->
-          val sel = hex.equals(uiState.brushColorHex, ignoreCase = true)
-          Box(
-            modifier =
-              Modifier.minimumInteractiveComponentSize()
-                .size(26.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(parseHexColor(hex))
-                .border(
-                  width = if (sel) 2.5.dp else 2.dp,
-                  color = if (sel) RetroFocusAmber else RetroSwatchBorder,
-                  shape = RoundedCornerShape(6.dp),
-                )
-                .clickable { onSetBrushColor(hex) },
-          )
-        }
-      }
-    }
-
     // Horizontal scrollable Retro Theme pill container (.tools)
     LazyRow(
       modifier =
@@ -1014,30 +984,29 @@ internal fun NeoEditorFillStrokeWidget(
   val fillGradientHexes =
     when (primary) {
       is ShapeElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        com.example.model.GradientHelper.resolveStops(primary.fillColorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (com.example.model.GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       is VectorPathElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() ->
-            listOf(primary.fillColorHex ?: "#FFFFFF", primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        com.example.model.GradientHelper.resolveStops(primary.fillColorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (com.example.model.GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       is TextElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.colorHex, primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        com.example.model.GradientHelper.resolveStops(primary.colorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (com.example.model.GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       is VectorIconElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        com.example.model.GradientHelper.resolveStops(primary.fillColorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (com.example.model.GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       else -> emptyList()
     }
   val hasGradient = fillGradientHexes.size >= 2
@@ -1118,12 +1087,11 @@ internal fun NeoEditorFillStrokeWidget(
             .size(37.dp)
             .zIndex(if (activeTargetStroke) 2f else 0f)
             .retroAmberOutline(active = activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 2.5.dp)
-            .combinedClickable(
+            .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
               role = Role.Button,
-              onClick = { onSelectTargetStroke(true) },
-              onDoubleClick = {
+              onClick = {
                 onSelectTargetStroke(true)
                 onOpenSolidColor(true)
               },
@@ -1186,12 +1154,11 @@ internal fun NeoEditorFillStrokeWidget(
               }
             }
             .border(width = 1.8.dp, color = darkBorder)
-            .combinedClickable(
+            .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
               role = Role.Button,
-              onClick = { onSelectTargetStroke(false) },
-              onDoubleClick = {
+              onClick = {
                 onSelectTargetStroke(false)
                 onOpenSolidColor(false)
               },

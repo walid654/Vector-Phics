@@ -82,6 +82,7 @@ import com.example.model.TextElement
 import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
 import androidx.compose.runtime.LaunchedEffect
+import com.example.model.GradientHelper
 import com.example.model.parseHexColor
 import com.example.ui.theme.GradientCategory
 import com.example.ui.theme.StudioGradientLibrary
@@ -146,30 +147,29 @@ fun ColorAndGradientSheet(
   val currentStops: List<String> =
     when (primary) {
       is ShapeElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        GradientHelper.resolveStops(primary.fillColorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       is VectorPathElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() ->
-            listOf(primary.fillColorHex ?: "#4F46E5", primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        GradientHelper.resolveStops(primary.fillColorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       is VectorIconElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.fillColorHex, primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        GradientHelper.resolveStops(primary.fillColorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       is TextElement ->
-        when {
-          primary.gradientStopsHex.size >= 2 -> primary.gradientStopsHex
-          !primary.gradientHexEnd.isNullOrBlank() -> listOf(primary.colorHex, primary.gradientHexEnd)
-          else -> emptyList()
-        }
+        GradientHelper.resolveStops(primary.colorHex, primary.gradientHexEnd, primary.gradientStopsHex, primary.gradientStops)
+          ?.map { it.colorHex }
+          ?: if (GradientHelper.isFreeType(primary.gradientType) && primary.gradientPoints.isNotEmpty()) {
+            primary.gradientPoints.map { it.colorHex }
+          } else emptyList()
       else -> emptyList()
     }
 

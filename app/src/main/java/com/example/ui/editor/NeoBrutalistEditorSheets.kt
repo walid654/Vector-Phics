@@ -454,6 +454,9 @@ internal fun NeoEditorDownloadBottomSheet(
     mutableStateOf(defaultFileName.ifBlank { "Custom Artboard" })
   }
   var quality by remember(visible) { mutableStateOf(ExportQualityOption.HIGH) }
+  var scaleMultiplier by remember(visible, artboardWidthPx, artboardHeightPx) {
+    mutableFloatStateOf(if (maxOf(artboardWidthPx, artboardHeightPx) <= 1400) 2f else 1f)
+  }
 
   NeoEditorSheetHost(
     visible = visible,
@@ -579,6 +582,46 @@ internal fun NeoEditorDownloadBottomSheet(
       }
     }
 
+    // Resolution / Scale chips (1x, 2x, 3x, 4x) for crisp HD exports
+    if (selectedFormat == ExportFormat.PNG || selectedFormat == ExportFormat.JPG || selectedFormat == ExportFormat.PDF) {
+      RetroSheetLabel("Resolution")
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        listOf(1f, 2f, 3f, 4f).forEach { mult ->
+          val isOn = scaleMultiplier == mult
+          NeoEdButton(
+            onClick = { scaleMultiplier = mult },
+            backgroundColor = if (isOn) RetroActiveBottom else RetroBtnTop,
+            cornerRadius = 10.dp,
+            shadowHeight = if (isOn) 0.dp else 2.dp,
+            prefersReducedMotion = prefersReducedMotion,
+            modifier = Modifier.weight(1f).testTag("neo_dl_scale_${mult.toInt()}x"),
+          ) {
+            Text(
+              text = "${mult.toInt()}X",
+              fontFamily = NeoEdSpaceMono,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              color = if (isOn) RetroActiveInk else RetroBtnInk,
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(vertical = 10.dp),
+            )
+          }
+        }
+      }
+      val outW = (artboardWidthPx * scaleMultiplier).roundToInt()
+      val outH = (artboardHeightPx * scaleMultiplier).roundToInt()
+      Text(
+        text = "$outW × $outH px · 300 DPI · ${quality.label} quality",
+        fontFamily = NeoEdSpaceMono,
+        fontSize = 10.sp,
+        color = RetroHeading,
+        modifier = Modifier.padding(top = 6.dp),
+      )
+    }
+
     Spacer(Modifier.height(16.dp))
 
     // Primary orange 3D CTA (.go)
@@ -587,7 +630,7 @@ internal fun NeoEditorDownloadBottomSheet(
         onDownload(
           selectedFormat,
           fileName.trim().ifBlank { "Custom Artboard" },
-          1f,
+          scaleMultiplier,
           quality,
           false,
           false,

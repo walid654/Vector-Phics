@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,13 +24,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,16 +41,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,8 +58,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -147,8 +153,18 @@ fun CustomArtboardBottomSheet(
   confirmButtonLabel: String = "Create Artboard",
   sheetTitle: String = "New Custom Artboard",
   darkTheme: Boolean = true,
+  showPresetsAndBackground: Boolean = true,
+  showArtboardCountControl: Boolean = false,
+  initialArtboardCount: Int = 1,
+  onArtboardCountConfirm: ((Int) -> Unit)? = null,
+  sheetHeightFraction: Float = 0.88f,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val focusManager = LocalFocusManager.current
+  val keyboardController = LocalSoftwareKeyboardController.current
+  val hideKeyboard: () -> Unit = {
+    focusManager.clearFocus()
+    keyboardController?.hide()
+  }
 
   var titleText by remember { mutableStateOf(initialTitle) }
   var selectedUnit by remember { mutableStateOf(ArtboardUnit.PX) }
@@ -156,6 +172,7 @@ fun CustomArtboardBottomSheet(
   var heightInput by remember { mutableStateOf(initialHeightPx.toString()) }
   var selectedPresetName by remember { mutableStateOf(initialPresetName) }
   var selectedBgHex by remember { mutableStateOf(initialBackgroundHex) }
+  var artboardCount by remember(initialArtboardCount) { mutableIntStateOf(initialArtboardCount.coerceIn(1, 20)) }
 
   val parsedWidthPx =
     remember(widthInput, selectedUnit) {
@@ -197,26 +214,31 @@ fun CustomArtboardBottomSheet(
       unfocusedLabelColor = secondaryText,
     )
 
-  ModalBottomSheet(
+  PinnedSheetDialog(
     onDismissRequest = onDismiss,
-    sheetState = sheetState,
+    heightFraction = sheetHeightFraction,
     containerColor = sheetBg,
   ) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .navigationBarsPadding()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 18.dp)
-          .padding(bottom = 24.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
+    // Subtle handle pill
+    Box(
+      modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp),
+      contentAlignment = Alignment.Center,
     ) {
-      // Header
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-      ) {
+      Box(
+        modifier =
+          Modifier.width(36.dp)
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(secondaryText.copy(alpha = 0.35f))
+      )
+    }
+
+    // Fixed Header
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -255,8 +277,18 @@ fun CustomArtboardBottomSheet(
         ) {
           Icon(Icons.Rounded.Close, contentDescription = "Close", tint = secondaryText)
         }
-      }
+    }
 
+    // Scrollable Body (consumes IME insets without dismissing or collapsing the outer panel)
+    Column(
+      modifier =
+        Modifier.weight(1f)
+          .fillMaxWidth()
+          .imePadding()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 18.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
       // Live Proportion Preview Card
       Surface(
         shape = RoundedCornerShape(16.dp),
@@ -316,6 +348,8 @@ fun CustomArtboardBottomSheet(
         onValueChange = { titleText = it },
         label = { Text("Artboard name") },
         singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { hideKeyboard() }),
         colors = fieldColors,
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().testTag("custom_artboard_title_input"),
@@ -381,7 +415,9 @@ fun CustomArtboardBottomSheet(
               keyboardType =
                 if (selectedUnit == ArtboardUnit.PX) KeyboardType.Number
                 else KeyboardType.Decimal,
+              imeAction = ImeAction.Done,
             ),
+          keyboardActions = KeyboardActions(onDone = { hideKeyboard() }),
           singleLine = true,
           colors = fieldColors,
           shape = RoundedCornerShape(14.dp),
@@ -420,7 +456,9 @@ fun CustomArtboardBottomSheet(
               keyboardType =
                 if (selectedUnit == ArtboardUnit.PX) KeyboardType.Number
                 else KeyboardType.Decimal,
+              imeAction = ImeAction.Done,
             ),
+          keyboardActions = KeyboardActions(onDone = { hideKeyboard() }),
           singleLine = true,
           colors = fieldColors,
           shape = RoundedCornerShape(14.dp),
@@ -428,105 +466,194 @@ fun CustomArtboardBottomSheet(
         )
       }
 
-      // Quick Presets Row
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = "Quick Presets",
-          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-          color = primaryText,
-        )
-        LazyRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          contentPadding = PaddingValues(vertical = 2.dp),
+      // Artboard Quantity Stepper (Edit Artboard)
+      if (showArtboardCountControl) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = cardBg,
+          border = BorderStroke(1.dp, borderColor),
+          modifier = Modifier.fillMaxWidth().testTag("edit_artboard_count_card"),
         ) {
-          items(TemplatesCatalog.presets, key = { it.id }) { preset: DesignPreset ->
-            val isSel =
-              parsedWidthPx == preset.widthPx &&
-                parsedHeightPx == preset.heightPx &&
-                selectedPresetName == preset.name
-            Surface(
-              onClick = {
-                selectedPresetName = preset.name
-                widthInput = selectedUnit.formatFromPixels(preset.widthPx)
-                heightInput = selectedUnit.formatFromPixels(preset.heightPx)
-                if (titleText == initialTitle || TemplatesCatalog.presets.any { it.name == titleText }) {
-                  titleText = preset.name
-                }
-              },
-              shape = RoundedCornerShape(12.dp),
-              color = if (isSel) accentColor.copy(alpha = 0.18f) else cardBg,
-              border = BorderStroke(if (isSel) 1.5.dp else 1.dp, if (isSel) accentColor else borderColor),
-              modifier = Modifier.height(52.dp).testTag("artboard_preset_${preset.id}"),
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = "Artboards",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = primaryText,
+              )
+              Text(
+                text = "Add or remove artboards (1–20)",
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryText,
+              )
+            }
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.Center,
+              Surface(
+                onClick = { if (artboardCount > 1) artboardCount -= 1 },
+                enabled = artboardCount > 1,
+                shape = RoundedCornerShape(12.dp),
+                color = if (artboardCount > 1) Color(0xFFFFF3DC) else cardBg,
+                border = BorderStroke(1.dp, if (artboardCount > 1) accentColor else borderColor),
+                modifier = Modifier.size(48.dp).testTag("edit_artboard_count_minus"),
               ) {
-                Text(
-                  text = preset.name,
-                  style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                  color = if (isSel) accentColor else primaryText,
-                  maxLines = 1,
-                )
-                Text(
-                  text = "${preset.widthPx} × ${preset.heightPx} px",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = secondaryText,
-                  maxLines = 1,
-                )
-              }
-            }
-          }
-        }
-      }
-
-      // Canvas Background Swatches
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          text = "Artboard Background",
-          style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-          color = primaryText,
-        )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          items(ArtboardBackdropSwatches) { hex ->
-            val isSel = selectedBgHex.equals(hex, ignoreCase = true)
-            val swatchColor = parseHexColor(hex, Color.White)
-            val checkTint =
-              if (hex.equals("#0F172A", true) || hex.equals("#1E1B4B", true) || hex.equals("#000000", true))
-                Color.White
-              else Color(0xFF0F172A)
-            Box(
-              modifier =
-                Modifier.minimumInteractiveComponentSize()
-                  .size(38.dp)
-                  .clip(CircleShape)
-                  .background(swatchColor)
-                  .border(
-                    width = if (isSel) 2.5.dp else 1.dp,
-                    color = if (isSel) accentColor else borderColor,
-                    shape = CircleShape,
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.Remove,
+                    contentDescription = "Decrease artboards",
+                    tint = if (artboardCount > 1) primaryText else secondaryText.copy(alpha = 0.45f),
+                    modifier = Modifier.size(20.dp),
                   )
-                  .clickable { selectedBgHex = hex },
-              contentAlignment = Alignment.Center,
-            ) {
-              if (isSel) {
-                Icon(
-                  imageVector = Icons.Rounded.Check,
-                  contentDescription = "Selected background $hex",
-                  tint = checkTint,
-                  modifier = Modifier.size(18.dp),
-                )
+                }
+              }
+              Text(
+                text = artboardCount.toString(),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = primaryText,
+                modifier = Modifier.padding(horizontal = 8.dp).testTag("edit_artboard_count_value"),
+              )
+              Surface(
+                onClick = { if (artboardCount < 20) artboardCount += 1 },
+                enabled = artboardCount < 20,
+                shape = RoundedCornerShape(12.dp),
+                color = if (artboardCount < 20) Color(0xFFFFF3DC) else cardBg,
+                border = BorderStroke(1.dp, if (artboardCount < 20) accentColor else borderColor),
+                modifier = Modifier.size(48.dp).testTag("edit_artboard_count_plus"),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "Increase artboards",
+                    tint = if (artboardCount < 20) primaryText else secondaryText.copy(alpha = 0.45f),
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
               }
             }
           }
         }
       }
 
-      // Actions
+      if (showPresetsAndBackground) {
+        // Quick Presets Row
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = "Quick Presets",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = primaryText,
+          )
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp),
+          ) {
+            items(TemplatesCatalog.presets, key = { it.id }) { preset: DesignPreset ->
+              val isSel =
+                parsedWidthPx == preset.widthPx &&
+                  parsedHeightPx == preset.heightPx &&
+                  selectedPresetName == preset.name
+              Surface(
+                onClick = {
+                  selectedPresetName = preset.name
+                  widthInput = selectedUnit.formatFromPixels(preset.widthPx)
+                  heightInput = selectedUnit.formatFromPixels(preset.heightPx)
+                  if (titleText == initialTitle || TemplatesCatalog.presets.any { it.name == titleText }) {
+                    titleText = preset.name
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSel) accentColor.copy(alpha = 0.18f) else cardBg,
+                border = BorderStroke(if (isSel) 1.5.dp else 1.dp, if (isSel) accentColor else borderColor),
+                modifier = Modifier.height(52.dp).testTag("artboard_preset_${preset.id}"),
+              ) {
+                Column(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                  verticalArrangement = Arrangement.Center,
+                ) {
+                  Text(
+                    text = preset.name,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = if (isSel) accentColor else primaryText,
+                    maxLines = 1,
+                  )
+                  Text(
+                    text = "${preset.widthPx} × ${preset.heightPx} px",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryText,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        // Canvas Background Swatches
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Artboard Background",
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = primaryText,
+          )
+          LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(ArtboardBackdropSwatches) { hex ->
+              val isSel = selectedBgHex.equals(hex, ignoreCase = true)
+              val swatchColor = parseHexColor(hex, Color.White)
+              val checkTint =
+                if (hex.equals("#0F172A", true) || hex.equals("#1E1B4B", true) || hex.equals("#000000", true))
+                  Color.White
+                else Color(0xFF0F172A)
+              Box(
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(swatchColor)
+                    .border(
+                      width = if (isSel) 2.5.dp else 1.dp,
+                      color = if (isSel) accentColor else borderColor,
+                      shape = CircleShape,
+                    )
+                    .clickable { selectedBgHex = hex },
+                contentAlignment = Alignment.Center,
+              ) {
+                if (isSel) {
+                  Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected background $hex",
+                    tint = checkTint,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(4.dp))
+    }
+
+    // Pinned Footer Actions (generous bottom lift so Save Settings never clips on mobile nav bars)
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .background(sheetBg)
+          .navigationBarsPadding()
+          .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 32.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
       Button(
         onClick = {
+          hideKeyboard()
           val w = (parsedWidthPx ?: initialWidthPx).coerceIn(50, 8000)
           val h = (parsedHeightPx ?: initialHeightPx).coerceIn(50, 8000)
+          onArtboardCountConfirm?.invoke(artboardCount)
           onCreate(
             titleText.trim().ifEmpty { "Custom Artboard" },
             selectedPresetName.ifBlank { "Custom" },
@@ -552,7 +679,10 @@ fun CustomArtboardBottomSheet(
 
       if (onImportPhoto != null) {
         OutlinedButton(
-          onClick = onImportPhoto,
+          onClick = {
+            hideKeyboard()
+            onImportPhoto()
+          },
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.dp, borderColor),
           modifier = Modifier.fillMaxWidth().height(48.dp).testTag("custom_artboard_import_photo_button"),

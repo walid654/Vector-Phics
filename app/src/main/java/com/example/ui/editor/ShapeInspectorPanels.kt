@@ -750,7 +750,7 @@ private fun ShapeEffectPreviewTile(
 }
 
 @Composable
-private fun ShapeSliderWithStepper(
+internal fun ShapeSliderWithStepper(
   label: String,
   value: Float,
   valueRange: ClosedFloatingPointRange<Float>,
@@ -816,7 +816,7 @@ private fun ShapeSliderWithStepper(
 }
 
 @Composable
-private fun EffectColorRow(
+internal fun EffectColorRow(
   label: String,
   primaryHex: String,
   secondaryHex: String? = null,
