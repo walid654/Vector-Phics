@@ -67,6 +67,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import android.graphics.Bitmap
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -122,12 +124,16 @@ import com.example.model.CanvasElement
 import com.example.model.CharTransform
 import com.example.model.DesignDocument
 import com.example.model.ElementBlendMode
+import com.example.model.GradientHelper
+import com.example.model.GradientPoint
+import com.example.model.GradientStop
 import com.example.model.ShapeElement
 import com.example.model.StudioToolMode
 import com.example.model.TableElement
 import com.example.model.VariableWidthHelper
 import com.example.model.TextElement
 import com.example.model.TextMetricsHelper
+import com.example.model.VectorIconElement
 import com.example.model.VectorPathElement
 import com.example.model.parseHexColor
 import com.example.ui.components.ArtboardElementsLayer
@@ -173,6 +179,13 @@ private enum class WorkspaceGestureKind {
   ROTATE_KNOB,
   MOVE_KNOB,
   DRAG_ELEMENT,
+  EYEDROPPER_PICK,
+  GRADIENT_NEW_LINE,
+  GRADIENT_DRAG_STOP,
+  GRADIENT_DRAG_MIDPOINT,
+  GRADIENT_LINE_TAP,
+  GRADIENT_DRAG_FREE_POINT,
+  GRADIENT_FREE_TAP,
   MARQUEE_SELECT,
   PAN_CANVAS,
 }
@@ -204,6 +217,7 @@ fun DesignCanvasWorkspace(
   onSnapGuidesChanged: (List<SnapGuide>) -> Unit,
   onSelectElement: (String, Boolean) -> Unit,
   onSelectMultipleElements: (Set<String>) -> Unit = {},
+  onSampleEyedropperColor: (String) -> Unit = {},
   onClearSelection: () -> Unit,
   onBeginGesture: () -> Unit,
   onDragSelected: (Float, Float) -> Unit,
@@ -243,6 +257,11 @@ fun DesignCanvasWorkspace(
   onSelectTouchChar: (Int?) -> Unit = {},
   onUpdateTouchCharLive: (String, Int, CharTransform) -> Unit = { _, _, _ -> },
   onCommitTouchCharGesture: () -> Unit = {},
+  selectedGradientStopIndex: Int = 0,
+  onSelectGradientStop: (Int) -> Unit = {},
+  onUpdateGradientLive: (String, List<GradientStop>, List<Float>, String, List<GradientPoint>?) -> Unit = { _, _, _, _, _ -> },
+  onAddGradientStopOnLine: (Float) -> Unit = {},
+  onAddFreeformPointOnShape: (Float, Float) -> Unit = { _, _ -> },
   onOpenComment: () -> Unit,
   onDuplicateSelected: () -> Unit,
   onDeleteSelected: () -> Unit,
@@ -291,6 +310,60 @@ fun DesignCanvasWorkspace(
   val liquifyRyPx = with(density) { liquifyBrushHeightDp.coerceIn(16f, 140f).dp.toPx() }
   val latestLiquifyRadiusPx by rememberUpdatedState(liquifyRadiusPx)
   val liveStrokePoints = remember { mutableStateListOf<Offset>() }
+  val canvasContext = LocalContext.current
+  var eyedropperSnapshot by remember { mutableStateOf<Bitmap?>(null) }
+  var eyedropperLoupePos by remember { mutableStateOf<Offset?>(null) }
+  var eyedropperLoupeHex by remember { mutableStateOf<String?>(null) }
+  val latestEyedropperSnapshot by rememberUpdatedState(eyedropperSnapshot)
+  val latestOnSampleEyedropper by rememberUpdatedState(onSampleEyedropperColor)
+
+  LaunchedEffect(activeToolMode, design.activePage, design.widthPx, design.heightPx) {
+    if (activeToolMode == StudioToolMode.EYEDROPPER) {
+      val artW = design.widthPx.coerceAtLeast(1)
+      val artH = design.heightPx.coerceAtLeast(1)
+      val maxDim = max(artW, artH).toFloat()
+      val scaleFactor = if (maxDim > 1024f) 1024f / maxDim else 1f
+      val outW = (artW * scaleFactor).roundToInt().coerceAtLeast(1)
+      val outH = (artH * scaleFactor).roundToInt().coerceAtLeast(1)
+      val rendered =
+        withContext(Dispatchers.Default) {
+          runCatching {
+            ArtboardExportEngine.renderPageToBitmap(
+              context = canvasContext,
+              page = design.activePage,
+              artboardWidth = artW,
+              artboardHeight = artH,
+              outputWidth = outW,
+              outputHeight = outH,
+              transparentBackground = false,
+            )
+          }.getOrNull()
+        }
+      val previous = eyedropperSnapshot
+      eyedropperSnapshot = rendered
+      if (previous != null && previous !== rendered && !previous.isRecycled) {
+        previous.recycle()
+      }
+    } else {
+      val previous = eyedropperSnapshot
+      eyedropperSnapshot = null
+      eyedropperLoupePos = null
+      eyedropperLoupeHex = null
+      if (previous != null && !previous.isRecycled) {
+        previous.recycle()
+      }
+    }
+  }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      val previous = eyedropperSnapshot
+      eyedropperSnapshot = null
+      if (previous != null && !previous.isRecycled) {
+        previous.recycle()
+      }
+    }
+  }
 
   BoxWithConstraints(
     modifier = modifier.fillMaxSize().background(SoftCanvasBg)
@@ -342,6 +415,11 @@ fun DesignCanvasWorkspace(
     val latestViewportH by rememberUpdatedState(viewportH)
     val latestWorkCenterY by rememberUpdatedState(workCenterY)
     val latestBaseScale by rememberUpdatedState(baseScale)
+    val latestSelectedGradStopIdx by rememberUpdatedState(selectedGradientStopIndex)
+    val latestOnSelectGradStop by rememberUpdatedState(onSelectGradientStop)
+    val latestOnUpdateGradLive by rememberUpdatedState(onUpdateGradientLive)
+    val latestOnAddGradStopOnLine by rememberUpdatedState(onAddGradientStopOnLine)
+    val latestOnAddFreeformPoint by rememberUpdatedState(onAddFreeformPointOnShape)
 
     // Press-and-hold progressive ticking matching Adobe Illustrator's Twirl / Pucker / Bloat / Scallop / Crystallize / Wrinkle
     val isHoldLiquifyTool =
@@ -353,7 +431,7 @@ fun DesignCanvasWorkspace(
         activeToolMode == StudioToolMode.WRINKLE_TOOL
     LaunchedEffect(liquifyActiveElId, liquifyActiveArtPos != null, activeToolMode) {
       if (isHoldLiquifyTool && liquifyActiveElId != null) {
-        delay(60L)
+        delay(45L)
         while (true) {
           val elId = liquifyActiveElId ?: break
           val pos = liquifyActiveArtPos ?: break
@@ -367,7 +445,7 @@ fun DesignCanvasWorkspace(
             0f,
             (latestLiquifyRadiusPx / curScale).coerceAtLeast(20f),
           )
-          delay(32L)
+          delay(28L)
         }
       }
     }
@@ -410,6 +488,8 @@ fun DesignCanvasWorkspace(
             var activeWidthT = 0.5f
             var activeWidthCenterLocal = Offset.Zero
             var activeWidthNormalLocal = Offset(0f, 1f)
+            var activeWidthStartWidthPx = 16f
+            var activeWidthStartDistLocal = 0f
             var lastTapTime = 0L
             var lastTapTargetId: String? = null
             var lastDraftTapTime = 0L
@@ -442,6 +522,19 @@ fun DesignCanvasWorkspace(
               var activeVectorElementId: String? = null
               var activeVectorNodeIdx = -1
               var activeVectorHandleOut = false
+              var activeGradElementId: String? = null
+              var activeGradStopIdx = -1
+              var activeGradMidIdx = -1
+              var activeGradFreePointIdx = -1
+              var activeGradIsStart = false
+              var activeGradIsEnd = false
+              var activeGradLineTapOffset = 0.5f
+              var activeGradStartFrac = Offset.Zero
+              var activeGradFreeTapFrac = Offset(0.5f, 0.5f)
+              var activeGradStopsSnapshot: List<GradientStop> = emptyList()
+              var activeGradPointsSnapshot: List<GradientPoint> = emptyList()
+              var activeGradVectorSnapshot: List<Float> = GradientHelper.DEFAULT_VECTOR
+              var activeGradTypeSnapshot = "linear"
               var hitOnDown: CanvasElement? = null
 
               val selectedListDown = latestElements.filter { it.id in latestSelectedIds }
@@ -450,6 +543,174 @@ fun DesignCanvasWorkspace(
                 latestToolMode == StudioToolMode.PEN || latestToolMode == StudioToolMode.CURVATURE
 
               when {
+                latestToolMode == StudioToolMode.GRADIENT_TOOL -> {
+                  val stopHitRadiusPx = with(density) { 24.dp.toPx() }
+                  val midHitRadiusPx = with(density) { 18.dp.toPx() }
+                  val lineHitDistPx = with(density) { 18.dp.toPx() }
+                  val gradSel = primaryDown?.takeIf { !it.isLocked && isGradientCapableElement(it) }
+                  val gradData = gradSel?.let { extractElementGradientData(it) }
+                  if (gradSel != null && gradData != null) {
+                    val stops = gradData.stops
+                    val vec = gradData.vector
+                    val gradType = gradData.gradientType
+                    val points = gradData.points
+                    val unrotDown = screenToElementArtboard(gradSel, downPos, artLeft, artTop, scale)
+                    val elW = gradSel.width.coerceAtLeast(1f)
+                    val elH = gradSel.height.coerceAtLeast(1f)
+                    if (gradType == "free") {
+                      val hitPxRadius = stopHitRadiusPx / scale
+                      var hitPt = -1
+                      var bestDist = Float.POSITIVE_INFINITY
+                      points.forEachIndexed { idx, pt ->
+                        val px = gradSel.x + pt.x * elW
+                        val py = gradSel.y + pt.y * elH
+                        val d = kotlin.math.hypot(unrotDown.x - px, unrotDown.y - py)
+                        if (d <= hitPxRadius && d < bestDist) {
+                          bestDist = d
+                          hitPt = idx
+                        }
+                      }
+                      if (hitPt >= 0) {
+                        activeGradElementId = gradSel.id
+                        activeGradFreePointIdx = hitPt
+                        activeGradStopsSnapshot = stops
+                        activeGradPointsSnapshot = points
+                        activeGradVectorSnapshot = vec
+                        activeGradTypeSnapshot = "free"
+                        latestOnSelectGradStop(hitPt)
+                        gestureKind = WorkspaceGestureKind.GRADIENT_DRAG_FREE_POINT
+                      }
+                    } else {
+                      val ax = gradSel.x + vec[0] * elW
+                      val ay = gradSel.y + vec[1] * elH
+                      val bx = gradSel.x + vec[2] * elW
+                      val by = gradSel.y + vec[3] * elH
+                      val hitPxRadius = stopHitRadiusPx / scale
+                      var hitStop = -1
+                      var bestDist = Float.POSITIVE_INFINITY
+                      stops.forEachIndexed { idx, st ->
+                        val sx = ax + (bx - ax) * st.offset
+                        val sy = ay + (by - ay) * st.offset
+                        val d = kotlin.math.hypot(unrotDown.x - sx, unrotDown.y - sy)
+                        if (d <= hitPxRadius && d < bestDist) {
+                          bestDist = d
+                          hitStop = idx
+                        }
+                      }
+                      if (hitStop >= 0) {
+                        activeGradElementId = gradSel.id
+                        activeGradStopIdx = hitStop
+                        activeGradIsStart = hitStop == 0
+                        activeGradIsEnd = hitStop == stops.lastIndex
+                        activeGradStopsSnapshot = stops
+                        activeGradVectorSnapshot = vec
+                        activeGradTypeSnapshot = gradType
+                        latestOnSelectGradStop(hitStop)
+                        gestureKind = WorkspaceGestureKind.GRADIENT_DRAG_STOP
+                      } else {
+                        // Hit-test midpoint diamonds between adjacent stops
+                        val midHitPx = midHitRadiusPx / scale
+                        var hitMid = -1
+                        var bestMidDist = Float.POSITIVE_INFINITY
+                        for (i in 0 until stops.lastIndex) {
+                          val aStop = stops[i]
+                          val bStop = stops[i + 1]
+                          val mo = aStop.offset + (bStop.offset - aStop.offset) * aStop.midpoint
+                          val mx = ax + (bx - ax) * mo
+                          val my = ay + (by - ay) * mo
+                          val d = kotlin.math.hypot(unrotDown.x - mx, unrotDown.y - my)
+                          if (d <= midHitPx && d < bestMidDist) {
+                            bestMidDist = d
+                            hitMid = i
+                          }
+                        }
+                        if (hitMid >= 0) {
+                          activeGradElementId = gradSel.id
+                          activeGradMidIdx = hitMid
+                          activeGradStopsSnapshot = stops
+                          activeGradVectorSnapshot = vec
+                          activeGradTypeSnapshot = gradType
+                          latestOnSelectGradStop(hitMid)
+                          gestureKind = WorkspaceGestureKind.GRADIENT_DRAG_MIDPOINT
+                        } else {
+                          val segDist = pointToSegmentDistance(unrotDown.x, unrotDown.y, ax, ay, bx, by)
+                          if (segDist <= lineHitDistPx / scale) {
+                            activeGradElementId = gradSel.id
+                            activeGradLineTapOffset =
+                              GradientHelper.projectOffsetOnVector(
+                                localX = unrotDown.x - gradSel.x,
+                                localY = unrotDown.y - gradSel.y,
+                                vector = vec,
+                                width = elW,
+                                height = elH,
+                                minO = 0.02f,
+                                maxO = 0.98f,
+                              )
+                            gestureKind = WorkspaceGestureKind.GRADIENT_LINE_TAP
+                          }
+                        }
+                      }
+                    }
+                  }
+                  if (gestureKind == WorkspaceGestureKind.NONE) {
+                    val hitEl =
+                      hitTestElement(
+                        elements = latestElements,
+                        tapViewport = downPos,
+                        artboardLeft = artLeft,
+                        artboardTop = artTop,
+                        scale = scale,
+                      )
+                    val targetEl =
+                      hitEl?.takeIf { !it.isLocked && isGradientCapableElement(it) }
+                        ?: gradSel
+                    if (targetEl != null) {
+                      if (targetEl.id !in latestSelectedIds) {
+                        onSelectElement(targetEl.id, false)
+                      }
+                      val unrotStart = screenToElementArtboard(targetEl, downPos, artLeft, artTop, scale)
+                      val elW = targetEl.width.coerceAtLeast(1f)
+                      val elH = targetEl.height.coerceAtLeast(1f)
+                      val existing = extractElementGradientData(targetEl)
+                      if (existing?.gradientType == "free") {
+                        activeGradElementId = targetEl.id
+                        activeGradFreeTapFrac = Offset(
+                          ((unrotStart.x - targetEl.x) / elW).coerceIn(0f, 1f),
+                          ((unrotStart.y - targetEl.y) / elH).coerceIn(0f, 1f),
+                        )
+                        gestureKind = WorkspaceGestureKind.GRADIENT_FREE_TAP
+                      } else {
+                        activeGradElementId = targetEl.id
+                        activeGradStartFrac = Offset(
+                          (unrotStart.x - targetEl.x) / elW,
+                          (unrotStart.y - targetEl.y) / elH,
+                        )
+                        activeGradStopsSnapshot =
+                          existing?.stops
+                            ?: listOf(
+                              GradientStop(0f, defaultGradientStartHex(targetEl)),
+                              GradientStop(1f, "#FB7185"),
+                            )
+                        activeGradVectorSnapshot = existing?.vector ?: GradientHelper.DEFAULT_VECTOR
+                        activeGradTypeSnapshot = existing?.gradientType ?: "linear"
+                        gestureKind = WorkspaceGestureKind.GRADIENT_NEW_LINE
+                      }
+                    }
+                  }
+                }
+                latestToolMode == StudioToolMode.EYEDROPPER -> {
+                  gestureKind = WorkspaceGestureKind.EYEDROPPER_PICK
+                  isCanvasInteracting = true
+                  eyedropperLoupePos = downPos
+                  eyedropperLoupeHex =
+                    sampleArtboardPixelHex(
+                      bitmap = latestEyedropperSnapshot,
+                      artX = artDownX,
+                      artY = artDownY,
+                      artboardWidth = latestDesign.widthPx.toFloat(),
+                      artboardHeight = latestDesign.heightPx.toFloat(),
+                    )
+                }
                 latestBrush != null -> {
                   gestureKind = WorkspaceGestureKind.DRAW_BRUSH
                   liveStrokePoints.clear()
@@ -530,6 +791,7 @@ fun DesignCanvasWorkspace(
                       activeWidthT = closest.t
                       activeWidthCenterLocal = Offset(closest.x, closest.y)
                       activeWidthNormalLocal = Offset(closest.nx, closest.ny)
+                      activeWidthStartDistLocal = kotlin.math.hypot(localX - closest.x, localY - closest.y)
                       gestureKind = WorkspaceGestureKind.WIDTH_PROFILE_DRAG
                       val centerArtX = cx + (((targetEl.x + closest.x) - cx) * cosR + ((targetEl.y + closest.y) - cy) * sinR)
                       val centerArtY = cy + (-((targetEl.x + closest.x) - cx) * sinR + ((targetEl.y + closest.y) - cy) * cosR)
@@ -539,6 +801,7 @@ fun DesignCanvasWorkspace(
                           val basePx = pathEl.strokeWidthDp.coerceAtLeast(2f) * 2f
                           basePx * VariableWidthHelper.evaluateWidthScale(pathEl.widthProfile, activeWidthT)
                         } else 16f
+                      activeWidthStartWidthPx = curW
                       val halfArm = (curW * 0.5f * scale).coerceAtLeast(10f)
                       val armDx = (closest.nx * cosR + closest.ny * sinR) * halfArm
                       val armDy = (-closest.nx * sinR + closest.ny * cosR) * halfArm
@@ -938,6 +1201,149 @@ fun DesignCanvasWorkspace(
                         primary.consume()
                       }
                     }
+                    WorkspaceGestureKind.GRADIENT_NEW_LINE -> {
+                      val elId = activeGradElementId
+                      val el = latestElements.firstOrNull { it.id == elId }
+                      if (elId != null && el != null && totalMoved > touchSlopPx) {
+                        if (!gestureBegan) {
+                          onBeginGesture()
+                          gestureBegan = true
+                          isCanvasInteracting = true
+                        }
+                        val unrotCur = screenToElementArtboard(el, primary.position, curArtLeft, curArtTop, curScale)
+                        val elW = el.width.coerceAtLeast(1f)
+                        val elH = el.height.coerceAtLeast(1f)
+                        val curFx = (unrotCur.x - el.x) / elW
+                        val curFy = (unrotCur.y - el.y) / elH
+                        val newVec = listOf(activeGradStartFrac.x, activeGradStartFrac.y, curFx, curFy)
+                        latestOnUpdateGradLive(elId, activeGradStopsSnapshot, newVec, activeGradTypeSnapshot, null)
+                        primary.consume()
+                      }
+                    }
+                    WorkspaceGestureKind.GRADIENT_DRAG_STOP -> {
+                      val elId = activeGradElementId
+                      val el = latestElements.firstOrNull { it.id == elId }
+                      if (elId != null && el != null && activeGradStopIdx in activeGradStopsSnapshot.indices && totalMoved > touchSlopPx * 0.5f) {
+                        if (!gestureBegan) {
+                          onBeginGesture()
+                          gestureBegan = true
+                          isCanvasInteracting = true
+                        }
+                        val unrotCur = screenToElementArtboard(el, primary.position, curArtLeft, curArtTop, curScale)
+                        val elW = el.width.coerceAtLeast(1f)
+                        val elH = el.height.coerceAtLeast(1f)
+                        val localX = unrotCur.x - el.x
+                        val localY = unrotCur.y - el.y
+                        if (activeGradIsStart) {
+                          val newVec = listOf(localX / elW, localY / elH, activeGradVectorSnapshot[2], activeGradVectorSnapshot[3])
+                          activeGradVectorSnapshot = newVec
+                          latestOnUpdateGradLive(elId, activeGradStopsSnapshot, newVec, activeGradTypeSnapshot, null)
+                        } else if (activeGradIsEnd) {
+                          val newVec = listOf(activeGradVectorSnapshot[0], activeGradVectorSnapshot[1], localX / elW, localY / elH)
+                          activeGradVectorSnapshot = newVec
+                          latestOnUpdateGradLive(elId, activeGradStopsSnapshot, newVec, activeGradTypeSnapshot, null)
+                        } else {
+                          val newOff =
+                            GradientHelper.projectOffsetOnVector(
+                              localX = localX,
+                              localY = localY,
+                              vector = activeGradVectorSnapshot,
+                              width = elW,
+                              height = elH,
+                              minO = 0.01f,
+                              maxO = 0.99f,
+                            )
+                          val tagged =
+                            activeGradStopsSnapshot.mapIndexed { idx, st ->
+                              if (idx == activeGradStopIdx) st.copy(offset = newOff) to true else st to false
+                            }.sortedBy { it.first.offset }
+                          activeGradStopsSnapshot = tagged.map { it.first }
+                          val nextIdx = tagged.indexOfFirst { it.second }.coerceIn(0, activeGradStopsSnapshot.lastIndex)
+                          if (nextIdx != activeGradStopIdx) {
+                            activeGradStopIdx = nextIdx
+                            activeGradIsStart = nextIdx == 0
+                            activeGradIsEnd = nextIdx == activeGradStopsSnapshot.lastIndex
+                            latestOnSelectGradStop(nextIdx)
+                          }
+                          latestOnUpdateGradLive(elId, activeGradStopsSnapshot, activeGradVectorSnapshot, activeGradTypeSnapshot, null)
+                        }
+                        primary.consume()
+                      }
+                    }
+                    WorkspaceGestureKind.GRADIENT_DRAG_MIDPOINT -> {
+                      val elId = activeGradElementId
+                      val el = latestElements.firstOrNull { it.id == elId }
+                      if (elId != null && el != null && activeGradMidIdx in 0 until activeGradStopsSnapshot.lastIndex && totalMoved > touchSlopPx * 0.4f) {
+                        if (!gestureBegan) {
+                          onBeginGesture()
+                          gestureBegan = true
+                          isCanvasInteracting = true
+                        }
+                        val unrotCur = screenToElementArtboard(el, primary.position, curArtLeft, curArtTop, curScale)
+                        val elW = el.width.coerceAtLeast(1f)
+                        val elH = el.height.coerceAtLeast(1f)
+                        val fl =
+                          GradientHelper.projectOffsetOnVector(
+                            localX = unrotCur.x - el.x,
+                            localY = unrotCur.y - el.y,
+                            vector = activeGradVectorSnapshot,
+                            width = elW,
+                            height = elH,
+                            minO = 0f,
+                            maxO = 1f,
+                          )
+                        val aStop = activeGradStopsSnapshot[activeGradMidIdx]
+                        val bStop = activeGradStopsSnapshot[activeGradMidIdx + 1]
+                        val span = (bStop.offset - aStop.offset).takeIf { it > 0.0001f } ?: 1f
+                        val nextM = ((fl - aStop.offset) / span).coerceIn(0.1f, 0.9f)
+                        val updated =
+                          activeGradStopsSnapshot.toMutableList().apply {
+                            this[activeGradMidIdx] = this[activeGradMidIdx].copy(midpoint = nextM)
+                          }
+                        activeGradStopsSnapshot = updated
+                        latestOnUpdateGradLive(elId, updated, activeGradVectorSnapshot, activeGradTypeSnapshot, null)
+                        primary.consume()
+                      }
+                    }
+                    WorkspaceGestureKind.GRADIENT_DRAG_FREE_POINT -> {
+                      val elId = activeGradElementId
+                      val el = latestElements.firstOrNull { it.id == elId }
+                      if (elId != null && el != null && activeGradFreePointIdx in activeGradPointsSnapshot.indices && totalMoved > touchSlopPx * 0.4f) {
+                        if (!gestureBegan) {
+                          onBeginGesture()
+                          gestureBegan = true
+                          isCanvasInteracting = true
+                        }
+                        val unrotCur = screenToElementArtboard(el, primary.position, curArtLeft, curArtTop, curScale)
+                        val elW = el.width.coerceAtLeast(1f)
+                        val elH = el.height.coerceAtLeast(1f)
+                        val fx = ((unrotCur.x - el.x) / elW).coerceIn(0f, 1f)
+                        val fy = ((unrotCur.y - el.y) / elH).coerceIn(0f, 1f)
+                        val updatedPts =
+                          activeGradPointsSnapshot.toMutableList().apply {
+                            this[activeGradFreePointIdx] = this[activeGradFreePointIdx].copy(x = fx, y = fy)
+                          }
+                        activeGradPointsSnapshot = updatedPts
+                        latestOnUpdateGradLive(elId, activeGradStopsSnapshot, activeGradVectorSnapshot, "free", updatedPts)
+                        primary.consume()
+                      }
+                    }
+                    WorkspaceGestureKind.GRADIENT_LINE_TAP,
+                    WorkspaceGestureKind.GRADIENT_FREE_TAP -> {
+                      primary.consume()
+                    }
+                    WorkspaceGestureKind.EYEDROPPER_PICK -> {
+                      eyedropperLoupePos = primary.position
+                      eyedropperLoupeHex =
+                        sampleArtboardPixelHex(
+                          bitmap = latestEyedropperSnapshot,
+                          artX = artCurX,
+                          artY = artCurY,
+                          artboardWidth = latestDesign.widthPx.toFloat(),
+                          artboardHeight = latestDesign.heightPx.toFloat(),
+                        )
+                      primary.consume()
+                    }
                     WorkspaceGestureKind.ERASER -> {
                       if (delta != Offset.Zero) {
                         onEraseAt(Offset(artCurX, artCurY))
@@ -994,7 +1400,8 @@ fun DesignCanvasWorkspace(
                         val localCurY = cy + ((artCurX - cx) * sinR + (artCurY - cy) * cosR) - el.y
                         val distFromCenter =
                           kotlin.math.hypot(localCurX - activeWidthCenterLocal.x, localCurY - activeWidthCenterLocal.y)
-                        val targetWidthPx = (distFromCenter * 2f).coerceIn(2f, 240f)
+                        val deltaDist = distFromCenter - activeWidthStartDistLocal
+                        val targetWidthPx = (activeWidthStartWidthPx + deltaDist * 2f).coerceIn(2f, 480f)
                         val newPt = onApplyWidthToolAtPoint(elId, activeWidthT, targetWidthPx)
                         if (newPt != null) liveResizeBadge = "${newPt.roundToInt()} pt"
                         val centerArtX = cx + (((el.x + activeWidthCenterLocal.x) - cx) * cosR + ((el.y + activeWidthCenterLocal.y) - cy) * sinR)
@@ -1012,15 +1419,26 @@ fun DesignCanvasWorkspace(
                       liquifyBrushScreenPos = primary.position
                       liquifyActiveArtPos = Offset(artCurX, artCurY)
                       if (elId != null && delta != Offset.Zero) {
-                        onApplyLiquifyBrush(
-                          elId,
-                          latestToolMode,
-                          artCurX,
-                          artCurY,
-                          delta.x / curScale,
-                          delta.y / curScale,
-                          (latestLiquifyRadiusPx / curScale).coerceAtLeast(20f),
-                        )
+                        val dragDistPx = kotlin.math.hypot(delta.x, delta.y)
+                        val stepPx = (latestLiquifyRadiusPx * 0.35f).coerceAtLeast(6f)
+                        val steps = kotlin.math.ceil(dragDistPx / stepPx).toInt().coerceIn(1, 12)
+                        val totalDxArt = delta.x / curScale
+                        val totalDyArt = delta.y / curScale
+                        val stepDxArt = totalDxArt / steps
+                        val stepDyArt = totalDyArt / steps
+                        val brushRadArt = (latestLiquifyRadiusPx / curScale).coerceAtLeast(20f)
+                        for (s in 1..steps) {
+                          val frac = s.toFloat() / steps
+                          onApplyLiquifyBrush(
+                            elId,
+                            latestToolMode,
+                            artCurX - totalDxArt * (1f - frac),
+                            artCurY - totalDyArt * (1f - frac),
+                            stepDxArt,
+                            stepDyArt,
+                            brushRadArt,
+                          )
+                        }
                         primary.consume()
                       }
                     }
@@ -1376,9 +1794,49 @@ fun DesignCanvasWorkspace(
                 liquifyActiveArtPos = null
                 widthToolGuide = null
                 liveResizeBadge = null
+                eyedropperLoupePos = null
               }
               // Gesture finished cleanly
               when (gestureKind) {
+                WorkspaceGestureKind.GRADIENT_NEW_LINE,
+                WorkspaceGestureKind.GRADIENT_DRAG_STOP,
+                WorkspaceGestureKind.GRADIENT_DRAG_MIDPOINT,
+                WorkspaceGestureKind.GRADIENT_DRAG_FREE_POINT -> {
+                  if (gestureBegan) {
+                    onCommitGesture()
+                  }
+                }
+                WorkspaceGestureKind.GRADIENT_LINE_TAP -> {
+                  if (!isMultiTouch && totalMoved <= touchSlopPx) {
+                    latestOnAddGradStopOnLine(activeGradLineTapOffset)
+                  }
+                }
+                WorkspaceGestureKind.GRADIENT_FREE_TAP -> {
+                  if (!isMultiTouch && totalMoved <= touchSlopPx) {
+                    latestOnAddFreeformPoint(activeGradFreeTapFrac.x, activeGradFreeTapFrac.y)
+                  }
+                }
+                WorkspaceGestureKind.EYEDROPPER_PICK -> {
+                  val pickedHex = eyedropperLoupeHex
+                  eyedropperLoupeHex = null
+                  if (!isMultiTouch) {
+                    if (!pickedHex.isNullOrBlank()) {
+                      latestOnSampleEyedropper(pickedHex)
+                    } else {
+                      val fallbackHit =
+                        hitTestElement(
+                          elements = latestElements,
+                          tapViewport = downPos,
+                          artboardLeft = artLeft,
+                          artboardTop = artTop,
+                          scale = scale,
+                        )
+                      if (fallbackHit != null) {
+                        onSelectElement(fallbackHit.id, false)
+                      }
+                    }
+                  }
+                }
                 WorkspaceGestureKind.DRAW_BRUSH -> {
                   if (liveStrokePoints.isNotEmpty() && !isMultiTouch) {
                     onCommitDrawStroke(liveStrokePoints.toList())
@@ -2421,22 +2879,219 @@ fun DesignCanvasWorkspace(
       }
     }
 
+    if (activeToolMode == StudioToolMode.WIDTH_TOOL) {
+      val widthPath = selectedList.lastOrNull() as? VectorPathElement
+      if (widthPath != null && widthPath.nodes.size >= 2 && widthPath.widthProfile.isNotEmpty()) {
+        val samples =
+          remember(widthPath.id, widthPath.nodes, widthPath.isClosed, widthPath.width, widthPath.height) {
+            VariableWidthHelper.sampleCenterline(
+              widthPath.nodes,
+              widthPath.isClosed,
+              widthPath.width,
+              widthPath.height,
+              stepsPerSegment = 18,
+            )
+          }
+        if (samples.isNotEmpty()) {
+          val cxW = widthPath.x + widthPath.width * 0.5f
+          val cyW = widthPath.y + widthPath.height * 0.5f
+          val radNegW = Math.toRadians((-widthPath.rotationDeg).toDouble())
+          val cosRW = cos(radNegW).toFloat()
+          val sinRW = sin(radNegW).toFloat()
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            widthPath.widthProfile.forEach { pt ->
+              val s = samples.minByOrNull { kotlin.math.abs(it.t - pt.t) } ?: return@forEach
+              val ax = cxW + (((widthPath.x + s.x) - cxW) * cosRW + ((widthPath.y + s.y) - cyW) * sinRW)
+              val ay = cyW + (-((widthPath.x + s.x) - cxW) * sinRW + ((widthPath.y + s.y) - cyW) * cosRW)
+              val sc = Offset(artboardLeft + ax * effectiveScale, artboardTop + ay * effectiveScale)
+              drawCircle(color = Color.White, radius = 5.dp.toPx(), center = sc)
+              drawCircle(color = Color(0xFF4F46E5), radius = 3.5.dp.toPx(), center = sc)
+            }
+          }
+        }
+      }
+    }
+
     val widthGuide = widthToolGuide
     if (widthGuide != null && activeToolMode == StudioToolMode.WIDTH_TOOL) {
       val (cPos, leftPos, rightPos) = widthGuide
       Canvas(modifier = Modifier.fillMaxSize()) {
         drawLine(
+          color = Color.White,
+          start = leftPos,
+          end = rightPos,
+          strokeWidth = 4.dp.toPx(),
+        )
+        drawLine(
           color = Color(0xFF4F46E5),
           start = leftPos,
           end = rightPos,
-          strokeWidth = 2.dp.toPx(),
+          strokeWidth = 2.2.dp.toPx(),
         )
-        drawCircle(color = Color.White, radius = 6.dp.toPx(), center = leftPos)
-        drawCircle(color = Color(0xFF4F46E5), radius = 6.dp.toPx(), center = leftPos, style = Stroke(width = 2.dp.toPx()))
-        drawCircle(color = Color.White, radius = 6.dp.toPx(), center = rightPos)
-        drawCircle(color = Color(0xFF4F46E5), radius = 6.dp.toPx(), center = rightPos, style = Stroke(width = 2.dp.toPx()))
-        drawCircle(color = Color(0xFF4F46E5), radius = 4.5.dp.toPx(), center = cPos)
-        drawCircle(color = Color.White, radius = 4.5.dp.toPx(), center = cPos, style = Stroke(width = 1.5.dp.toPx()))
+        drawCircle(color = Color.White, radius = 7.dp.toPx(), center = leftPos)
+        drawCircle(color = Color(0xFF4F46E5), radius = 7.dp.toPx(), center = leftPos, style = Stroke(width = 2.2.dp.toPx()))
+        drawCircle(color = Color.White, radius = 7.dp.toPx(), center = rightPos)
+        drawCircle(color = Color(0xFF4F46E5), radius = 7.dp.toPx(), center = rightPos, style = Stroke(width = 2.2.dp.toPx()))
+        drawCircle(color = Color(0xFF4F46E5), radius = 5.dp.toPx(), center = cPos)
+        drawCircle(color = Color.White, radius = 5.dp.toPx(), center = cPos, style = Stroke(width = 1.6.dp.toPx()))
+      }
+    }
+
+    // Illustrator-style interactive Gradient Tool overlay (linear/radial line + stops + midpoint diamonds, or freeform points)
+    if (activeToolMode == StudioToolMode.GRADIENT_TOOL) {
+      val gradEl = selectedList.lastOrNull()?.takeIf { !it.isLocked && isGradientCapableElement(it) }
+      val gradData = gradEl?.let { extractElementGradientData(it) }
+      if (gradEl != null && gradData != null) {
+        val stops = gradData.stops
+        val vec = gradData.vector
+        val gradType = gradData.gradientType
+        val isRadial = gradData.isRadial
+        val points = gradData.points
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val elW = gradEl.width.coerceAtLeast(1f)
+          val elH = gradEl.height.coerceAtLeast(1f)
+          val pivot = Offset(
+            artboardLeft + (gradEl.x + elW * 0.5f) * effectiveScale,
+            artboardTop + (gradEl.y + elH * 0.5f) * effectiveScale,
+          )
+          rotate(degrees = gradEl.rotationDeg, pivot = pivot) {
+            if (gradType == "free") {
+              val selPtIdx = selectedGradientStopIndex.coerceIn(0, (points.size - 1).coerceAtLeast(0))
+              points.forEachIndexed { idx, pt ->
+                val isSel = idx == selPtIdx
+                val center = Offset(
+                  artboardLeft + (gradEl.x + pt.x * elW) * effectiveScale,
+                  artboardTop + (gradEl.y + pt.y * elH) * effectiveScale,
+                )
+                val r = 10.dp.toPx()
+                drawCircle(
+                  color = Color.Black.copy(alpha = 0.24f),
+                  radius = r + 3.dp.toPx(),
+                  center = center + Offset(0f, 1.5.dp.toPx()),
+                )
+                drawCircle(
+                  color = Color.White,
+                  radius = r + 2.5.dp.toPx(),
+                  center = center,
+                )
+                drawCircle(
+                  color = parseHexColor(pt.colorHex).copy(alpha = (pt.alpha / 100f).coerceIn(0.18f, 1f)),
+                  radius = r,
+                  center = center,
+                )
+                drawCircle(
+                  color = if (isSel) Color(0xFF7D2AE8) else Color(0xFF111827).copy(alpha = 0.7f),
+                  radius = r + if (isSel) 2.5.dp.toPx() else 0.5.dp.toPx(),
+                  center = center,
+                  style = Stroke(width = if (isSel) 3.dp.toPx() else 1.2.dp.toPx()),
+                )
+              }
+            } else {
+              val selStopIdx = selectedGradientStopIndex.coerceIn(0, stops.lastIndex)
+              val a = Offset(
+                artboardLeft + (gradEl.x + vec[0] * elW) * effectiveScale,
+                artboardTop + (gradEl.y + vec[1] * elH) * effectiveScale,
+              )
+              val b = Offset(
+                artboardLeft + (gradEl.x + vec[2] * elW) * effectiveScale,
+                artboardTop + (gradEl.y + vec[3] * elH) * effectiveScale,
+              )
+              if (isRadial) {
+                val radiusPx = kotlin.math.hypot(b.x - a.x, b.y - a.y)
+                if (radiusPx > 4f) {
+                  drawCircle(
+                    color = Color.White.copy(alpha = 0.7f),
+                    radius = radiusPx,
+                    center = a,
+                    style = Stroke(width = 2.6.dp.toPx(), pathEffect = selectionDashEffect),
+                  )
+                  drawCircle(
+                    color = Color(0xFF1F2937).copy(alpha = 0.55f),
+                    radius = radiusPx,
+                    center = a,
+                    style = Stroke(width = 1.2.dp.toPx(), pathEffect = selectionDashEffect),
+                  )
+                }
+              }
+              // High-contrast dual-stroke gradient axis line
+              drawLine(
+                color = Color.White,
+                start = a,
+                end = b,
+                strokeWidth = 4.dp.toPx(),
+                cap = StrokeCap.Round,
+              )
+              drawLine(
+                color = Color(0xFF1F2937),
+                start = a,
+                end = b,
+                strokeWidth = 1.6.dp.toPx(),
+                cap = StrokeCap.Round,
+              )
+              // Midpoint white diamonds (rotated 45°) between adjacent stops
+              val diamondHalf = 5.dp.toPx()
+              val diamondSize = Size(diamondHalf * 2f, diamondHalf * 2f)
+              for (i in 0 until stops.lastIndex) {
+                val aStop = stops[i]
+                val bStop = stops[i + 1]
+                val mo = aStop.offset + (bStop.offset - aStop.offset) * aStop.midpoint
+                val mc = Offset(
+                  a.x + (b.x - a.x) * mo,
+                  a.y + (b.y - a.y) * mo,
+                )
+                rotate(degrees = 45f, pivot = mc) {
+                  drawRect(
+                    color = Color.Black.copy(alpha = 0.18f),
+                    topLeft = Offset(mc.x - diamondHalf, mc.y - diamondHalf + 1.dp.toPx()),
+                    size = diamondSize,
+                  )
+                  drawRect(
+                    color = Color.White,
+                    topLeft = Offset(mc.x - diamondHalf, mc.y - diamondHalf),
+                    size = diamondSize,
+                  )
+                  drawRect(
+                    color = Color(0xFF1F2937),
+                    topLeft = Offset(mc.x - diamondHalf, mc.y - diamondHalf),
+                    size = diamondSize,
+                    style = Stroke(width = 1.4.dp.toPx()),
+                  )
+                }
+              }
+              // Colored draggable stop handles
+              stops.forEachIndexed { idx, st ->
+                val isEnd = idx == 0 || idx == stops.lastIndex
+                val isSel = idx == selStopIdx
+                val center = Offset(
+                  a.x + (b.x - a.x) * st.offset,
+                  a.y + (b.y - a.y) * st.offset,
+                )
+                val r = (if (isEnd) 11.dp else 8.5.dp).toPx()
+                drawCircle(
+                  color = Color.Black.copy(alpha = 0.22f),
+                  radius = r + 3.dp.toPx(),
+                  center = center + Offset(0f, 1.5.dp.toPx()),
+                )
+                drawCircle(
+                  color = Color.White,
+                  radius = r + 2.5.dp.toPx(),
+                  center = center,
+                )
+                drawCircle(
+                  color = parseHexColor(st.colorHex).copy(alpha = (st.alpha / 100f).coerceIn(0.18f, 1f)),
+                  radius = r,
+                  center = center,
+                )
+                drawCircle(
+                  color = if (isSel) Color(0xFF7D2AE8) else Color(0xFF111827).copy(alpha = 0.65f),
+                  radius = r + if (isSel) 2.5.dp.toPx() else 0.5.dp.toPx(),
+                  center = center,
+                  style = Stroke(width = if (isSel) 3.dp.toPx() else 1.2.dp.toPx()),
+                )
+              }
+            }
+          }
+        }
       }
     }
 
@@ -2451,20 +3106,39 @@ fun DesignCanvasWorkspace(
             topLeft = topLeft,
             size = ovalSize,
           )
+          // High-contrast white outer halo so brush ring stays visible around a finger on any background
           drawOval(
-            color = Color(0xFF1F2937).copy(alpha = 0.85f),
+            color = Color.White.copy(alpha = 0.85f),
             topLeft = topLeft,
             size = ovalSize,
-            style = Stroke(width = 1.6.dp.toPx(), pathEffect = selectionDashEffect),
+            style = Stroke(width = 3.2.dp.toPx()),
           )
           drawOval(
-            color = Color(0xFF7B61FF).copy(alpha = 0.9f),
+            color = Color(0xFF1F2937).copy(alpha = 0.9f),
+            topLeft = topLeft,
+            size = ovalSize,
+            style = Stroke(width = 1.8.dp.toPx(), pathEffect = selectionDashEffect),
+          )
+          drawOval(
+            color = Color(0xFF7B61FF).copy(alpha = 0.95f),
             topLeft = topLeft,
             size = ovalSize,
             style = Stroke(width = 1.2.dp.toPx()),
           )
         }
-        val crossArm = 6.dp.toPx()
+        val crossArm = 7.dp.toPx()
+        drawLine(
+          color = Color.White,
+          start = Offset(liquifyPosOverlay.x - crossArm, liquifyPosOverlay.y),
+          end = Offset(liquifyPosOverlay.x + crossArm, liquifyPosOverlay.y),
+          strokeWidth = 3.2.dp.toPx(),
+        )
+        drawLine(
+          color = Color.White,
+          start = Offset(liquifyPosOverlay.x, liquifyPosOverlay.y - crossArm),
+          end = Offset(liquifyPosOverlay.x, liquifyPosOverlay.y + crossArm),
+          strokeWidth = 3.2.dp.toPx(),
+        )
         drawLine(
           color = Color(0xFF111827),
           start = Offset(liquifyPosOverlay.x - crossArm, liquifyPosOverlay.y),
@@ -2477,6 +3151,53 @@ fun DesignCanvasWorkspace(
           end = Offset(liquifyPosOverlay.x, liquifyPosOverlay.y + crossArm),
           strokeWidth = 1.6.dp.toPx(),
         )
+      }
+    }
+
+    val dropperPos = eyedropperLoupePos
+    val dropperHex = eyedropperLoupeHex
+    if (dropperPos != null && activeToolMode == StudioToolMode.EYEDROPPER) {
+      val sampledColor = if (!dropperHex.isNullOrBlank()) parseHexColor(dropperHex) else Color.White
+      val loupeSizeDp = 56.dp
+      val loupeOffsetY = with(density) { 82.dp.toPx() }
+      val halfLoupePx = with(density) { (loupeSizeDp / 2).toPx() }
+      val loupeCenterX = dropperPos.x.coerceIn(halfLoupePx + 8f, (viewportW - halfLoupePx - 8f).coerceAtLeast(halfLoupePx + 8f))
+      val loupeCenterY = (dropperPos.y - loupeOffsetY).coerceIn(statusBarTopPx + halfLoupePx + 12f, (viewportH - halfLoupePx - 12f).coerceAtLeast(halfLoupePx + 12f))
+
+      Canvas(modifier = Modifier.fillMaxSize()) {
+        // Crosshair ring at exact pixel sampling point under finger
+        val ringR = 11.dp.toPx()
+        drawCircle(color = Color.White, radius = ringR + 1.5.dp.toPx(), center = dropperPos, style = Stroke(width = 3.dp.toPx()))
+        drawCircle(color = Color(0xFF111827), radius = ringR, center = dropperPos, style = Stroke(width = 1.5.dp.toPx()))
+        drawCircle(color = sampledColor, radius = 3.5.dp.toPx(), center = dropperPos)
+        // Elevated floating color loupe ring
+        val loupeCenter = Offset(loupeCenterX, loupeCenterY)
+        val loupeR = halfLoupePx
+        drawCircle(color = Color.Black.copy(alpha = 0.22f), radius = loupeR + 2.dp.toPx(), center = loupeCenter + Offset(0f, 3.dp.toPx()))
+        drawCircle(color = Color.White, radius = loupeR, center = loupeCenter)
+        drawCircle(color = sampledColor, radius = loupeR - 5.dp.toPx(), center = loupeCenter)
+        drawCircle(color = Color(0xFF1F2937).copy(alpha = 0.65f), radius = loupeR, center = loupeCenter, style = Stroke(width = 1.5.dp.toPx()))
+      }
+
+      if (!dropperHex.isNullOrBlank()) {
+        val badgeWidthPx = with(density) { 78.dp.toPx() }
+        val badgeLeftPx = (loupeCenterX - badgeWidthPx / 2f).coerceIn(8f, (viewportW - badgeWidthPx - 8f).coerceAtLeast(8f))
+        val badgeTopPx = (loupeCenterY + halfLoupePx + with(density) { 6.dp.toPx() }).coerceAtMost(viewportH - with(density) { 36.dp.toPx() })
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = Color(0xFF111827).copy(alpha = 0.90f),
+          modifier =
+            Modifier.offset {
+              IntOffset(badgeLeftPx.roundToInt(), badgeTopPx.roundToInt())
+            },
+        ) {
+          Text(
+            text = dropperHex,
+            color = Color.White,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+          )
+        }
       }
     }
 
@@ -2903,4 +3624,116 @@ private fun FloatingQuickFlowIcon(
     drawCircle(tint, dotR, Offset(w * 0.14f, cy))
     drawCircle(tint, dotR, Offset(w * 0.86f, cy))
   }
+}
+
+private fun sampleArtboardPixelHex(
+  bitmap: Bitmap?,
+  artX: Float,
+  artY: Float,
+  artboardWidth: Float,
+  artboardHeight: Float,
+): String? {
+  if (bitmap == null || bitmap.isRecycled) return null
+  if (artboardWidth <= 0f || artboardHeight <= 0f) return null
+  if (artX < 0f || artX > artboardWidth || artY < 0f || artY > artboardHeight) return null
+  val px = ((artX / artboardWidth) * bitmap.width).roundToInt().coerceIn(0, bitmap.width - 1)
+  val py = ((artY / artboardHeight) * bitmap.height).roundToInt().coerceIn(0, bitmap.height - 1)
+  val argb = bitmap.getPixel(px, py)
+  val rgb = argb and 0x00FFFFFF
+  return String.format(Locale.US, "#%06X", rgb)
+}
+
+private data class ElementGradientData(
+  val stops: List<GradientStop>,
+  val vector: List<Float>,
+  val gradientType: String,
+  val isRadial: Boolean,
+  val points: List<GradientPoint>,
+)
+
+private fun isGradientCapableElement(el: CanvasElement): Boolean =
+  el is ShapeElement || el is VectorPathElement || el is TextElement || el is VectorIconElement
+
+private fun defaultGradientStartHex(el: CanvasElement): String {
+  val raw =
+    when (el) {
+      is ShapeElement -> el.fillColorHex
+      is VectorPathElement -> el.fillColorHex
+      is TextElement -> el.colorHex
+      is VectorIconElement -> el.fillColorHex
+      else -> null
+    }
+  return GradientHelper.normalizeHex(raw, "#4F46E5")
+}
+
+private fun extractElementGradientData(el: CanvasElement): ElementGradientData? {
+  val rawType =
+    when (el) {
+      is ShapeElement -> GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      is VectorPathElement -> GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      is TextElement -> GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      is VectorIconElement -> GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      else -> return null
+    }
+  val rawPoints =
+    when (el) {
+      is ShapeElement -> el.gradientPoints
+      is VectorPathElement -> el.gradientPoints
+      is TextElement -> el.gradientPoints
+      is VectorIconElement -> el.gradientPoints
+      else -> emptyList()
+    }
+  val resolvedStops =
+    when (el) {
+      is ShapeElement -> GradientHelper.resolveStops(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      is VectorPathElement -> GradientHelper.resolveStops(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      is TextElement -> GradientHelper.resolveStops(el.colorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      is VectorIconElement -> GradientHelper.resolveStops(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      else -> null
+    }
+  val stops =
+    resolvedStops
+      ?: if (rawType == "free") {
+        listOf(
+          GradientStop(0f, defaultGradientStartHex(el)),
+          GradientStop(1f, "#FB7185"),
+        )
+      } else {
+        return null
+      }
+  val vec =
+    when (el) {
+      is ShapeElement -> GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      is VectorPathElement -> GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      is TextElement -> GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      is VectorIconElement -> GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      else -> GradientHelper.DEFAULT_VECTOR
+    }
+  val isRadial = rawType == "radial"
+  val points = GradientHelper.resolvePoints(rawPoints)
+  return ElementGradientData(
+    stops = stops,
+    vector = vec,
+    gradientType = rawType,
+    isRadial = isRadial,
+    points = points,
+  )
+}
+
+private fun pointToSegmentDistance(
+  px: Float,
+  py: Float,
+  ax: Float,
+  ay: Float,
+  bx: Float,
+  by: Float,
+): Float {
+  val dx = bx - ax
+  val dy = by - ay
+  val lenSq = dx * dx + dy * dy
+  if (lenSq <= 0.0001f) return kotlin.math.hypot(px - ax, py - ay)
+  val t = (((px - ax) * dx + (py - ay) * dy) / lenSq).coerceIn(0f, 1f)
+  val projX = ax + t * dx
+  val projY = ay + t * dy
+  return kotlin.math.hypot(px - projX, py - projY)
 }

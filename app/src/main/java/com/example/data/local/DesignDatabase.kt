@@ -228,6 +228,16 @@ object DesignJsonCodec {
           if (element.gradientStopsHex.size >= 2) {
             put("gradientStopsHex", JSONArray(element.gradientStopsHex))
           }
+          if (element.gradientStops.isNotEmpty()) {
+            put("gradientStops", encodeGradientStops(element.gradientStops))
+          }
+          if (element.gradientVector.size >= 4) {
+            put("gradientVector", encodeFloatList(element.gradientVector))
+          }
+          if (element.gradientType != "linear") put("gradientType", element.gradientType)
+          if (element.gradientPoints.isNotEmpty()) {
+            put("gradientPoints", encodeGradientPoints(element.gradientPoints))
+          }
           if (element.gradientAngleDeg != 0f) put("gradientAngleDeg", element.gradientAngleDeg.toDouble())
           if (element.isRadialGradient) put("isRadialGradient", true)
           put("isBold", element.isBold)
@@ -300,6 +310,16 @@ object DesignJsonCodec {
           if (!element.gradientHexEnd.isNullOrBlank()) put("gradientHexEnd", element.gradientHexEnd)
           if (element.gradientStopsHex.size >= 2) {
             put("gradientStopsHex", JSONArray(element.gradientStopsHex))
+          }
+          if (element.gradientStops.isNotEmpty()) {
+            put("gradientStops", encodeGradientStops(element.gradientStops))
+          }
+          if (element.gradientVector.size >= 4) {
+            put("gradientVector", encodeFloatList(element.gradientVector))
+          }
+          if (element.gradientType != "linear") put("gradientType", element.gradientType)
+          if (element.gradientPoints.isNotEmpty()) {
+            put("gradientPoints", encodeGradientPoints(element.gradientPoints))
           }
           put("gradientAngleDeg", element.gradientAngleDeg.toDouble())
           if (element.isRadialGradient) put("isRadialGradient", true)
@@ -396,6 +416,16 @@ object DesignJsonCodec {
           if (element.gradientStopsHex.size >= 2) {
             put("gradientStopsHex", JSONArray(element.gradientStopsHex))
           }
+          if (element.gradientStops.isNotEmpty()) {
+            put("gradientStops", encodeGradientStops(element.gradientStops))
+          }
+          if (element.gradientVector.size >= 4) {
+            put("gradientVector", encodeFloatList(element.gradientVector))
+          }
+          if (element.gradientType != "linear") put("gradientType", element.gradientType)
+          if (element.gradientPoints.isNotEmpty()) {
+            put("gradientPoints", encodeGradientPoints(element.gradientPoints))
+          }
           put("gradientAngleDeg", element.gradientAngleDeg.toDouble())
           if (element.isRadialGradient) put("isRadialGradient", true)
           put("strokeColorHex", element.strokeColorHex)
@@ -441,6 +471,16 @@ object DesignJsonCodec {
           if (!element.gradientHexEnd.isNullOrBlank()) put("gradientHexEnd", element.gradientHexEnd)
           if (element.gradientStopsHex.size >= 2) {
             put("gradientStopsHex", JSONArray(element.gradientStopsHex))
+          }
+          if (element.gradientStops.isNotEmpty()) {
+            put("gradientStops", encodeGradientStops(element.gradientStops))
+          }
+          if (element.gradientVector.size >= 4) {
+            put("gradientVector", encodeFloatList(element.gradientVector))
+          }
+          if (element.gradientType != "linear") put("gradientType", element.gradientType)
+          if (element.gradientPoints.isNotEmpty()) {
+            put("gradientPoints", encodeGradientPoints(element.gradientPoints))
           }
           put("gradientAngleDeg", element.gradientAngleDeg.toDouble())
           if (element.isRadialGradient) put("isRadialGradient", true)
@@ -524,6 +564,10 @@ object DesignJsonCodec {
           colorHex = obj.optString("colorHex", "#0F172A"),
           gradientHexEnd = obj.optString("gradientHexEnd").takeIf { it.isNotBlank() },
           gradientStopsHex = parseStringList(obj.optJSONArray("gradientStopsHex")),
+          gradientStops = parseGradientStops(obj.optJSONArray("gradientStops")),
+          gradientVector = parseFloatList(obj.optJSONArray("gradientVector")),
+          gradientType = obj.optString("gradientType", "linear").ifBlank { "linear" },
+          gradientPoints = parseGradientPoints(obj.optJSONArray("gradientPoints")),
           gradientAngleDeg = obj.optDouble("gradientAngleDeg", 0.0).toFloat(),
           isRadialGradient = obj.optBoolean("isRadialGradient", false),
           isBold = obj.optBoolean("isBold", false),
@@ -606,6 +650,10 @@ object DesignJsonCodec {
           fillColorHex = obj.optString("fillColorHex", "#B4B4B4"),
           gradientHexEnd = obj.optString("gradientHexEnd").takeIf { it.isNotBlank() },
           gradientStopsHex = parseStringList(obj.optJSONArray("gradientStopsHex")),
+          gradientStops = parseGradientStops(obj.optJSONArray("gradientStops")),
+          gradientVector = parseFloatList(obj.optJSONArray("gradientVector")),
+          gradientType = obj.optString("gradientType", "linear").ifBlank { "linear" },
+          gradientPoints = parseGradientPoints(obj.optJSONArray("gradientPoints")),
           gradientAngleDeg = obj.optDouble("gradientAngleDeg", 45.0).toFloat(),
           isRadialGradient = obj.optBoolean("isRadialGradient", false),
           strokeColorHex = obj.optString("strokeColorHex", "#0F172A"),
@@ -783,6 +831,10 @@ object DesignJsonCodec {
           fillColorHex = obj.optString("fillColorHex").takeIf { it.isNotBlank() },
           gradientHexEnd = obj.optString("gradientHexEnd").takeIf { it.isNotBlank() },
           gradientStopsHex = parseStringList(obj.optJSONArray("gradientStopsHex")),
+          gradientStops = parseGradientStops(obj.optJSONArray("gradientStops")),
+          gradientVector = parseFloatList(obj.optJSONArray("gradientVector")),
+          gradientType = obj.optString("gradientType", "linear").ifBlank { "linear" },
+          gradientPoints = parseGradientPoints(obj.optJSONArray("gradientPoints")),
           gradientAngleDeg = obj.optDouble("gradientAngleDeg", 45.0).toFloat(),
           isRadialGradient = obj.optBoolean("isRadialGradient", false),
           strokeColorHex = obj.optString("strokeColorHex", "#0F172A"),
@@ -853,6 +905,10 @@ object DesignJsonCodec {
           fillColorHex = obj.optString("fillColorHex", "#0F172A"),
           gradientHexEnd = obj.optString("gradientHexEnd").takeIf { it.isNotBlank() },
           gradientStopsHex = parseStringList(obj.optJSONArray("gradientStopsHex")),
+          gradientStops = parseGradientStops(obj.optJSONArray("gradientStops")),
+          gradientVector = parseFloatList(obj.optJSONArray("gradientVector")),
+          gradientType = obj.optString("gradientType", "linear").ifBlank { "linear" },
+          gradientPoints = parseGradientPoints(obj.optJSONArray("gradientPoints")),
           gradientAngleDeg = obj.optDouble("gradientAngleDeg", 45.0).toFloat(),
           isRadialGradient = obj.optBoolean("isRadialGradient", false),
           strokeWidthScale = obj.optDouble("strokeWidthScale", 1.0).toFloat().coerceIn(0.4f, 2.5f),
@@ -866,6 +922,77 @@ object DesignJsonCodec {
   private fun parseStringList(arr: JSONArray?): List<String> {
     if (arr == null || arr.length() == 0) return emptyList()
     return (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+  }
+
+  private fun encodeGradientStops(stops: List<com.example.model.GradientStop>): JSONArray {
+    val arr = JSONArray()
+    stops.forEach { st ->
+      arr.put(
+        JSONObject().apply {
+          put("o", st.offset.toDouble())
+          put("c", st.colorHex)
+          if (st.alpha < 99.9f) put("a", st.alpha.toDouble())
+          if (kotlin.math.abs(st.midpoint - 0.5f) > 0.005f) put("m", st.midpoint.toDouble())
+        }
+      )
+    }
+    return arr
+  }
+
+  private fun parseGradientStops(arr: JSONArray?): List<com.example.model.GradientStop> {
+    if (arr == null || arr.length() == 0) return emptyList()
+    return (0 until arr.length()).mapNotNull { i ->
+      val o = arr.optJSONObject(i) ?: return@mapNotNull null
+      val color = o.optString("c").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      com.example.model.GradientStop(
+        offset = o.optDouble("o", 0.0).toFloat().coerceIn(0f, 1f),
+        colorHex = color,
+        alpha = o.optDouble("a", 100.0).toFloat().coerceIn(0f, 100f),
+        midpoint = o.optDouble("m", 0.5).toFloat().coerceIn(0.1f, 0.9f),
+      )
+    }
+  }
+
+  private fun encodeGradientPoints(points: List<com.example.model.GradientPoint>): JSONArray {
+    val arr = JSONArray()
+    points.forEach { pt ->
+      arr.put(
+        JSONObject().apply {
+          put("x", pt.x.toDouble())
+          put("y", pt.y.toDouble())
+          put("c", pt.colorHex)
+          if (pt.alpha < 99.9f) put("a", pt.alpha.toDouble())
+          if (kotlin.math.abs(pt.radius - 0.7f) > 0.005f) put("r", pt.radius.toDouble())
+        }
+      )
+    }
+    return arr
+  }
+
+  private fun parseGradientPoints(arr: JSONArray?): List<com.example.model.GradientPoint> {
+    if (arr == null || arr.length() == 0) return emptyList()
+    return (0 until arr.length()).mapNotNull { i ->
+      val o = arr.optJSONObject(i) ?: return@mapNotNull null
+      val color = o.optString("c").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      com.example.model.GradientPoint(
+        x = o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f),
+        y = o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+        colorHex = color,
+        alpha = o.optDouble("a", 100.0).toFloat().coerceIn(0f, 100f),
+        radius = o.optDouble("r", 0.7).toFloat().coerceIn(0.15f, 1.5f),
+      )
+    }
+  }
+
+  private fun encodeFloatList(values: List<Float>): JSONArray {
+    val arr = JSONArray()
+    values.forEach { arr.put(it.toDouble()) }
+    return arr
+  }
+
+  private fun parseFloatList(arr: JSONArray?): List<Float> {
+    if (arr == null || arr.length() == 0) return emptyList()
+    return (0 until arr.length()).map { i -> arr.optDouble(i, 0.0).toFloat() }
   }
 }
 

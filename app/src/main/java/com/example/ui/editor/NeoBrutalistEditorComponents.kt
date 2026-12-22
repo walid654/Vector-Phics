@@ -331,7 +331,7 @@ internal enum class EditorTopMenu(val label: String, val items: List<EditorMenuI
     listOf(
       EditorMenuItem("Undo"),
       EditorMenuItem("Redo"),
-      EditorMenuItem("Cut"),
+      EditorMenuItem("Artboard setting"),
       EditorMenuItem("Copy"),
       EditorMenuItem("Paste"),
       EditorMenuItem("Duplicate"),
@@ -701,11 +701,12 @@ internal fun NeoEditorMenuPanel(
                 text = item.label.uppercase(),
                 fontFamily = NeoEdSpaceMono,
                 fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                letterSpacing = 0.3.sp,
+                fontSize = if (item.label.length > 13) 9.sp else 11.sp,
+                letterSpacing = if (item.label.length > 13) 0.sp else 0.3.sp,
                 color = fg,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
               )
             }
@@ -730,16 +731,11 @@ private val NEO_UNIFIED_STRIP_TOOLS = listOf(
   NeoTrayTool("Type", StudioToolMode.TEXT_TOOL),
   NeoTrayTool("Shape", StudioToolMode.SHAPE_TOOL),
   NeoTrayTool("Brush", StudioToolMode.PAINT_BRUSH),
-  NeoTrayTool("Rotate", StudioToolMode.ROTATE_TOOL),
-  NeoTrayTool("Warp", StudioToolMode.WARP_TOOL),
-  NeoTrayTool("Builder", StudioToolMode.SHAPE_BUILDER),
-  NeoTrayTool("Gradient", StudioToolMode.GRADIENT_TOOL),
-  NeoTrayTool("Dropper", StudioToolMode.EYEDROPPER),
 )
 
 /**
  * Unified horizontal scrollable bottom tool bar matching the exact HTML Retro Theme (.tools):
- * Select, Pen, Type, Shape, Brush, Rotate, Warp, Builder, Gradient, Dropper.
+ * Select, Pen, Type, Shape, Brush. (Rotate, Warp, Builder, Gradient, Dropper live in the shape contextual bar.)
  */
 @Composable
 internal fun NeoEditorBottomToolStrip(
@@ -932,6 +928,7 @@ internal fun TrayToolSvgIcon(
       mode == StudioToolMode.DIRECT_SELECT ||
       mode == StudioToolMode.ROTATE_TOOL ||
       mode == StudioToolMode.REFLECT_TOOL ||
+      mode == StudioToolMode.GRADIENT_TOOL ||
       mode.isPenFamilyTool && mode != StudioToolMode.CURVATURE ||
       mode.isTypeFamilyTool ||
       mode.isWarpFamilyTool -> {
@@ -1100,25 +1097,27 @@ internal fun NeoEditorFillStrokeWidget(
       )
     }
 
-  Row(
+  val darkBorder = Color(0xFF1F1D1B)
+
+  Column(
     modifier =
       modifier
-        .softRaisedCard(cornerRadius = 20.dp, shadowOffsetY = 8.dp)
-        .padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
+        .softRaisedCard(cornerRadius = 18.dp, shadowOffsetY = 8.dp)
+        .padding(horizontal = 12.dp, vertical = 10.dp)
         .testTag("neo_fill_stroke_widget"),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(11.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    // Left side: overlapping sharp Fill & Stroke squares + ⇄ swap arrows (.fs: 68x62)
-    Box(modifier = Modifier.width(68.dp).height(62.dp)) {
-      // Stroke square (.st) bottom-right — comes to front when active
+    // Top: overlapping sharp Fill & Stroke squares + curved 90° double-headed swap arrow
+    Box(modifier = Modifier.width(68.dp).height(58.dp)) {
+      // Stroke square bottom-right — comes to front when active
       Box(
         modifier =
           Modifier.align(Alignment.BottomEnd)
             .padding(end = 1.dp, bottom = 1.dp)
-            .size(36.dp)
+            .size(37.dp)
             .zIndex(if (activeTargetStroke) 2f else 0f)
-            .retroAmberOutline(active = activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 3.dp)
+            .retroAmberOutline(active = activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 2.5.dp)
             .combinedClickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
@@ -1135,48 +1134,58 @@ internal fun NeoEditorFillStrokeWidget(
         Canvas(modifier = Modifier.fillMaxSize()) {
           val w = size.width
           val h = size.height
-          val outerBorder = 2.dp.toPx()
-          // White outer box fill
-          drawRect(color = Color.White, size = size)
-          // Outer stroke/border
-          val borderColor = if (isNoStroke) RetroSwatchBorder else parseHexColor(strokeHex)
-          val borderWidth = if (isNoStroke) outerBorder else 6.dp.toPx()
-          drawRect(
-            color = borderColor,
-            topLeft = Offset(borderWidth / 2f, borderWidth / 2f),
-            size = androidx.compose.ui.geometry.Size(w - borderWidth, h - borderWidth),
-            style = Stroke(width = borderWidth),
-          )
-          // Inner bright red frame when Stroke is None (CSS: inset 0 0 0 4px #fff, inset 0 0 0 7px #e11)
+          val outerBorder = 1.8.dp.toPx()
+          // Cream-white background
+          drawRect(color = Color(0xFFF6F5F1), size = size)
           if (isNoStroke) {
-            val inset = 6.dp.toPx()
-            val redW = 3.dp.toPx()
-            drawRect(
+            // Diagonal red slash matching reference image
+            drawLine(
               color = slashRed,
-              topLeft = Offset(inset + redW / 2f, inset + redW / 2f),
-              size = androidx.compose.ui.geometry.Size(w - (inset + redW / 2f) * 2f, h - (inset + redW / 2f) * 2f),
-              style = Stroke(width = redW),
+              start = Offset(outerBorder * 0.5f, h - outerBorder * 0.5f),
+              end = Offset(w - outerBorder * 0.5f, outerBorder * 0.5f),
+              strokeWidth = 2.8.dp.toPx(),
+            )
+            drawRect(
+              color = darkBorder,
+              topLeft = Offset(outerBorder / 2f, outerBorder / 2f),
+              size = androidx.compose.ui.geometry.Size(w - outerBorder, h - outerBorder),
+              style = Stroke(width = outerBorder),
+            )
+          } else {
+            val borderColor = parseHexColor(strokeHex)
+            val borderWidth = 6.dp.toPx()
+            drawRect(
+              color = borderColor,
+              topLeft = Offset(borderWidth / 2f, borderWidth / 2f),
+              size = androidx.compose.ui.geometry.Size(w - borderWidth, h - borderWidth),
+              style = Stroke(width = borderWidth),
+            )
+            drawRect(
+              color = darkBorder,
+              topLeft = Offset(outerBorder / 2f, outerBorder / 2f),
+              size = androidx.compose.ui.geometry.Size(w - outerBorder, h - outerBorder),
+              style = Stroke(width = outerBorder),
             )
           }
         }
       }
 
-      // Fill square (.fl) top-left — comes to front when active
+      // Fill square top-left — comes to front when active
       Box(
         modifier =
           Modifier.align(Alignment.TopStart)
-            .padding(start = 3.dp, top = 5.dp)
+            .padding(start = 1.dp, top = 2.dp)
             .size(38.dp)
             .zIndex(if (!activeTargetStroke) 2f else 0f)
-            .retroAmberOutline(active = !activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 3.dp)
+            .retroAmberOutline(active = !activeTargetStroke, cornerRadius = 0.dp, gap = 1.dp, strokeWidth = 2.5.dp)
             .let { base ->
               when {
                 hasGradient -> base.background(Brush.linearGradient(fillGradientHexes.map { parseHexColor(it) }))
-                isNoFill -> base.background(Color.White)
+                isNoFill -> base.background(Color(0xFFF6F5F1))
                 else -> base.background(parseHexColor(fillHex))
               }
             }
-            .border(width = 2.dp, color = RetroSwatchBorder)
+            .border(width = 1.8.dp, color = darkBorder)
             .combinedClickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
@@ -1202,11 +1211,11 @@ internal fun NeoEditorFillStrokeWidget(
         }
       }
 
-      // Swap arrows (⇄) top-right, crisp vector double-arrow matching image_bdaed0aa.png
+      // Curved double-headed swap arrow top-right matching reference image
       Box(
         modifier =
           Modifier.align(Alignment.TopEnd)
-            .padding(top = 4.dp, end = 2.dp)
+            .padding(top = 0.dp, end = 0.dp)
             .size(22.dp)
             .zIndex(3f)
             .clickable(
@@ -1222,48 +1231,52 @@ internal fun NeoEditorFillStrokeWidget(
         Canvas(modifier = Modifier.size(16.dp)) {
           val sx = size.width / 16f
           val sy = size.height / 16f
-          val sw = 1.35f * sx
-          val ink = RetroBtnInk
-          // Top arrow →
-          drawLine(ink, Offset(2f * sx, 5.2f * sy), Offset(13.5f * sx, 5.2f * sy), sw, StrokeCap.Round)
-          val topHead = Path().apply {
-            moveTo(10.8f * sx, 2.7f * sy)
-            lineTo(13.8f * sx, 5.2f * sy)
-            lineTo(10.8f * sx, 7.7f * sy)
+          val sw = 1.55f * sx
+          val ink = darkBorder
+          // 90° curved elbow arc from top-left to bottom-right
+          val arcPath = Path().apply {
+            moveTo(4.8f * sx, 4.2f * sy)
+            quadraticTo(11.8f * sx, 4.2f * sy, 11.8f * sx, 11.2f * sy)
           }
-          drawPath(topHead, ink, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
-          // Bottom arrow ←
-          drawLine(ink, Offset(2.5f * sx, 11.2f * sy), Offset(14f * sx, 11.2f * sy), sw, StrokeCap.Round)
-          val botHead = Path().apply {
-            moveTo(5.2f * sx, 8.7f * sy)
-            lineTo(2.2f * sx, 11.2f * sy)
-            lineTo(5.2f * sx, 13.7f * sy)
+          drawPath(arcPath, ink, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+          // Left filled arrowhead
+          val leftHead = Path().apply {
+            moveTo(1.8f * sx, 4.2f * sy)
+            lineTo(5.8f * sx, 1.4f * sy)
+            lineTo(5.8f * sx, 7.0f * sy)
+            close()
           }
-          drawPath(botHead, ink, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+          drawPath(leftHead, ink)
+          // Bottom filled arrowhead
+          val downHead = Path().apply {
+            moveTo(11.8f * sx, 14.2f * sy)
+            lineTo(9.0f * sx, 10.2f * sy)
+            lineTo(14.6f * sx, 10.2f * sy)
+            close()
+          }
+          drawPath(downHead, ink)
         }
       }
     }
 
-    // Right stacked column (.chp): Color | Gradient | None (23x23dp rounded 6dp, 6dp gap)
-    Column(
-      verticalArrangement = Arrangement.spacedBy(6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      modifier = Modifier.padding(top = 2.dp, bottom = 2.dp, end = 1.dp),
+    // Bottom horizontal row: Color | Gradient | None
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Solid color chip (flush 3dp amber ring outside 2dp #7D776B border when active)
       val previewColor =
         if (activeTargetStroke) {
           if (isNoStroke) Color.Black else parseHexColor(strokeHex)
         } else {
-          if (isNoFill || hasGradient) RetroYellowShape else parseHexColor(fillHex)
+          if (isNoFill || hasGradient) Color(0xFFE91E63) else parseHexColor(fillHex)
         }
+      // Solid color chip
       Box(
         modifier =
-          Modifier.size(23.dp)
-            .retroAmberOutline(active = targetIsSolid, cornerRadius = 6.dp, gap = 0.dp, strokeWidth = 3.dp)
-            .clip(RoundedCornerShape(6.dp))
+          Modifier.size(20.dp)
+            .retroAmberOutline(active = targetIsSolid, cornerRadius = 1.dp, gap = 0.dp, strokeWidth = 2.dp)
             .background(previewColor)
-            .border(width = 2.dp, color = RetroSwatchBorder, shape = RoundedCornerShape(6.dp))
+            .border(width = 1.4.dp, color = darkBorder)
             .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
@@ -1273,14 +1286,16 @@ internal fun NeoEditorFillStrokeWidget(
             .testTag("quick_mode_color"),
       )
 
-      // Gradient chip (purple -> blue diagonal)
+      // Gradient chip
+      val chipGradientColors =
+        if (fillGradientHexes.size >= 2) fillGradientHexes.map { parseHexColor(it) }
+        else listOf(Color(0xFFF68A55), Color(0xFFD92626))
       Box(
         modifier =
-          Modifier.size(23.dp)
-            .retroAmberOutline(active = targetIsGradient, cornerRadius = 6.dp, gap = 0.dp, strokeWidth = 3.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFA855F7), Color(0xFF3B82F6))))
-            .border(width = 2.dp, color = RetroSwatchBorder, shape = RoundedCornerShape(6.dp))
+          Modifier.size(20.dp)
+            .retroAmberOutline(active = targetIsGradient, cornerRadius = 1.dp, gap = 0.dp, strokeWidth = 2.dp)
+            .background(Brush.horizontalGradient(chipGradientColors))
+            .border(width = 1.4.dp, color = darkBorder)
             .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
@@ -1291,14 +1306,13 @@ internal fun NeoEditorFillStrokeWidget(
             .testTag("quick_mode_gradient"),
       )
 
-      // None chip (ivory bg with bold diagonal red slash)
+      // None chip (ivory bg with diagonal red slash)
       Box(
         modifier =
-          Modifier.size(23.dp)
-            .retroAmberOutline(active = targetIsNone, cornerRadius = 6.dp, gap = 0.dp, strokeWidth = 3.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFFF3F2EE))
-            .border(width = 2.dp, color = RetroSwatchBorder, shape = RoundedCornerShape(6.dp))
+          Modifier.size(20.dp)
+            .retroAmberOutline(active = targetIsNone, cornerRadius = 1.dp, gap = 0.dp, strokeWidth = 2.dp)
+            .background(Color(0xFFF6F5F1))
+            .border(width = 1.4.dp, color = darkBorder)
             .clickable(
               interactionSource = remember { MutableInteractionSource() },
               indication = null,
@@ -1312,7 +1326,7 @@ internal fun NeoEditorFillStrokeWidget(
             color = slashRed,
             start = Offset(1.dp.toPx(), size.height - 1.dp.toPx()),
             end = Offset(size.width - 1.dp.toPx(), 1.dp.toPx()),
-            strokeWidth = 2.8.dp.toPx(),
+            strokeWidth = 2.2.dp.toPx(),
           )
         }
       }

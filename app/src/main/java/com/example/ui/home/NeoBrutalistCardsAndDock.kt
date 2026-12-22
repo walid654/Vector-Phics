@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,7 +49,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -85,16 +90,16 @@ internal fun NeoHeader(modifier: Modifier = Modifier) {
     Box(
       modifier =
         Modifier.size(52.dp)
-          .neoHardShadow(offsetX = 3.dp, offsetY = 3.dp, cornerRadius = 14.dp, color = NeoLogoPurple)
-          .background(NeoLogoBlack, RoundedCornerShape(14.dp))
-          .border(3.dp, NeoLogoBlack, RoundedCornerShape(14.dp)),
+          .clip(RoundedCornerShape(14.dp))
+          .background(Color(0xFFFBF9EC), RoundedCornerShape(14.dp))
+          .border(1.dp, Color(0xFFE6E2D3), RoundedCornerShape(14.dp)),
       contentAlignment = Alignment.Center,
     ) {
       Image(
         painter = painterResource(id = R.drawable.vp_logo_mark),
         contentDescription = "Vectorphic logo",
         contentScale = ContentScale.Fit,
-        modifier = Modifier.size(42.dp),
+        modifier = Modifier.fillMaxSize(),
       )
     }
     Text(
@@ -399,7 +404,7 @@ internal fun NeoFolderTemplateCard(
 }
 
 /**
- * Floating neo-brutalist dock with Home, overlapping pink "+" (wiggles once after load), Projects.
+ * Soft neumorphic bottom dock with Home, overlapping amber "+" inside a cream ring, and Projects.
  */
 @Composable
 internal fun NeoFloatingDock(
@@ -408,6 +413,7 @@ internal fun NeoFloatingDock(
   onHomeClick: () -> Unit,
   onPlusClick: () -> Unit,
   onProjectsClick: () -> Unit,
+  applyNavigationBarsPadding: Boolean = false,
   modifier: Modifier = Modifier,
 ) {
   val plusInteraction = remember { MutableInteractionSource() }
@@ -432,49 +438,102 @@ internal fun NeoFloatingDock(
     }
   }
 
+  val dockTopRadius = 28.dp
+  val barShape = RoundedCornerShape(topStart = dockTopRadius, topEnd = dockTopRadius)
+  val dockSurface = Color(0xFFF6F4EF)
+  val amberTop = Color(0xFFF4B642)
+  val amberBottom = Color(0xFFECA329)
+
   Box(
     modifier = modifier.fillMaxWidth(),
     contentAlignment = Alignment.BottomCenter,
   ) {
-    val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    // Crisp white flush dock with clean dark charcoal top border matching reference image
-    Row(
+    // Soft warm-cream flush dock with subtle upward shadow & crisp white top highlight (no dark border)
+    Box(
       modifier =
         Modifier.fillMaxWidth()
-          .padding(top = 18.dp)
-          .height(64.dp)
-          .background(Color.White, barShape)
-          .border(2.dp, Color(0xFF1A1815), barShape),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceAround,
+          .padding(top = 24.dp)
+          .shadow(
+            elevation = 10.dp,
+            shape = barShape,
+            ambientColor = Color(0x423A342B),
+            spotColor = Color(0x4A3A342B),
+          )
+          .background(dockSurface, barShape)
+          .drawBehind {
+            val r = dockTopRadius.toPx()
+            val strokePx = 1.5.dp.toPx()
+            val half = strokePx / 2f
+            val highlightPath = Path().apply {
+              moveTo(half, size.height)
+              lineTo(half, r)
+              arcTo(
+                rect = androidx.compose.ui.geometry.Rect(half, half, r * 2f - half, r * 2f - half),
+                startAngleDegrees = 180f,
+                sweepAngleDegrees = 90f,
+                forceMoveTo = false,
+              )
+              lineTo(size.width - r, half)
+              arcTo(
+                rect = androidx.compose.ui.geometry.Rect(
+                  size.width - r * 2f + half,
+                  half,
+                  size.width - half,
+                  r * 2f - half,
+                ),
+                startAngleDegrees = 270f,
+                sweepAngleDegrees = 90f,
+                forceMoveTo = false,
+              )
+              lineTo(size.width - half, size.height)
+            }
+            drawPath(
+              path = highlightPath,
+              color = Color.White.copy(alpha = 0.92f),
+              style = Stroke(width = strokePx),
+            )
+          }
+          .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier),
     ) {
-      NeoDockTab(
-        label = "Home",
-        selected = isHomeSelected,
-        isFolder = false,
-        onClick = onHomeClick,
-        modifier = Modifier.testTag("home_nav_home"),
-      )
-      Spacer(Modifier.width(64.dp))
-      NeoDockTab(
-        label = "Projects",
-        selected = !isHomeSelected,
-        isFolder = true,
-        onClick = onProjectsClick,
-        modifier = Modifier.testTag("home_nav_projects"),
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth().height(64.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceAround,
+      ) {
+        NeoDockTab(
+          label = "Home",
+          selected = isHomeSelected,
+          isFolder = false,
+          onClick = onHomeClick,
+          modifier = Modifier.testTag("home_nav_home"),
+        )
+        Spacer(Modifier.width(72.dp))
+        NeoDockTab(
+          label = "Projects",
+          selected = !isHomeSelected,
+          isFolder = true,
+          onClick = onProjectsClick,
+          modifier = Modifier.testTag("home_nav_projects"),
+        )
+      }
     }
 
-    // Center overlapping yellow "+" circle with crisp black border
+    // Center overlapping golden-amber "+" circle framed by a thick cream halo ring with soft shadow
     val pressShiftY = if (plusPressed) 2.dp else 0.dp
     Box(
       modifier =
         Modifier.align(Alignment.TopCenter)
-          .offset { IntOffset(0, (pressShiftY - 2.dp).roundToPx()) }
+          .offset { IntOffset(0, pressShiftY.roundToPx()) }
           .graphicsLayer { rotationZ = wiggleRotation.value }
-          .size(58.dp)
-          .background(Color(0xFFFAD32C), CircleShape)
-          .border(2.2.dp, Color(0xFF1A1815), CircleShape)
+          .size(68.dp)
+          .shadow(
+            elevation = 8.dp,
+            shape = CircleShape,
+            ambientColor = Color(0x523A342B),
+            spotColor = Color(0x603A342B),
+          )
+          .background(dockSurface, CircleShape)
+          .border(1.dp, Color.White.copy(alpha = 0.9f), CircleShape)
           .clip(CircleShape)
           .clickable(
             interactionSource = plusInteraction,
@@ -486,23 +545,52 @@ internal fun NeoFloatingDock(
           .testTag("home_fab_new"),
       contentAlignment = Alignment.Center,
     ) {
-      Canvas(modifier = Modifier.size(26.dp)) {
-        val sx = size.width / 24f
-        val sy = size.height / 24f
-        drawLine(
-          color = NeoBlack,
-          start = Offset(12f * sx, 5f * sy),
-          end = Offset(12f * sx, 19f * sy),
-          strokeWidth = 3.4f * sx,
-          cap = StrokeCap.Round,
-        )
-        drawLine(
-          color = NeoBlack,
-          start = Offset(5f * sx, 12f * sy),
-          end = Offset(19f * sx, 12f * sy),
-          strokeWidth = 3.4f * sx,
-          cap = StrokeCap.Round,
-        )
+      Box(
+        modifier =
+          Modifier.size(56.dp)
+            .clip(CircleShape)
+            .background(
+              brush = Brush.verticalGradient(colors = listOf(amberTop, amberBottom)),
+              shape = CircleShape,
+            )
+            .drawBehind {
+              // Subtle top inner crescent highlight matching the reference button
+              val inset = 1.dp.toPx()
+              drawArc(
+                brush = Brush.verticalGradient(
+                  colors = listOf(Color.White.copy(alpha = 0.55f), Color.Transparent),
+                  startY = 0f,
+                  endY = size.height * 0.45f,
+                ),
+                startAngle = 195f,
+                sweepAngle = 150f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - inset * 2f, size.height - inset * 2f),
+                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+              )
+            },
+        contentAlignment = Alignment.Center,
+      ) {
+        Canvas(modifier = Modifier.size(22.dp)) {
+          val sx = size.width / 24f
+          val sy = size.height / 24f
+          val strokePx = 3.6f * sx
+          drawLine(
+            color = Color(0xFF141210),
+            start = Offset(12f * sx, 4f * sy),
+            end = Offset(12f * sx, 20f * sy),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Butt,
+          )
+          drawLine(
+            color = Color(0xFF141210),
+            start = Offset(4f * sx, 12f * sy),
+            end = Offset(20f * sx, 12f * sy),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Butt,
+          )
+        }
       }
     }
   }
@@ -516,11 +604,11 @@ private fun NeoDockTab(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val textColor = if (selected) NeoBlack else NeoInactiveTab
+  val contentColor = if (selected) Color(0xFF141210) else Color(0xFF6B6760)
   Column(
     modifier =
       modifier
-        .width(80.dp)
+        .width(84.dp)
         .heightIn(min = 48.dp)
         .clip(RoundedCornerShape(14.dp))
         .clickable(role = Role.Tab, onClick = onClick)
@@ -528,39 +616,47 @@ private fun NeoDockTab(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
   ) {
-    Canvas(modifier = Modifier.size(22.dp)) {
+    Canvas(modifier = Modifier.size(24.dp)) {
       val sx = size.width / 24f
       val sy = size.height / 24f
       if (!isFolder) {
         val home = Path().apply {
           moveTo(12f * sx, 3f * sy)
-          lineTo(3f * sx, 11f * sy)
-          lineTo(5f * sx, 11f * sy)
+          lineTo(3.5f * sx, 10.5f * sy)
+          lineTo(5f * sx, 10.5f * sy)
           lineTo(5f * sx, 20f * sy)
-          lineTo(10f * sx, 20f * sy)
-          lineTo(10f * sx, 14f * sy)
-          lineTo(14f * sx, 14f * sy)
-          lineTo(14f * sx, 20f * sy)
+          lineTo(9.8f * sx, 20f * sy)
+          lineTo(9.8f * sx, 14f * sy)
+          lineTo(14.2f * sx, 14f * sy)
+          lineTo(14.2f * sx, 20f * sy)
           lineTo(19f * sx, 20f * sy)
-          lineTo(19f * sx, 11f * sy)
-          lineTo(21f * sx, 11f * sy)
+          lineTo(19f * sx, 10.5f * sy)
+          lineTo(20.5f * sx, 10.5f * sy)
           close()
         }
-        drawPath(home, color = NeoBlack, style = Fill)
+        drawPath(
+          home,
+          color = contentColor,
+          style = if (selected) Fill else Stroke(width = 2.1f * sx, join = StrokeJoin.Round),
+        )
       } else {
         val folder = Path().apply {
-          moveTo(3f * sx, 6f * sy)
-          lineTo(10f * sx, 6f * sy)
-          lineTo(12f * sx, 8f * sy)
-          lineTo(21f * sx, 8f * sy)
+          moveTo(3f * sx, 6.5f * sy)
+          lineTo(9.5f * sx, 6.5f * sy)
+          lineTo(11.8f * sx, 9f * sy)
+          lineTo(21f * sx, 9f * sy)
           lineTo(21f * sx, 19f * sy)
           lineTo(3f * sx, 19f * sy)
           close()
         }
         drawPath(
           folder,
-          color = NeoBlack,
-          style = Stroke(width = 2.4f * sx, join = StrokeJoin.Round),
+          color = contentColor,
+          style = if (selected) {
+            Fill
+          } else {
+            Stroke(width = 2.3f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+          },
         )
       }
     }
@@ -568,9 +664,9 @@ private fun NeoDockTab(
     Text(
       text = label,
       fontFamily = NeoSpaceGrotesk,
-      fontWeight = FontWeight.Bold,
+      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       fontSize = 12.sp,
-      color = textColor,
+      color = contentColor,
       maxLines = 1,
     )
   }

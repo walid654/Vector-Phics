@@ -191,6 +191,8 @@ data class EditorUiState(
   val liquifyAffectOutHandles: Boolean = true,
   val eyedropperTargetIds: Set<String> = emptySet(),
   val eyedropperAppliesToStroke: Boolean = false,
+  val eyedropperGradientTargetStopIndex: Int? = null,
+  val selectedGradientStopIndex: Int = 0,
   val zoomScale: Float = 1f,
   val panOffset: Offset = Offset.Zero,
   val showGrid: Boolean = false,
@@ -965,96 +967,21 @@ class EditorViewModel(
         addStickyNote()
       }
       StudioToolMode.GRADIENT_TOOL -> {
+        ensureGradientInitializedOnSelected()
         val sel = _uiState.value.primarySelected
-        when (sel) {
-          is ShapeElement -> {
-            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
-              val start =
-                if (sel.fillColorHex.equals("#00000000", true) ||
-                  sel.fillColorHex.equals("#B4B4B4", true) ||
-                  sel.fillColorHex.equals("#CBD5E1", true)
-                ) "#4F46E5" else sel.fillColorHex
-              updateSelectedShape {
-                it.copy(
-                  fillColorHex = start,
-                  gradientHexEnd = "#FB7185",
-                  gradientStopsHex = listOf(start, "#FB7185"),
-                )
-              }
-            }
-            _uiState.update {
-              it.copy(
-                activeToolMode = mode,
-                shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
-                isToolsDockOpen = false,
-                activeContextSheet = ContextSheet.SHAPE_EDIT,
-              )
-            }
-          }
-          is VectorPathElement -> {
-            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
-              val start = sel.fillColorHex?.takeUnless { it.equals("#00000000", true) } ?: "#4F46E5"
-              updateSelectedVectorPath {
-                it.copy(
-                  isClosed = true,
-                  fillColorHex = start,
-                  gradientHexEnd = "#FB7185",
-                  gradientStopsHex = listOf(start, "#FB7185"),
-                )
-              }
-            }
-            _uiState.update {
-              it.copy(
-                activeToolMode = mode,
-                shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
-                isToolsDockOpen = false,
-                activeContextSheet = ContextSheet.SHAPE_EDIT,
-              )
-            }
-          }
-          is TextElement -> {
-            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
-              val start = sel.colorHex.takeUnless { it.equals("#00000000", true) } ?: "#4F46E5"
-              updateSelectedText {
-                it.copy(
-                  colorHex = start,
-                  gradientHexEnd = "#FB7185",
-                  gradientStopsHex = listOf(start, "#FB7185"),
-                )
-              }
-            }
-            _uiState.update {
-              it.copy(
-                activeToolMode = mode,
-                shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
-                isToolsDockOpen = false,
-                activeContextSheet = ContextSheet.SHAPE_EDIT,
-              )
-            }
-          }
-          is VectorIconElement -> {
-            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
-              val start = if (sel.fillColorHex.equals("#0F172A", true)) "#4F46E5" else sel.fillColorHex
-              updateSelectedVectorIcon {
-                it.copy(
-                  fillColorHex = start,
-                  gradientHexEnd = "#FB7185",
-                  gradientStopsHex = listOf(start, "#FB7185"),
-                )
-              }
-            }
-            _uiState.update {
-              it.copy(
-                activeToolMode = mode,
-                shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
-                isToolsDockOpen = false,
-                activeContextSheet = ContextSheet.SHAPE_EDIT,
-              )
-            }
-          }
-          else -> {
-            _uiState.update { it.copy(activeToolMode = mode, messageBanner = "Select a shape, path, icon, or text to apply gradient") }
-          }
+        val isSupported =
+          sel is ShapeElement || sel is VectorPathElement || sel is TextElement || sel is VectorIconElement
+        _uiState.update {
+          it.copy(
+            activeToolMode = mode,
+            shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
+            isToolsDockOpen = false,
+            isDirectNodeEditing = false,
+            selectedVectorNodeIndex = null,
+            activeContextSheet = null,
+            selectedGradientStopIndex = 0,
+            messageBanner = if (isSupported) null else "Select a shape, path, icon, or text to apply gradient",
+          )
         }
       }
       StudioToolMode.FILL_TOOL -> {
@@ -1197,14 +1124,15 @@ class EditorViewModel(
             activeBrush = null,
             isEraserActive = false,
             isDirectNodeEditing = false,
+            activeContextSheet = null,
             eyedropperTargetIds = it.selectedIds,
             eyedropperAppliesToStroke = forStroke,
             isToolsDockOpen = false,
             messageBanner =
               when {
-                forStroke && it.selectedIds.isNotEmpty() -> "Eyedropper: Tap any object to pick stroke color"
-                it.selectedIds.isNotEmpty() -> "Eyedropper: Tap any object to copy fill, gradient & stroke"
-                else -> "Eyedropper: Tap any object to sample its color"
+                forStroke && it.selectedIds.isNotEmpty() -> "Eyedropper: Tap or drag on image/shape to pick stroke color"
+                it.selectedIds.isNotEmpty() -> "Eyedropper: Tap or drag on image/shape to pick fill color"
+                else -> "Eyedropper: Tap or drag anywhere to sample color"
               },
           )
         }
@@ -1270,39 +1198,16 @@ class EditorViewModel(
         }
       }
       StudioToolMode.GRADIENT_TOOL -> {
-        when (val sel = _uiState.value.primarySelected) {
-          is ShapeElement -> {
-            if (sel.gradientHexEnd == null) {
-              updateSelectedShape {
-                it.copy(
-                  fillColorHex = if (it.fillColorHex.equals("#CBD5E1", true) || it.fillColorHex.equals("#B4B4B4", true)) "#4F46E5" else it.fillColorHex,
-                  gradientHexEnd = "#FB7185",
-                )
-              }
-            }
-          }
-          is VectorPathElement -> {
-            if (sel.gradientHexEnd == null) {
-              updateSelectedVectorPath {
-                it.copy(
-                  isClosed = true,
-                  fillColorHex = it.fillColorHex ?: "#4F46E5",
-                  gradientHexEnd = "#FB7185",
-                )
-              }
-            }
-          }
-          is VectorIconElement -> {
-            if (sel.gradientHexEnd == null && sel.gradientStopsHex.size < 2) {
-              updateSelectedVectorIcon {
-                it.copy(
-                  fillColorHex = if (it.fillColorHex.equals("#0F172A", true)) "#4F46E5" else it.fillColorHex,
-                  gradientHexEnd = "#FB7185",
-                )
-              }
-            }
-          }
-          else -> Unit
+        ensureGradientInitializedOnSelected()
+        _uiState.update {
+          it.copy(
+            activeToolMode = StudioToolMode.GRADIENT_TOOL,
+            shapeEditSubTool = StudioToolMode.GRADIENT_TOOL,
+            isDirectNodeEditing = false,
+            selectedVectorNodeIndex = null,
+            activeContextSheet = null,
+            selectedGradientStopIndex = 0,
+          )
         }
       }
       StudioToolMode.FILL_TOOL -> {
@@ -1659,64 +1564,26 @@ class EditorViewModel(
     val clicked = elements.firstOrNull { it.id == elementId } ?: return
     val currentState = _uiState.value
 
-    // Eyedropper mode: copy exact fill, gradient, and stroke appearance from clicked element
+    // Eyedropper mode fallback: apply solid sampled color only (never copy gradient)
     if (currentState.activeToolMode == StudioToolMode.EYEDROPPER) {
       val appearance = sampleAppearance(clicked)
       val sampledHex =
         if (currentState.eyedropperAppliesToStroke && appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) {
           appearance.strokeColorHex
         } else {
-          appearance.fillColorHex ?: elementPrimaryHex(clicked)
-        }
-      val forStroke = currentState.eyedropperAppliesToStroke
-      if (sampledHex != null || appearance.gradientStopsHex.size >= 2 || !appearance.gradientHexEnd.isNullOrBlank()) {
-        val targetIds = currentState.eyedropperTargetIds
-        if (targetIds.isNotEmpty()) {
-          commitMutation { d ->
-            d.updateActivePage { page ->
-              page.copy(
-                elements = page.elements.map { el ->
-                  if (el.id in targetIds && !el.isLocked) {
-                    applyAppearanceToElement(
-                      target = el,
-                      appearance = appearance,
-                      fallbackHex = sampledHex ?: appearance.strokeColorHex,
-                      forStrokeOnly = forStroke,
-                    )
-                  } else el
-                }
-              )
-            }
-          }
-        }
-        val brushHex =
           appearance.gradientStopsHex.firstOrNull()
-            ?: sampledHex
-            ?: appearance.strokeColorHex
-        val hasGradient = appearance.gradientStopsHex.size >= 2 || !appearance.gradientHexEnd.isNullOrBlank()
-        _uiState.update {
-          it.copy(
-            brushColorHex = brushHex,
-            activeToolMode = StudioToolMode.SELECT,
-            eyedropperTargetIds = emptySet(),
-            eyedropperAppliesToStroke = false,
-            selectedIds = targetIds.ifEmpty { setOf(elementId) },
-            messageBanner =
-              when {
-                forStroke && targetIds.isNotEmpty() -> "Applied stroke color $brushHex"
-                hasGradient && targetIds.isNotEmpty() -> "Copied gradient & stroke style"
-                targetIds.isNotEmpty() -> "Copied fill & stroke style"
-                else -> "Sampled $brushHex"
-              },
-          )
+            ?: appearance.fillColorHex
+            ?: elementPrimaryHex(clicked)
         }
+      if (!sampledHex.isNullOrBlank()) {
+        applyEyedropperSampledHex(sampledHex)
       } else {
         _uiState.update {
           it.copy(
             activeToolMode = StudioToolMode.SELECT,
             eyedropperTargetIds = emptySet(),
             eyedropperAppliesToStroke = false,
-            messageBanner = "No fill or stroke style found on selected item",
+            messageBanner = "No color found at that spot",
           )
         }
       }
@@ -2094,7 +1961,7 @@ class EditorViewModel(
       val pathEl = el as? VectorPathElement ?: return@updateSingleElementLive el
       if (pathEl.nodes.size < 2 || !pathEl.compoundSvgPath.isNullOrBlank()) return@updateSingleElementLive el
       val baseStrokePx = (pathEl.strokeWidthDp.coerceAtLeast(2f)) * 2f
-      val nextScale = (targetWidthPx / baseStrokePx).coerceIn(0.06f, 5.5f)
+      val nextScale = (targetWidthPx / baseStrokePx).coerceIn(0.05f, 12f)
       val nextProfile =
         VariableWidthHelper.upsertProfilePoint(
           existing = pathEl.widthProfile,
@@ -2115,7 +1982,7 @@ class EditorViewModel(
         it.copy(
           activeToolMode = StudioToolMode.FILL_TOOL,
           isToolsDockOpen = true,
-          messageBanner = "Select an object or pick a color for the page/brush",
+          messageBanner = "Select a shape to apply color",
         )
       }
       return
@@ -2142,6 +2009,10 @@ class EditorViewModel(
     val fillColorHex: String?,
     val gradientHexEnd: String? = null,
     val gradientStopsHex: List<String> = emptyList(),
+    val gradientStops: List<com.example.model.GradientStop> = emptyList(),
+    val gradientVector: List<Float> = emptyList(),
+    val gradientType: String = "linear",
+    val gradientPoints: List<com.example.model.GradientPoint> = emptyList(),
     val gradientAngleDeg: Float = 45f,
     val isRadialGradient: Boolean = false,
     val hasStrokeInfo: Boolean = false,
@@ -2157,6 +2028,10 @@ class EditorViewModel(
           fillColorHex = el.fillColorHex,
           gradientHexEnd = el.gradientHexEnd,
           gradientStopsHex = el.gradientStopsHex,
+          gradientStops = el.gradientStops,
+          gradientVector = el.gradientVector,
+          gradientType = el.gradientType,
+          gradientPoints = el.gradientPoints,
           gradientAngleDeg = el.gradientAngleDeg,
           isRadialGradient = el.isRadialGradient,
           hasStrokeInfo = true,
@@ -2169,6 +2044,10 @@ class EditorViewModel(
           fillColorHex = el.fillColorHex,
           gradientHexEnd = el.gradientHexEnd,
           gradientStopsHex = el.gradientStopsHex,
+          gradientStops = el.gradientStops,
+          gradientVector = el.gradientVector,
+          gradientType = el.gradientType,
+          gradientPoints = el.gradientPoints,
           gradientAngleDeg = el.gradientAngleDeg,
           isRadialGradient = el.isRadialGradient,
           hasStrokeInfo = true,
@@ -2181,6 +2060,10 @@ class EditorViewModel(
           fillColorHex = el.colorHex,
           gradientHexEnd = el.gradientHexEnd,
           gradientStopsHex = el.gradientStopsHex,
+          gradientStops = el.gradientStops,
+          gradientVector = el.gradientVector,
+          gradientType = el.gradientType,
+          gradientPoints = el.gradientPoints,
           gradientAngleDeg = el.gradientAngleDeg,
           isRadialGradient = el.isRadialGradient,
           hasStrokeInfo = !el.strokeColorHex.isNullOrBlank() || el.strokeWidthDp > 0.1f,
@@ -2192,6 +2075,10 @@ class EditorViewModel(
           fillColorHex = el.fillColorHex,
           gradientHexEnd = el.gradientHexEnd,
           gradientStopsHex = el.gradientStopsHex,
+          gradientStops = el.gradientStops,
+          gradientVector = el.gradientVector,
+          gradientType = el.gradientType,
+          gradientPoints = el.gradientPoints,
           gradientAngleDeg = el.gradientAngleDeg,
           isRadialGradient = el.isRadialGradient,
         )
@@ -2259,6 +2146,10 @@ class EditorViewModel(
           fillColorHex = startHex,
           gradientHexEnd = endHex,
           gradientStopsHex = stops,
+          gradientStops = appearance.gradientStops,
+          gradientVector = appearance.gradientVector,
+          gradientType = appearance.gradientType,
+          gradientPoints = appearance.gradientPoints,
           gradientAngleDeg = appearance.gradientAngleDeg,
           isRadialGradient = appearance.isRadialGradient,
           strokeColorHex = if (appearance.hasStrokeInfo) appearance.strokeColorHex else target.strokeColorHex,
@@ -2270,6 +2161,10 @@ class EditorViewModel(
           fillColorHex = if (stops.size >= 2) startHex else appearance.fillColorHex,
           gradientHexEnd = endHex,
           gradientStopsHex = stops,
+          gradientStops = appearance.gradientStops,
+          gradientVector = appearance.gradientVector,
+          gradientType = appearance.gradientType,
+          gradientPoints = appearance.gradientPoints,
           gradientAngleDeg = appearance.gradientAngleDeg,
           isRadialGradient = appearance.isRadialGradient,
           strokeColorHex = if (appearance.hasStrokeInfo) appearance.strokeColorHex else target.strokeColorHex,
@@ -2281,6 +2176,10 @@ class EditorViewModel(
           colorHex = startHex,
           gradientHexEnd = endHex,
           gradientStopsHex = stops,
+          gradientStops = appearance.gradientStops,
+          gradientVector = appearance.gradientVector,
+          gradientType = appearance.gradientType,
+          gradientPoints = appearance.gradientPoints,
           gradientAngleDeg = appearance.gradientAngleDeg,
           isRadialGradient = appearance.isRadialGradient,
           strokeColorHex = if (appearance.hasStrokeInfo && appearance.strokeWidthDp > 0.1f) appearance.strokeColorHex else null,
@@ -2291,6 +2190,10 @@ class EditorViewModel(
           fillColorHex = startHex,
           gradientHexEnd = endHex,
           gradientStopsHex = stops,
+          gradientStops = appearance.gradientStops,
+          gradientVector = appearance.gradientVector,
+          gradientType = appearance.gradientType,
+          gradientPoints = appearance.gradientPoints,
           gradientAngleDeg = appearance.gradientAngleDeg,
           isRadialGradient = appearance.isRadialGradient,
         )
@@ -2299,12 +2202,133 @@ class EditorViewModel(
     }
   }
 
+  fun applyEyedropperSampledHex(rawHex: String, fallbackForStroke: Boolean = false) {
+    val cleanHex = rawHex.trim().uppercase(java.util.Locale.US)
+    val hex = if (cleanHex.startsWith("#")) cleanHex else "#$cleanHex"
+    val state = _uiState.value
+    val gradStopIdx = state.eyedropperGradientTargetStopIndex
+    if (gradStopIdx != null) {
+      val sel = state.primarySelected
+      if (sel != null && !sel.isLocked) {
+        val gType = effectiveGradientTypeFor(sel)
+        if (com.example.model.GradientHelper.isFreeType(gType)) {
+          updateFreeformPointColor(gradStopIdx, hex, commit = true)
+        } else {
+          updateGradientStopColor(gradStopIdx, hex, commit = true)
+        }
+      }
+      _uiState.update {
+        it.copy(
+          brushColorHex = hex,
+          activeToolMode = StudioToolMode.GRADIENT_TOOL,
+          eyedropperTargetIds = emptySet(),
+          eyedropperAppliesToStroke = false,
+          eyedropperGradientTargetStopIndex = null,
+          messageBanner = "Picked $hex for gradient",
+        )
+      }
+      return
+    }
+    val targetIds = state.eyedropperTargetIds.ifEmpty { state.selectedIds }
+    val forStroke = state.eyedropperAppliesToStroke || fallbackForStroke
+    if (targetIds.isNotEmpty()) {
+      commitMutation { d ->
+        d.updateActivePage { page ->
+          page.copy(
+            elements = page.elements.map { el ->
+              if (el.id in targetIds && !el.isLocked) {
+                if (forStroke) {
+                  when (el) {
+                    is ShapeElement ->
+                      el.copy(
+                        strokeColorHex = hex,
+                        strokeWidthDp = if (el.strokeWidthDp <= 0.1f) 4f else el.strokeWidthDp,
+                      )
+                    is VectorPathElement ->
+                      el.copy(
+                        strokeColorHex = hex,
+                        strokeWidthDp = if (el.strokeWidthDp <= 0.1f) 4f else el.strokeWidthDp,
+                      )
+                    is TextElement ->
+                      el.copy(
+                        strokeColorHex = hex,
+                        strokeWidthDp = if (el.strokeWidthDp <= 0.1f) 2f else el.strokeWidthDp,
+                      )
+                    else -> applyColorToElement(el, hex)
+                  }
+                } else {
+                  applyColorToElement(el, hex)
+                }
+              } else el
+            },
+          )
+        }
+      }
+    }
+    _uiState.update {
+      it.copy(
+        brushColorHex = hex,
+        activeToolMode = StudioToolMode.SELECT,
+        eyedropperTargetIds = emptySet(),
+        eyedropperAppliesToStroke = false,
+        eyedropperGradientTargetStopIndex = null,
+        selectedIds = targetIds,
+        messageBanner =
+          when {
+            forStroke && targetIds.isNotEmpty() -> "Applied stroke color $hex"
+            targetIds.isNotEmpty() -> "Applied fill color $hex"
+            else -> "Sampled $hex"
+          },
+      )
+    }
+  }
+
   private fun applyColorToElement(el: CanvasElement, hex: String): CanvasElement =
     when (el) {
-      is ShapeElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
-      is VectorPathElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
-      is TextElement -> el.copy(colorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
-      is VectorIconElement -> el.copy(fillColorHex = hex, gradientHexEnd = null, gradientStopsHex = emptyList())
+      is ShapeElement ->
+        el.copy(
+          fillColorHex = hex,
+          gradientHexEnd = null,
+          gradientStopsHex = emptyList(),
+          gradientStops = emptyList(),
+          gradientVector = emptyList(),
+          gradientType = "linear",
+          gradientPoints = emptyList(),
+          isRadialGradient = false,
+        )
+      is VectorPathElement ->
+        el.copy(
+          fillColorHex = hex,
+          gradientHexEnd = null,
+          gradientStopsHex = emptyList(),
+          gradientStops = emptyList(),
+          gradientVector = emptyList(),
+          gradientType = "linear",
+          gradientPoints = emptyList(),
+          isRadialGradient = false,
+        )
+      is TextElement ->
+        el.copy(
+          colorHex = hex,
+          gradientHexEnd = null,
+          gradientStopsHex = emptyList(),
+          gradientStops = emptyList(),
+          gradientVector = emptyList(),
+          gradientType = "linear",
+          gradientPoints = emptyList(),
+          isRadialGradient = false,
+        )
+      is VectorIconElement ->
+        el.copy(
+          fillColorHex = hex,
+          gradientHexEnd = null,
+          gradientStopsHex = emptyList(),
+          gradientStops = emptyList(),
+          gradientVector = emptyList(),
+          gradientType = "linear",
+          gradientPoints = emptyList(),
+          isRadialGradient = false,
+        )
       is DrawStrokeElement -> el.copy(colorHex = hex)
       else -> el
     }
@@ -3281,6 +3305,10 @@ class EditorViewModel(
       fillColorHex = if (isClosed) shape.fillColorHex else null,
       gradientHexEnd = shape.gradientHexEnd,
       gradientStopsHex = shape.gradientStopsHex,
+      gradientStops = shape.gradientStops,
+      gradientVector = shape.gradientVector,
+      gradientType = shape.gradientType,
+      gradientPoints = shape.gradientPoints,
       gradientAngleDeg = shape.gradientAngleDeg,
       isRadialGradient = shape.isRadialGradient,
       strokeColorHex = if (shape.shapeKind.isStrokeOnlyLineTool) shape.fillColorHex else shape.strokeColorHex,
@@ -3862,11 +3890,16 @@ class EditorViewModel(
 
       // Dynamically refine stretched or sharply curving edges inside the brush so spirals/lobes stay completely round
       val isTwirl = mode == StudioToolMode.TWIRL_TOOL
+      val isWarp = mode == StudioToolMode.WARP_TOOL
+      val isBloat = mode == StudioToolMode.BLOAT_TOOL
       val maxSegLen =
-        if (isTwirl) (kotlin.math.min(rx, ry) * 0.13f).coerceIn(4f, 11f)
-        else (kotlin.math.min(rx, ry) * (0.24f - detail * 0.012f)).coerceIn(6f, 20f)
+        when {
+          isTwirl -> (kotlin.math.min(rx, ry) * 0.12f).coerceIn(4f, 10f)
+          isWarp || isBloat -> (kotlin.math.min(rx, ry) * 0.16f).coerceIn(5f, 13f)
+          else -> (kotlin.math.min(rx, ry) * (0.20f - detail * 0.011f)).coerceIn(5f, 16f)
+        }
       var nodes = pathEl.nodes
-      val passes = if (isTwirl) 2 else 1
+      val passes = if (isTwirl || isWarp || isBloat) 2 else 1
       for (p in 0 until passes) {
         nodes =
           refineSegmentsNearBrush(
@@ -3883,7 +3916,7 @@ class EditorViewModel(
             cosB = cosB,
             sinB = sinB,
             maxEdgeArtPx = maxSegLen,
-            maxTotalNodes = 1800,
+            maxTotalNodes = 2200,
             checkAngularSpan = isTwirl,
           )
       }
@@ -3926,12 +3959,12 @@ class EditorViewModel(
 
         return when (mode) {
           StudioToolMode.WARP_TOOL -> {
-            val push = wt * (0.95f * intensity)
+            val push = wt * (1.15f * intensity)
             Pair(px + deltaLocalX * push, py + deltaLocalY * push)
           }
           StudioToolMode.TWIRL_TOOL -> {
             // Smooth CCW vortex swirl matching Adobe Illustrator's Twirl Tool
-            val angleRad = -wt * 0.36f * intensity
+            val angleRad = -wt * 0.38f * intensity
             val c = cos(angleRad)
             val s = sin(angleRad)
             Pair(
@@ -3940,52 +3973,53 @@ class EditorViewModel(
             )
           }
           StudioToolMode.PUCKER_TOOL -> {
-            val pull = (wt * 0.20f * intensity).coerceAtMost(0.55f)
-            val follow = if (deltaLocalX != 0f || deltaLocalY != 0f) wt * 0.92f * intensity else 0f
+            val pull = (wt * 0.22f * intensity).coerceAtMost(0.60f)
+            val follow = if (deltaLocalX != 0f || deltaLocalY != 0f) wt * 1.0f * intensity else 0f
             Pair(
               px - dx * pull + deltaLocalX * follow,
               py - dy * pull + deltaLocalY * follow,
             )
           }
           StudioToolMode.BLOAT_TOOL -> {
-            val pushDist = wt * rEff * 0.095f * intensity
+            val pushDist = wt * rEff * 0.11f * intensity
             Pair(px + ux * pushDist, py + uy * pushDist)
           }
           StudioToolMode.SCALLOP_TOOL -> {
-            val waveLen = (rEff / (1.8f + complexity * 0.45f)).coerceAtLeast(10f)
+            val waveLen = (rEff / (3.0f + complexity * 0.85f)).coerceAtLeast(5f)
             val phase = (sArc / waveLen) * Math.PI.toFloat() * 2f
             val wave = sin(phase)
             val arch = kotlin.math.abs(wave)
-            val radialBias = if (isHandle) -0.95f else -0.55f
-            val amp = rEff * wt * 0.09f * intensity
-            val outDisp = (arch - 0.35f) * amp
-            val cuspPull = (1f - arch) * amp * (if (isHandle) 0.8f else 0.45f)
+            val ridge = sin(phase * 2.3f + tick * 0.15f) * 0.25f
+            val radialBias = if (isHandle) -1.0f else -0.60f
+            val amp = rEff * wt * 0.105f * intensity
+            val outDisp = (arch - 0.32f + ridge) * amp
+            val cuspPull = (1f - arch) * amp * (if (isHandle) 0.88f else 0.55f)
             Pair(
-              px + (normX * outDisp * (0.45f + detail * 0.06f)) + (ux * (radialBias * cuspPull)),
-              py + (normY * outDisp * (0.45f + detail * 0.06f)) + (uy * (radialBias * cuspPull)),
+              px + (normX * outDisp * (0.50f + detail * 0.06f)) + (ux * (radialBias * cuspPull)),
+              py + (normY * outDisp * (0.50f + detail * 0.06f)) + (uy * (radialBias * cuspPull)),
             )
           }
           StudioToolMode.CRYSTALLIZE_TOOL -> {
-            val waveLen = (rEff / (2.2f + complexity * 0.65f)).coerceAtLeast(8f)
+            val waveLen = (rEff / (3.2f + complexity * 0.90f)).coerceAtLeast(5f)
             val bucket = kotlin.math.floor((sArc / waveLen).toDouble()).toInt()
             val hash = kotlin.math.abs(sin(bucket * 12.9898f + complexity * 4.1414f))
             val isSpike = bucket % 2 == 0
-            val spikeDir = if (isSpike) 1.0f else -0.65f
-            val amp = rEff * wt * (0.09f + detail * 0.012f) * intensity * (0.65f + 0.65f * hash)
-            val dirX = normX * 0.72f + ux * 0.28f
-            val dirY = normY * 0.72f + uy * 0.28f
+            val spikeDir = if (isSpike) 1.25f else -0.85f
+            val amp = rEff * wt * (0.13f + detail * 0.018f) * intensity * (0.65f + 0.75f * hash)
+            val dirX = normX * 0.76f + ux * 0.24f
+            val dirY = normY * 0.76f + uy * 0.24f
             Pair(px + dirX * amp * spikeDir, py + dirY * amp * spikeDir)
           }
           StudioToolMode.WRINKLE_TOOL -> {
-            val freqBase = (0.14f + detail * 0.045f + complexity * 0.02f)
+            val freqBase = (0.20f + detail * 0.055f + complexity * 0.025f)
             val hSeed = if (isHandle) 1.9f else 0f
             val nWave =
-              sin(sArc * freqBase + tick * 0.25f + hSeed) * 0.55f +
-                cos(sArc * (freqBase * 2.1f) - brushLocalX * 0.08f + hSeed * 1.4f) * 0.45f
+              sin(sArc * freqBase + tick * 0.16f + hSeed) * 0.55f +
+                cos(sArc * (freqBase * 2.3f) - brushLocalX * 0.09f + hSeed * 1.4f) * 0.45f
             val tWave =
-              sin(sArc * (freqBase * 1.6f) + brushLocalY * 0.08f - hSeed) * 0.4f
-            val ampN = rEff * wt * (if (isHandle) 0.068f else 0.046f) * intensity
-            val ampT = rEff * wt * 0.022f * intensity
+              sin(sArc * (freqBase * 1.7f) + brushLocalY * 0.09f - hSeed) * 0.35f
+            val ampN = rEff * wt * (if (isHandle) 0.045f else 0.032f) * intensity
+            val ampT = rEff * wt * 0.016f * intensity
             Pair(
               px + normX * (nWave * ampN) + tanX * (tWave * ampT),
               py + normY * (nWave * ampN) + tanY * (tWave * ampT),
@@ -4333,12 +4367,21 @@ class EditorViewModel(
     stopsHex: List<String> = emptyList(),
     isRadial: Boolean = false,
   ) {
-    val normalizedStops =
+    val normalizedStopsHex =
       if (stopsHex.size >= 2) stopsHex
       else if (startHex != null && endHex != null) listOf(startHex, endHex)
       else emptyList()
-    val effectiveStart = normalizedStops.firstOrNull() ?: startHex
-    val effectiveEnd = normalizedStops.lastOrNull() ?: endHex
+    val effectiveStart = normalizedStopsHex.firstOrNull() ?: startHex
+    val effectiveEnd = normalizedStopsHex.lastOrNull() ?: endHex
+    val gst =
+      if (effectiveEnd != null && normalizedStopsHex.size >= 2) {
+        normalizedStopsHex.mapIndexed { idx, hex ->
+          com.example.model.GradientStop(
+            offset = idx.toFloat() / (normalizedStopsHex.size - 1).toFloat(),
+            colorHex = com.example.model.GradientHelper.normalizeHex(hex),
+          )
+        }
+      } else emptyList()
     val ids = _uiState.value.selectedIds
     if (ids.isEmpty()) return
     commitMutation { doc ->
@@ -4346,45 +4389,555 @@ class EditorViewModel(
         page.copy(
           elements = page.elements.map { el ->
             if (el.id !in ids || el.isLocked) el
-            else when (el) {
-              is ShapeElement ->
-                el.copy(
-                  fillColorHex = effectiveStart ?: el.fillColorHex,
-                  gradientHexEnd = effectiveEnd,
-                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
-                  isRadialGradient = isRadial,
-                )
-              is VectorPathElement ->
-                el.copy(
-                  isClosed = true,
-                  fillColorHex = effectiveStart ?: el.fillColorHex ?: "#4F46E5",
-                  gradientHexEnd = effectiveEnd,
-                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
-                  isRadialGradient = isRadial,
-                )
-              is TextElement ->
-                el.copy(
-                  colorHex = effectiveStart ?: el.colorHex,
-                  gradientHexEnd = effectiveEnd,
-                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
-                  isRadialGradient = isRadial,
-                )
-              is VectorIconElement ->
-                el.copy(
-                  fillColorHex = effectiveStart ?: el.fillColorHex,
-                  gradientHexEnd = effectiveEnd,
-                  gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStops,
-                  gradientAngleDeg = angleDeg ?: el.gradientAngleDeg,
-                  isRadialGradient = isRadial,
-                )
-              else -> el
+            else {
+              val ang = angleDeg ?: when (el) {
+                is ShapeElement -> el.gradientAngleDeg
+                is VectorPathElement -> el.gradientAngleDeg
+                is TextElement -> el.gradientAngleDeg
+                is VectorIconElement -> el.gradientAngleDeg
+                else -> 45f
+              }
+              val vec =
+                if (effectiveEnd == null) emptyList()
+                else com.example.model.GradientHelper.resolveVector(emptyList(), ang)
+              val gType = if (isRadial) "radial" else "linear"
+              when (el) {
+                is ShapeElement ->
+                  el.copy(
+                    fillColorHex = effectiveStart ?: el.fillColorHex,
+                    gradientHexEnd = effectiveEnd,
+                    gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStopsHex,
+                    gradientStops = gst,
+                    gradientVector = vec,
+                    gradientType = gType,
+                    gradientAngleDeg = ang,
+                    isRadialGradient = isRadial,
+                  )
+                is VectorPathElement ->
+                  el.copy(
+                    isClosed = true,
+                    fillColorHex = effectiveStart ?: el.fillColorHex ?: "#4F46E5",
+                    gradientHexEnd = effectiveEnd,
+                    gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStopsHex,
+                    gradientStops = gst,
+                    gradientVector = vec,
+                    gradientType = gType,
+                    gradientAngleDeg = ang,
+                    isRadialGradient = isRadial,
+                  )
+                is TextElement ->
+                  el.copy(
+                    colorHex = effectiveStart ?: el.colorHex,
+                    gradientHexEnd = effectiveEnd,
+                    gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStopsHex,
+                    gradientStops = gst,
+                    gradientVector = vec,
+                    gradientType = gType,
+                    gradientAngleDeg = ang,
+                    isRadialGradient = isRadial,
+                  )
+                is VectorIconElement ->
+                  el.copy(
+                    fillColorHex = effectiveStart ?: el.fillColorHex,
+                    gradientHexEnd = effectiveEnd,
+                    gradientStopsHex = if (effectiveEnd == null) emptyList() else normalizedStopsHex,
+                    gradientStops = gst,
+                    gradientVector = vec,
+                    gradientType = gType,
+                    gradientAngleDeg = ang,
+                    isRadialGradient = isRadial,
+                  )
+                else -> el
+              }
             }
           }
         )
       }
+    }
+  }
+
+  // ---- Illustrator-style Multi-Stop Gradient Tool Actions ----
+
+  fun selectGradientStop(index: Int) {
+    val sel = _uiState.value.primarySelected ?: return
+    val isFree = com.example.model.GradientHelper.isFreeType(effectiveGradientTypeFor(sel))
+    val maxIdx = if (isFree) effectiveGradientPointsFor(sel).lastIndex else effectiveGradientStopsFor(sel).lastIndex
+    val clamped = if (maxIdx < 0) 0 else index.coerceIn(0, maxIdx)
+    _uiState.update { it.copy(selectedGradientStopIndex = clamped) }
+  }
+
+  fun startGradientStopColorPicker() {
+    val state = _uiState.value
+    val sel = state.primarySelected ?: return
+    _uiState.update {
+      it.copy(
+        activeToolMode = StudioToolMode.EYEDROPPER,
+        eyedropperTargetIds = setOf(sel.id),
+        eyedropperAppliesToStroke = false,
+        eyedropperGradientTargetStopIndex = state.selectedGradientStopIndex,
+        activeContextSheet = null,
+        messageBanner = "Tap any color on the canvas to pick it for this gradient stop",
+      )
+    }
+  }
+
+  fun exitGradientTool() {
+    _uiState.update {
+      it.copy(
+        activeToolMode = StudioToolMode.SELECT,
+        shapeEditSubTool = StudioToolMode.SELECT,
+        eyedropperGradientTargetStopIndex = null,
+        activeContextSheet = null,
+      )
+    }
+  }
+
+  fun ensureGradientInitializedOnSelected() {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val existing = existingGradientStopsFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    if (existing != null || com.example.model.GradientHelper.isFreeType(gType)) {
+      val vec = effectiveGradientVectorFor(sel)
+      val stops = existing ?: effectiveGradientStopsFor(sel)
+      val pts = effectiveGradientPointsFor(sel)
+      val needsBackfill =
+        when (sel) {
+          is ShapeElement -> sel.gradientStops.size < 2 || sel.gradientVector.size < 4 || (com.example.model.GradientHelper.isFreeType(sel.gradientType) && sel.gradientPoints.isEmpty())
+          is VectorPathElement -> sel.gradientStops.size < 2 || sel.gradientVector.size < 4 || (com.example.model.GradientHelper.isFreeType(sel.gradientType) && sel.gradientPoints.isEmpty())
+          is TextElement -> sel.gradientStops.size < 2 || sel.gradientVector.size < 4 || (com.example.model.GradientHelper.isFreeType(sel.gradientType) && sel.gradientPoints.isEmpty())
+          is VectorIconElement -> sel.gradientStops.size < 2 || sel.gradientVector.size < 4 || (com.example.model.GradientHelper.isFreeType(sel.gradientType) && sel.gradientPoints.isEmpty())
+          else -> false
+        }
+      if (needsBackfill) {
+        updateSingleElementLive(sel.id) { el ->
+          applyGradientFieldsToElement(el, stops, vec, gType, pts)
+        }
+      }
+      return
+    }
+    val baseHex =
+      when (sel) {
+        is ShapeElement ->
+          if (sel.fillColorHex.equals("#00000000", true) ||
+            sel.fillColorHex.equals("#B4B4B4", true) ||
+            sel.fillColorHex.equals("#CBD5E1", true)
+          ) "#4F46E5" else sel.fillColorHex
+        is VectorPathElement -> sel.fillColorHex?.takeUnless { it.equals("#00000000", true) } ?: "#4F46E5"
+        is TextElement -> sel.colorHex.takeUnless { it.equals("#00000000", true) } ?: "#4F46E5"
+        is VectorIconElement -> if (sel.fillColorHex.equals("#0F172A", true)) "#4F46E5" else sel.fillColorHex
+        else -> return
+      }
+    val initStart = com.example.model.GradientHelper.normalizeHex(baseHex, "#4F46E5")
+    val initEnd = "#FB7185"
+    val initStops =
+      listOf(
+        com.example.model.GradientStop(0f, initStart),
+        com.example.model.GradientStop(1f, initEnd),
+      )
+    val initVec = com.example.model.GradientHelper.DEFAULT_VECTOR
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id == sel.id && !el.isLocked) {
+              applyGradientFieldsToElement(el, initStops, initVec, "linear", emptyList())
+            } else el
+          }
+        )
+      }
+    }
+  }
+
+  fun updateElementGradientLive(
+    elementId: String,
+    stops: List<com.example.model.GradientStop>,
+    vector: List<Float>,
+    gradientType: String,
+    points: List<com.example.model.GradientPoint>? = null,
+  ) {
+    val sorted = com.example.model.GradientHelper.sortAndClampStops(stops)
+    val vec = if (vector.size >= 4) vector.take(4) else com.example.model.GradientHelper.DEFAULT_VECTOR
+    updateSingleElementLive(elementId) { el ->
+      val effPts = points ?: effectiveGradientPointsFor(el)
+      applyGradientFieldsToElement(el, if (sorted.size >= 2) sorted else effectiveGradientStopsFor(el), vec, gradientType, effPts)
+    }
+  }
+
+  fun commitSelectedGradient(
+    stops: List<com.example.model.GradientStop>,
+    vector: List<Float>,
+    gradientType: String,
+    points: List<com.example.model.GradientPoint>? = null,
+  ) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val sorted = com.example.model.GradientHelper.sortAndClampStops(stops)
+    if (sorted.size < 2 && !com.example.model.GradientHelper.isFreeType(gradientType)) return
+    val vec = if (vector.size >= 4) vector.take(4) else com.example.model.GradientHelper.DEFAULT_VECTOR
+    val effPts = points ?: effectiveGradientPointsFor(sel)
+    val effStops = if (sorted.size >= 2) sorted else effectiveGradientStopsFor(sel)
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id == sel.id && !el.isLocked) {
+              applyGradientFieldsToElement(el, effStops, vec, gradientType, effPts)
+            } else el
+          }
+        )
+      }
+    }
+  }
+
+  fun addGradientStopAt(offset: Float) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val baseStops = effectiveGradientStopsFor(sel)
+    val clampedOffset = offset.coerceIn(0f, 1f)
+    val newColor = com.example.model.GradientHelper.colorAtOffset(baseStops, clampedOffset)
+    val newAlpha = com.example.model.GradientHelper.alphaAtOffset(baseStops, clampedOffset)
+    val newStop = com.example.model.GradientStop(offset = clampedOffset, colorHex = newColor, alpha = newAlpha)
+    val updated = com.example.model.GradientHelper.sortAndClampStops(baseStops + newStop)
+    val newIndex = updated.indexOfFirst { it == newStop }.takeIf { it >= 0 } ?: updated.lastIndex
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    commitSelectedGradient(updated, vec, gType)
+    _uiState.update { it.copy(selectedGradientStopIndex = newIndex) }
+  }
+
+  fun deleteGradientStopAt(index: Int) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val baseStops = effectiveGradientStopsFor(sel)
+    if (baseStops.size <= 2 || index !in baseStops.indices) return
+    val updated = baseStops.toMutableList().apply { removeAt(index) }
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    commitSelectedGradient(updated, vec, gType)
+    _uiState.update {
+      it.copy(selectedGradientStopIndex = it.selectedGradientStopIndex.coerceIn(0, updated.lastIndex))
+    }
+  }
+
+  fun updateGradientStopColor(index: Int, rawHex: String, commit: Boolean = true) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val baseStops = effectiveGradientStopsFor(sel)
+    if (index !in baseStops.indices) return
+    val hex = com.example.model.GradientHelper.normalizeHex(rawHex, baseStops[index].colorHex)
+    val updated = baseStops.toMutableList().apply { this[index] = this[index].copy(colorHex = hex) }
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    if (commit) commitSelectedGradient(updated, vec, gType)
+    else updateElementGradientLive(sel.id, updated, vec, gType)
+  }
+
+  fun updateGradientStopAlpha(index: Int, alpha: Float, commit: Boolean = false) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val baseStops = effectiveGradientStopsFor(sel)
+    if (index !in baseStops.indices) return
+    val updated = baseStops.toMutableList().apply { this[index] = this[index].copy(alpha = alpha.coerceIn(0f, 100f)) }
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    if (commit) commitSelectedGradient(updated, vec, gType)
+    else updateElementGradientLive(sel.id, updated, vec, gType)
+  }
+
+  fun updateGradientStopMidpoint(index: Int, midpoint: Float, commit: Boolean = false) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val baseStops = effectiveGradientStopsFor(sel)
+    if (index !in 0 until baseStops.lastIndex) return
+    val updated = baseStops.toMutableList().apply { this[index] = this[index].copy(midpoint = midpoint.coerceIn(0.1f, 0.9f)) }
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    if (commit) commitSelectedGradient(updated, vec, gType)
+    else updateElementGradientLive(sel.id, updated, vec, gType)
+  }
+
+  fun updateGradientStopOffset(index: Int, offset: Float, commit: Boolean = true) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val baseStops = effectiveGradientStopsFor(sel)
+    if (index !in baseStops.indices) return
+    val targetStop = baseStops[index].copy(offset = offset.coerceIn(0f, 1f))
+    val tagged =
+      baseStops.mapIndexed { i, st ->
+        if (i == index) targetStop to true else st to false
+      }.sortedBy { it.first.offset }
+    val updated = tagged.map { it.first }
+    val newIdx = tagged.indexOfFirst { it.second }.coerceIn(0, updated.lastIndex)
+    val vec = effectiveGradientVectorFor(sel)
+    val gType = effectiveGradientTypeFor(sel)
+    if (commit) commitSelectedGradient(updated, vec, gType)
+    else updateElementGradientLive(sel.id, updated, vec, gType)
+    _uiState.update { it.copy(selectedGradientStopIndex = newIdx) }
+  }
+
+  fun reverseSelectedGradient() {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val gType = effectiveGradientTypeFor(sel)
+    if (com.example.model.GradientHelper.isFreeType(gType)) {
+      val pts = effectiveGradientPointsFor(sel).reversed()
+      commitSelectedGradient(effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), gType, pts)
+      return
+    }
+    val reversed = com.example.model.GradientHelper.reverseStops(effectiveGradientStopsFor(sel))
+    commitSelectedGradient(reversed, effectiveGradientVectorFor(sel), gType)
+  }
+
+  fun setGradientType(isRadial: Boolean) {
+    setGradientTypeV2(if (isRadial) "radial" else "linear")
+  }
+
+  fun setGradientTypeV2(targetType: String) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val oldType = effectiveGradientTypeFor(sel)
+    val nextType =
+      when {
+        targetType.equals("free", true) -> "free"
+        targetType.equals("radial", true) -> "radial"
+        else -> "linear"
+      }
+    val stops = effectiveGradientStopsFor(sel)
+    val nextVec =
+      when {
+        nextType == "radial" && oldType != "radial" -> com.example.model.GradientHelper.DEFAULT_RADIAL_VECTOR
+        nextType == "linear" && oldType != "linear" -> com.example.model.GradientHelper.DEFAULT_VECTOR
+        else -> effectiveGradientVectorFor(sel)
+      }
+    val nextPts =
+      if (nextType == "free") effectiveGradientPointsFor(sel)
+      else existingGradientPointsFor(sel).orEmpty()
+    commitSelectedGradient(stops, nextVec, nextType, nextPts)
+    _uiState.update { it.copy(selectedGradientStopIndex = 0) }
+  }
+
+  fun setGradientAngle(angleDeg: Float, commit: Boolean) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val stops = effectiveGradientStopsFor(sel)
+    val curVec = effectiveGradientVectorFor(sel)
+    val newVec = com.example.model.GradientHelper.rotateVectorToAngle(curVec, angleDeg, sel.width, sel.height)
+    val gType = effectiveGradientTypeFor(sel)
+    if (commit) {
+      updateElementGradientLive(sel.id, stops, newVec, gType)
+      commitElementGesture()
+    } else {
+      updateElementGradientLive(sel.id, stops, newVec, gType)
+    }
+  }
+
+  fun addFreeformPointAt(fx: Float, fy: Float) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val pts = effectiveGradientPointsFor(sel)
+    val cx = fx.coerceIn(0f, 1f)
+    val cy = fy.coerceIn(0f, 1f)
+    val color = com.example.model.GradientHelper.nearestPointColor(pts, cx, cy)
+    val updated = pts + com.example.model.GradientPoint(x = cx, y = cy, colorHex = color, alpha = 100f, radius = 0.7f)
+    commitSelectedGradient(effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), "free", updated)
+    _uiState.update { it.copy(selectedGradientStopIndex = updated.lastIndex) }
+  }
+
+  fun deleteFreeformPointAt(index: Int) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val pts = effectiveGradientPointsFor(sel)
+    if (pts.size <= 2 || index !in pts.indices) return
+    val updated = pts.toMutableList().apply { removeAt(index) }
+    commitSelectedGradient(effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), "free", updated)
+    _uiState.update { it.copy(selectedGradientStopIndex = it.selectedGradientStopIndex.coerceIn(0, updated.lastIndex)) }
+  }
+
+  fun updateFreeformPointColor(index: Int, rawHex: String, commit: Boolean = true) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val pts = effectiveGradientPointsFor(sel)
+    if (index !in pts.indices) return
+    val hex = com.example.model.GradientHelper.normalizeHex(rawHex, pts[index].colorHex)
+    val updated = pts.toMutableList().apply { this[index] = this[index].copy(colorHex = hex) }
+    if (commit) commitSelectedGradient(effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), "free", updated)
+    else updateElementGradientLive(sel.id, effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), "free", updated)
+  }
+
+  fun updateFreeformPointAlpha(index: Int, alpha: Float, commit: Boolean = false) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val pts = effectiveGradientPointsFor(sel)
+    if (index !in pts.indices) return
+    val updated = pts.toMutableList().apply { this[index] = this[index].copy(alpha = alpha.coerceIn(0f, 100f)) }
+    if (commit) commitSelectedGradient(effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), "free", updated)
+    else updateElementGradientLive(sel.id, effectiveGradientStopsFor(sel), effectiveGradientVectorFor(sel), "free", updated)
+  }
+
+  fun applyGradientPreset(startHex: String, endHex: String) {
+    applyGradientPresetV2(
+      com.example.model.GradientHelper.GradientPresetV2("linear", listOf(startHex, endHex))
+    )
+  }
+
+  fun applyGradientPresetV2(preset: com.example.model.GradientHelper.GradientPresetV2) {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val nextType = preset.type
+    val nextVec =
+      if (nextType == "radial") com.example.model.GradientHelper.DEFAULT_RADIAL_VECTOR
+      else com.example.model.GradientHelper.DEFAULT_VECTOR
+    val nextStops =
+      if (!preset.colors.isNullOrEmpty() && preset.colors.size >= 2) {
+        preset.colors.mapIndexed { idx, hex ->
+          com.example.model.GradientStop(
+            offset = idx.toFloat() / (preset.colors.size - 1).toFloat(),
+            colorHex = com.example.model.GradientHelper.normalizeHex(hex),
+          )
+        }
+      } else effectiveGradientStopsFor(sel)
+    val nextPts =
+      if (nextType == "free") com.example.model.GradientHelper.DEFAULT_POINTS
+      else existingGradientPointsFor(sel).orEmpty()
+    commitSelectedGradient(nextStops, nextVec, nextType, nextPts)
+    _uiState.update { it.copy(selectedGradientStopIndex = 0) }
+  }
+
+  fun clearSelectedGradient() {
+    val sel = _uiState.value.primarySelected ?: return
+    if (sel.isLocked) return
+    val firstHex =
+      existingGradientStopsFor(sel)?.firstOrNull()?.colorHex
+        ?: existingGradientPointsFor(sel)?.firstOrNull()?.colorHex
+        ?: elementPrimaryHex(sel)
+        ?: "#4F46E5"
+    commitMutation { doc ->
+      doc.updateActivePage { page ->
+        page.copy(
+          elements = page.elements.map { el ->
+            if (el.id == sel.id && !el.isLocked) applyColorToElement(el, firstHex) else el
+          }
+        )
+      }
+    }
+    _uiState.update { it.copy(selectedGradientStopIndex = 0) }
+  }
+
+  private fun existingGradientStopsFor(el: CanvasElement): List<com.example.model.GradientStop>? =
+    when (el) {
+      is ShapeElement -> com.example.model.GradientHelper.resolveStops(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      is VectorPathElement -> com.example.model.GradientHelper.resolveStops(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      is TextElement -> com.example.model.GradientHelper.resolveStops(el.colorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      is VectorIconElement -> com.example.model.GradientHelper.resolveStops(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientStops)
+      else -> null
+    }
+
+  private fun existingGradientPointsFor(el: CanvasElement): List<com.example.model.GradientPoint>? =
+    when (el) {
+      is ShapeElement -> el.gradientPoints.takeIf { it.isNotEmpty() }
+      is VectorPathElement -> el.gradientPoints.takeIf { it.isNotEmpty() }
+      is TextElement -> el.gradientPoints.takeIf { it.isNotEmpty() }
+      is VectorIconElement -> el.gradientPoints.takeIf { it.isNotEmpty() }
+      else -> null
+    }
+
+  private fun effectiveGradientStopsFor(el: CanvasElement): List<com.example.model.GradientStop> =
+    existingGradientStopsFor(el)
+      ?: listOf(
+        com.example.model.GradientStop(0f, com.example.model.GradientHelper.normalizeHex(elementPrimaryHex(el), "#4F46E5")),
+        com.example.model.GradientStop(1f, "#FB7185"),
+      )
+
+  private fun effectiveGradientPointsFor(el: CanvasElement): List<com.example.model.GradientPoint> =
+    com.example.model.GradientHelper.resolvePoints(existingGradientPointsFor(el).orEmpty())
+
+  private fun effectiveGradientVectorFor(el: CanvasElement): List<Float> =
+    when (el) {
+      is ShapeElement -> com.example.model.GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      is VectorPathElement -> com.example.model.GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      is TextElement -> com.example.model.GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      is VectorIconElement -> com.example.model.GradientHelper.resolveVector(el.gradientVector, el.gradientAngleDeg)
+      else -> com.example.model.GradientHelper.DEFAULT_VECTOR
+    }
+
+  private fun effectiveGradientTypeFor(el: CanvasElement): String =
+    when (el) {
+      is ShapeElement -> com.example.model.GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      is VectorPathElement -> com.example.model.GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      is TextElement -> com.example.model.GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      is VectorIconElement -> com.example.model.GradientHelper.normalizeType(el.gradientType, el.isRadialGradient)
+      else -> "linear"
+    }
+
+  private fun applyGradientFieldsToElement(
+    el: CanvasElement,
+    stops: List<com.example.model.GradientStop>,
+    vector: List<Float>,
+    gradientType: String,
+    points: List<com.example.model.GradientPoint>,
+  ): CanvasElement {
+    val sorted = com.example.model.GradientHelper.sortAndClampStops(stops)
+    val vec = if (vector.size >= 4) vector.take(4) else com.example.model.GradientHelper.DEFAULT_VECTOR
+    val isFree = com.example.model.GradientHelper.isFreeType(gradientType)
+    val isRadial = !isFree && gradientType.equals("radial", ignoreCase = true)
+    val normalizedType = if (isFree) "free" else if (isRadial) "radial" else "linear"
+    val resolvedPts = if (isFree) com.example.model.GradientHelper.resolvePoints(points) else points
+    val startHex = if (isFree && resolvedPts.isNotEmpty()) resolvedPts.first().colorHex else sorted.first().colorHex
+    val endHex = if (isFree && resolvedPts.isNotEmpty()) resolvedPts.last().colorHex else sorted.last().colorHex
+    val legacyHexList = if (isFree && resolvedPts.isNotEmpty()) resolvedPts.map { it.colorHex } else sorted.map { it.colorHex }
+    val angle = com.example.model.GradientHelper.angleFromVector(vec, el.width, el.height)
+    return when (el) {
+      is ShapeElement ->
+        el.copy(
+          fillColorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = legacyHexList,
+          gradientStops = sorted,
+          gradientVector = vec,
+          gradientType = normalizedType,
+          gradientPoints = resolvedPts,
+          gradientAngleDeg = angle,
+          isRadialGradient = isRadial,
+        )
+      is VectorPathElement ->
+        el.copy(
+          isClosed = true,
+          fillColorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = legacyHexList,
+          gradientStops = sorted,
+          gradientVector = vec,
+          gradientType = normalizedType,
+          gradientPoints = resolvedPts,
+          gradientAngleDeg = angle,
+          isRadialGradient = isRadial,
+        )
+      is TextElement ->
+        el.copy(
+          colorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = legacyHexList,
+          gradientStops = sorted,
+          gradientVector = vec,
+          gradientType = normalizedType,
+          gradientPoints = resolvedPts,
+          gradientAngleDeg = angle,
+          isRadialGradient = isRadial,
+        )
+      is VectorIconElement ->
+        el.copy(
+          fillColorHex = startHex,
+          gradientHexEnd = endHex,
+          gradientStopsHex = legacyHexList,
+          gradientStops = sorted,
+          gradientVector = vec,
+          gradientType = normalizedType,
+          gradientPoints = resolvedPts,
+          gradientAngleDeg = angle,
+          isRadialGradient = isRadial,
+        )
+      else -> el
     }
   }
 
@@ -5800,6 +6353,10 @@ class EditorViewModel(
 
   fun clearMessageBanner() {
     _uiState.update { it.copy(messageBanner = null) }
+  }
+
+  fun showMessageBanner(message: String) {
+    _uiState.update { it.copy(messageBanner = message) }
   }
 
   fun clearLatestExport() {

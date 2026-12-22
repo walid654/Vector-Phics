@@ -39,9 +39,9 @@ object VariableWidthHelper {
     if (profile.isEmpty()) return 1f
     val clampedT = t.coerceIn(0f, 1f)
     val sorted = profile.sortedBy { it.t }
-    if (sorted.size == 1) return sorted.first().widthScale.coerceIn(0.05f, 6f)
-    if (clampedT <= sorted.first().t) return sorted.first().widthScale.coerceIn(0.05f, 6f)
-    if (clampedT >= sorted.last().t) return sorted.last().widthScale.coerceIn(0.05f, 6f)
+    if (sorted.size == 1) return sorted.first().widthScale.coerceIn(0.05f, 12f)
+    if (clampedT <= sorted.first().t) return sorted.first().widthScale.coerceIn(0.05f, 12f)
+    if (clampedT >= sorted.last().t) return sorted.last().widthScale.coerceIn(0.05f, 12f)
     for (i in 0 until sorted.lastIndex) {
       val a = sorted[i]
       val b = sorted[i + 1]
@@ -50,7 +50,7 @@ object VariableWidthHelper {
         val u = ((clampedT - a.t) / span).coerceIn(0f, 1f)
         // Smooth cosine ease matching Illustrator's organic variable-width interpolation
         val smooth = (1f - cos(u * PI.toFloat())) * 0.5f
-        return (a.widthScale + (b.widthScale - a.widthScale) * smooth).coerceIn(0.05f, 6f)
+        return (a.widthScale + (b.widthScale - a.widthScale) * smooth).coerceIn(0.05f, 12f)
       }
     }
     return 1f
@@ -65,7 +65,7 @@ object VariableWidthHelper {
     mergeThreshold: Float = 0.045f,
   ): List<WidthProfilePoint> {
     val clampedT = t.coerceIn(0f, 1f)
-    val clampedScale = newScale.coerceIn(0.06f, 5.5f)
+    val clampedScale = newScale.coerceIn(0.05f, 12f)
     val list =
       if (existing.isEmpty()) {
         if (isClosed) {

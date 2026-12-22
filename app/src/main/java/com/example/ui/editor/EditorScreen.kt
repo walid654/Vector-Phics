@@ -454,6 +454,7 @@ private fun EditorScreenContent(
       editingShapeId != null -> editingShapeId = null
       uiState.isVectorDraftingMode -> viewModel.cancelDraftPath()
       uiState.isDirectNodeEditing -> viewModel.exitDirectNodeEditing()
+      uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL -> viewModel.exitGradientTool()
       uiState.activeContextSheet != null -> viewModel.openContextSheet(null)
       uiState.selectedIds.isNotEmpty() -> viewModel.clearSelection()
       uiState.isToolsDockOpen -> viewModel.closeToolsDock()
@@ -503,6 +504,7 @@ private fun EditorScreenContent(
             uiState.isVectorDraftingMode ||
             (uiState.isDrawingMode && !uiState.isToolsDockOpen) ||
             uiState.activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL ||
+            uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL ||
             uiState.selectedElements.isNotEmpty()
 
         Box(modifier = Modifier.fillMaxSize().background(SoftCanvasBg)) {
@@ -607,6 +609,9 @@ private fun EditorScreenContent(
                 onSnapGuidesChanged = viewModel::setSnapGuides,
                 onSelectElement = viewModel::selectElement,
                 onSelectMultipleElements = viewModel::selectElementsByMarquee,
+                onSampleEyedropperColor = { hex ->
+                  viewModel.applyEyedropperSampledHex(hex, fallbackForStroke = activeColorTargetStroke)
+                },
                 onClearSelection = {
                   editingTextElementId = null
                   editingShapeId = null
@@ -637,6 +642,11 @@ private fun EditorScreenContent(
                 onSelectTouchChar = viewModel::selectTouchChar,
                 onUpdateTouchCharLive = viewModel::updateTouchCharTransformLive,
                 onCommitTouchCharGesture = viewModel::commitElementGesture,
+                selectedGradientStopIndex = uiState.selectedGradientStopIndex,
+                onSelectGradientStop = viewModel::selectGradientStop,
+                onUpdateGradientLive = viewModel::updateElementGradientLive,
+                onAddGradientStopOnLine = viewModel::addGradientStopAt,
+                onAddFreeformPointOnShape = viewModel::addFreeformPointAt,
                 onConvertShapeToPath = viewModel::convertShapeToEditablePath,
                 onInsertVectorNode = viewModel::insertVectorNodeOnClosestSegment,
                 onDeleteVectorNode = viewModel::deleteVectorNodeAt,
@@ -777,6 +787,40 @@ private fun EditorScreenContent(
                   onDone = viewModel::exitTouchTypeMode,
                 )
               }
+              uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL -> {
+                GradientToolPanel(
+                  element = uiState.primarySelected,
+                  selectedStopIndex = uiState.selectedGradientStopIndex,
+                  onSelectStop = viewModel::selectGradientStop,
+                  onAddStopAt = viewModel::addGradientStopAt,
+                  onDeleteStopAt = viewModel::deleteGradientStopAt,
+                  onUpdateStopColor = viewModel::updateGradientStopColor,
+                  onUpdateStopOffset = viewModel::updateGradientStopOffset,
+                  onUpdateStopAlpha = viewModel::updateGradientStopAlpha,
+                  onUpdateStopMidpoint = viewModel::updateGradientStopMidpoint,
+                  onPickColor = viewModel::startGradientStopColorPicker,
+                  onSetGradientTypeV2 = viewModel::setGradientTypeV2,
+                  onBeginGesture = viewModel::beginElementGesture,
+                  onCommitGesture = viewModel::commitElementGesture,
+                  onApplyPresetStops = { colors ->
+                    val curType =
+                      when (val sel = uiState.primarySelected) {
+                        is com.example.model.ShapeElement -> sel.gradientType
+                        is com.example.model.VectorPathElement -> sel.gradientType
+                        is com.example.model.TextElement -> sel.gradientType
+                        is com.example.model.VectorIconElement -> sel.gradientType
+                        else -> "linear"
+                      }
+                    val targetType = if (curType.equals("radial", true)) "radial" else "linear"
+                    viewModel.applyGradientPresetV2(
+                      com.example.model.GradientHelper.GradientPresetV2(targetType, colors)
+                    )
+                  },
+                  onShowMessage = viewModel::showMessageBanner,
+                  onClearGradient = viewModel::clearSelectedGradient,
+                  onClose = viewModel::exitGradientTool,
+                )
+              }
               uiState.selectedElements.isNotEmpty() -> {
                 BottomContextualDock(
                   uiState = uiState,
@@ -836,9 +880,6 @@ private fun EditorScreenContent(
                   onFlipInPlace = viewModel::flipSelectedInPlace,
                   onSelectStudioTool = viewModel::selectStudioTool,
                   onSetBrushColor = { hex ->
-                    if (uiState.activeToolMode == StudioToolMode.FILL_TOOL) {
-                      viewModel.setPageBackgroundColor(hex)
-                    }
                     viewModel.setBrushColor(hex)
                   },
                   onSetBrushWidth = viewModel::setBrushWidth,
@@ -894,7 +935,12 @@ private fun EditorScreenContent(
               onRedo = viewModel::redo,
               onToggleMenu = { menu ->
                 activeToolFlyout = null
-                activeTopMenu = if (activeTopMenu == menu) null else menu
+                if (menu == EditorTopMenu.HOME) {
+                  activeTopMenu = null
+                  requestNavigateHome()
+                } else {
+                  activeTopMenu = if (activeTopMenu == menu) null else menu
+                }
               },
             )
             NeoEditorMenuPanel(
@@ -942,9 +988,9 @@ private fun EditorScreenContent(
                     when (label) {
                       "Undo" -> viewModel.undo()
                       "Redo" -> viewModel.redo()
-                      "Cut" -> {
-                        viewModel.cutSelected()
-                        neoToastMessage = if (uiState.selectedIds.isEmpty()) "Select an object first" else "Cut"
+                      "Artboard setting" -> {
+                        activeToolFlyout = null
+                        showResizeDialog = true
                       }
                       "Copy" -> {
                         viewModel.copySelected()
@@ -1083,9 +1129,6 @@ private fun EditorScreenContent(
               onSetLiquifyIntensity = viewModel::setLiquifyIntensity,
               onSetLiquifyDetail = viewModel::setLiquifyDetail,
               onSetBrushColor = { hex ->
-                if (uiState.activeToolMode == StudioToolMode.FILL_TOOL) {
-                  viewModel.setPageBackgroundColor(hex)
-                }
                 viewModel.setBrushColor(hex)
               },
               modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
@@ -1100,6 +1143,7 @@ private fun EditorScreenContent(
               liveEditingShape == null &&
               activeToolFlyout == null &&
               uiState.activeToolMode != StudioToolMode.FILL_TOOL &&
+              uiState.activeToolMode != StudioToolMode.GRADIENT_TOOL &&
               !showNeoTextSheet &&
               !showDownloadSheet &&
               !showSaveAsSheet &&
@@ -1579,8 +1623,8 @@ private fun EditorScreenContent(
       initialHeightPx = activeDoc.heightPx,
       initialPresetName = activeDoc.presetName,
       initialBackgroundHex = activeDoc.activePage.backgroundColorHex,
-      sheetTitle = "Resize Artboard",
-      confirmButtonLabel = "Apply Resize",
+      sheetTitle = "Artboard Settings",
+      confirmButtonLabel = "Save Settings",
       darkTheme = false,
     )
   }
@@ -2540,7 +2584,7 @@ private fun InlineLiveTextEditorBar(
         OutlinedTextField(
           value = element.text,
           onValueChange = { updated -> onUpdateText { it.copy(text = updated) } },
-          placeholder = { Text("Type English or বাংলা text...") },
+          placeholder = { Text("Type text...") },
           maxLines = 4,
           modifier = Modifier.fillMaxWidth().testTag("inline_text_input"),
         )

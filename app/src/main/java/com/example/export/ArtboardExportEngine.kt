@@ -44,6 +44,9 @@ import com.example.model.ElementBlendMode
 import com.example.model.ElementEffect
 import com.example.model.ExportFormat
 import com.example.model.ExportQualityOption
+import com.example.model.GradientHelper
+import com.example.model.GradientPoint
+import com.example.model.GradientStop
 import com.example.model.ImageElement
 import com.example.model.ShapeElement
 import com.example.model.ShapeGeometry
@@ -733,10 +736,12 @@ object ArtboardExportEngine {
             endHex = shape.gradientHexEnd,
             stopsHex = shape.gradientStopsHex,
             angleDeg = shape.gradientAngleDeg,
-            isRadial = shape.isRadialGradient,
+            isRadial = GradientHelper.isRadialType(shape.gradientType, shape.isRadialGradient),
             w = w,
             h = h,
             fallback = baseFill,
+            stops = shape.gradientStops,
+            vector = shape.gradientVector,
           )
       }
     val effectiveStrokeStyle =
@@ -793,7 +798,11 @@ object ArtboardExportEngine {
       canvas.drawPath(shapePath, linePaint)
     } else if (shapePath != null) {
       drawExportShapeEffectsBehind(canvas, shape, shapePath, baseFill, w, h, alphaInt)
-      canvas.drawPath(shapePath, fillPaint)
+      if (!shape.isFrame && GradientHelper.isFreeType(shape.gradientType) && shape.gradientPoints.isNotEmpty()) {
+        drawExportFreeformGradientPath(canvas, shapePath, GradientHelper.resolvePoints(shape.gradientPoints), w, h, baseFill, alphaInt)
+      } else {
+        canvas.drawPath(shapePath, fillPaint)
+      }
       drawExportShapeEffectsOverlay(canvas, shape, shapePath, w, h, alphaInt)
       strokePaint?.let { canvas.drawPath(shapePath, it) }
     } else {
@@ -1267,10 +1276,12 @@ object ArtboardExportEngine {
             endHex = textEl.gradientHexEnd,
             stopsHex = textEl.gradientStopsHex,
             angleDeg = textEl.gradientAngleDeg,
-            isRadial = textEl.isRadialGradient,
+            isRadial = GradientHelper.isRadialType(textEl.gradientType, textEl.isRadialGradient),
             w = textEl.width,
             h = textEl.height,
             fallback = baseColor,
+            stops = textEl.gradientStops,
+            vector = textEl.gradientVector,
           )
       }
 
@@ -1613,13 +1624,19 @@ object ArtboardExportEngine {
               endHex = pathEl.gradientHexEnd,
               stopsHex = pathEl.gradientStopsHex,
               angleDeg = pathEl.gradientAngleDeg,
-              isRadial = pathEl.isRadialGradient,
+              isRadial = GradientHelper.isRadialType(pathEl.gradientType, pathEl.isRadialGradient),
               w = w,
               h = h,
               fallback = baseFill,
+              stops = pathEl.gradientStops,
+              vector = pathEl.gradientVector,
             )
         }
-      canvas.drawPath(path, fillPaint)
+      if (GradientHelper.isFreeType(pathEl.gradientType) && pathEl.gradientPoints.isNotEmpty()) {
+        drawExportFreeformGradientPath(canvas, path, GradientHelper.resolvePoints(pathEl.gradientPoints), w, h, baseFill, alphaInt)
+      } else {
+        canvas.drawPath(path, fillPaint)
+      }
     }
 
     if (pathEl.strokeWidthDp > 0f || !pathEl.isClosed || fillHex.isNullOrBlank()) {
@@ -1666,6 +1683,43 @@ object ArtboardExportEngine {
     }
   }
 
+  private fun drawExportFreeformGradientPath(
+    canvas: Canvas,
+    path: Path,
+    points: List<GradientPoint>,
+    w: Float,
+    h: Float,
+    fallback: Int,
+    alphaInt: Int,
+  ) {
+    if (points.isEmpty()) {
+      canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = fallback; alpha = alphaInt })
+      return
+    }
+    val safeW = w.coerceAtLeast(1f)
+    val safeH = h.coerceAtLeast(1f)
+    val baseDim = max(safeW, safeH)
+    canvas.withSave {
+      clipPath(path)
+      val baseColor = safeParseColorInt(points.first().colorHex, fallback)
+      drawRect(0f, 0f, safeW, safeH, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = baseColor; alpha = alphaInt })
+      points.forEach { q ->
+        val raw = safeParseColorInt(q.colorHex, fallback)
+        val c0 = GradientHelper.applyAlphaToColorInt(raw, q.alpha)
+        val c1 = GradientHelper.applyAlphaToColorInt(raw, 0f)
+        val cx = q.x.coerceIn(0f, 1f) * safeW
+        val cy = q.y.coerceIn(0f, 1f) * safeH
+        val r = (q.radius.coerceIn(0.15f, 1.5f) * baseDim).coerceAtLeast(1f)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.FILL
+          alpha = alphaInt
+          shader = RadialGradient(cx, cy, r, c0, c1, Shader.TileMode.CLAMP)
+        }
+        drawRect(0f, 0f, safeW, safeH, p)
+      }
+    }
+  }
+
   private fun buildExportGradientShader(
     baseHex: String,
     endHex: String?,
@@ -1675,35 +1729,38 @@ object ArtboardExportEngine {
     w: Float,
     h: Float,
     fallback: Int,
+    stops: List<GradientStop> = emptyList(),
+    vector: List<Float> = emptyList(),
   ): Shader? {
-    val colorInts =
-      when {
-        stopsHex.size >= 2 -> stopsHex.map { safeParseColorInt(it, fallback) }.toIntArray()
-        !endHex.isNullOrBlank() -> intArrayOf(safeParseColorInt(baseHex, fallback), safeParseColorInt(endHex, fallback))
-        else -> return null
-      }
+    val resolved = GradientHelper.resolveStops(baseHex, endHex, stopsHex, stops) ?: return null
+    val expanded = GradientHelper.expandStops(resolved)
+    val colorInts = expanded.map { GradientHelper.applyAlphaToColorInt(safeParseColorInt(it.colorHex, fallback), it.alpha) }.toIntArray()
+    val positions = expanded.map { it.offset.coerceIn(0f, 1f) }.toFloatArray()
+    val safeW = w.coerceAtLeast(1f)
+    val safeH = h.coerceAtLeast(1f)
+    val v = GradientHelper.resolveVector(vector, angleDeg)
+    val ax = v[0] * safeW
+    val ay = v[1] * safeH
+    val bx = v[2] * safeW
+    val by = v[3] * safeH
     if (isRadial) {
+      val radius = kotlin.math.hypot(bx - ax, by - ay).coerceAtLeast(1f)
       return RadialGradient(
-        w / 2f,
-        h / 2f,
-        max(w, h).coerceAtLeast(1f) * 0.65f,
+        ax,
+        ay,
+        radius,
         colorInts,
-        null,
+        positions,
         Shader.TileMode.CLAMP,
       )
     }
-    val rad = angleDeg * (PI / 180.0)
-    val dx = cos(rad).toFloat()
-    val dy = sin(rad).toFloat()
-    val cx = w / 2f
-    val cy = h / 2f
     return LinearGradient(
-      cx - dx * cx,
-      cy - dy * cy,
-      cx + dx * cx,
-      cy + dy * cy,
+      ax,
+      ay,
+      bx,
+      by,
       colorInts,
-      null,
+      positions,
       Shader.TileMode.CLAMP,
     )
   }

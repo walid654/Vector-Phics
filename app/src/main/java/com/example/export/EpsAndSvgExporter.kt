@@ -21,6 +21,9 @@ import com.example.model.DesignPage
 import com.example.model.DrawStrokeElement
 import com.example.model.ElementBlendMode
 import com.example.model.ElementEffect
+import com.example.model.GradientHelper
+import com.example.model.GradientPoint
+import com.example.model.GradientStop
 import com.example.model.ImageElement
 import com.example.model.ShapeElement
 import com.example.model.ShapeGeometry
@@ -439,23 +442,48 @@ object EpsAndSvgExporter {
       isRadial: Boolean,
       w: Float,
       h: Float,
+      stops: List<GradientStop> = emptyList(),
+      vector: List<Float> = emptyList(),
+      gradientType: String = "linear",
+      points: List<GradientPoint> = emptyList(),
     ): String? {
-      val stops = resolveStops(baseHex, endHex, stopsHex) ?: return null
+      if (GradientHelper.isFreeType(gradientType) && points.isNotEmpty()) {
+        val id = "grad_${++gradCounter}"
+        val pts = GradientHelper.resolvePoints(points)
+        defsSb.append("""<pattern id="$id" width="1" height="1" patternUnits="objectBoundingBox" patternContentUnits="objectBoundingBox">""")
+        defsSb.append("""<rect x="0" y="0" width="1" height="1" fill="${escapeXml(pts.first().colorHex)}"/>""")
+        pts.forEachIndexed { idx, q ->
+          val pid = "${id}_p$idx"
+          defsSb.append("""<radialGradient id="$pid" cx="${fmt(q.x)}" cy="${fmt(q.y)}" r="${fmt(q.radius)}">""")
+          defsSb.append("""<stop offset="0%" stop-color="${escapeXml(q.colorHex)}" stop-opacity="${fmt(q.alpha / 100f)}"/>""")
+          defsSb.append("""<stop offset="100%" stop-color="${escapeXml(q.colorHex)}" stop-opacity="0"/>""")
+          defsSb.append("</radialGradient>")
+          defsSb.append("""<rect x="0" y="0" width="1" height="1" fill="url(#$pid)"/>""")
+        }
+        defsSb.append("</pattern>")
+        return "url(#$id)"
+      }
+      val resolvedStops = GradientHelper.resolveStops(baseHex, endHex, stopsHex, stops) ?: return null
+      val expandedStops = GradientHelper.expandStops(resolvedStops)
       val id = "grad_${++gradCounter}"
+      val v = GradientHelper.resolveVector(vector, angleDeg)
+      val ax = v[0] * w
+      val ay = v[1] * h
+      val bx = v[2] * w
+      val by = v[3] * h
       if (isRadial) {
-        val r = max(w, h).coerceAtLeast(1f) * 0.65f
+        val r = kotlin.math.hypot(bx - ax, by - ay).coerceAtLeast(1f)
         defsSb.append(
-          """<radialGradient id="$id" gradientUnits="userSpaceOnUse" cx="${fmt(w / 2f)}" cy="${fmt(h / 2f)}" r="${fmt(r)}">"""
+          """<radialGradient id="$id" gradientUnits="userSpaceOnUse" cx="${fmt(ax)}" cy="${fmt(ay)}" fx="${fmt(ax)}" fy="${fmt(ay)}" r="${fmt(r)}">"""
         )
       } else {
-        val pts = computeGradientEndpoints(angleDeg, w, h)
         defsSb.append(
-          """<linearGradient id="$id" gradientUnits="userSpaceOnUse" x1="${fmt(pts[0])}" y1="${fmt(pts[1])}" x2="${fmt(pts[2])}" y2="${fmt(pts[3])}">"""
+          """<linearGradient id="$id" gradientUnits="userSpaceOnUse" x1="${fmt(ax)}" y1="${fmt(ay)}" x2="${fmt(bx)}" y2="${fmt(by)}">"""
         )
       }
-      stops.forEachIndexed { idx, hex ->
-        val pct = if (stops.size == 1) 0f else (idx * 100f / (stops.size - 1))
-        defsSb.append("""<stop offset="${fmt(pct)}%" stop-color="${escapeXml(hex)}"/>""")
+      expandedStops.forEach { stop ->
+        val opAttr = if (stop.alpha < 99.9f) """ stop-opacity="${fmt(stop.alpha / 100f)}"""" else ""
+        defsSb.append("""<stop offset="${fmt(stop.offset * 100f)}%" stop-color="${escapeXml(stop.colorHex)}"$opAttr/>""")
       }
       defsSb.append(if (isRadial) "</radialGradient>" else "</linearGradient>")
       return "url(#$id)"
@@ -491,8 +519,19 @@ object EpsAndSvgExporter {
       when (el) {
         is ShapeElement -> {
           val fillPaint =
-            registerGradient(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientAngleDeg, el.isRadialGradient, el.width, el.height)
-              ?: escapeXml(el.fillColorHex)
+            registerGradient(
+              el.fillColorHex,
+              el.gradientHexEnd,
+              el.gradientStopsHex,
+              el.gradientAngleDeg,
+              GradientHelper.isRadialType(el.gradientType, el.isRadialGradient),
+              el.width,
+              el.height,
+              el.gradientStops,
+              el.gradientVector,
+              el.gradientType,
+              el.gradientPoints,
+            ) ?: escapeXml(el.fillColorHex)
           val strokeAttr =
             if (el.strokeWidthDp > 0f) {
               val dash =
@@ -590,8 +629,19 @@ object EpsAndSvgExporter {
           val d = androidPathToSvgPath(textPath)
           if (d.isNotEmpty()) {
             val fillPaint =
-              registerGradient(el.colorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientAngleDeg, el.isRadialGradient, el.width, el.height)
-                ?: escapeXml(el.colorHex)
+              registerGradient(
+                el.colorHex,
+                el.gradientHexEnd,
+                el.gradientStopsHex,
+                el.gradientAngleDeg,
+                GradientHelper.isRadialType(el.gradientType, el.isRadialGradient),
+                el.width,
+                el.height,
+                el.gradientStops,
+                el.gradientVector,
+                el.gradientType,
+                el.gradientPoints,
+              ) ?: escapeXml(el.colorHex)
 
             // Crisp vector shadow/echo/glitch layers matching phone preview (zero rasterization)
             when (el.effect) {
@@ -706,8 +756,19 @@ object EpsAndSvgExporter {
           val compoundD = el.compoundSvgPath
           val fillPaint =
             if (el.isClosed && !el.fillColorHex.isNullOrBlank()) {
-              registerGradient(el.fillColorHex, el.gradientHexEnd, el.gradientStopsHex, el.gradientAngleDeg, el.isRadialGradient, el.width, el.height)
-                ?: escapeXml(el.fillColorHex)
+              registerGradient(
+                el.fillColorHex,
+                el.gradientHexEnd,
+                el.gradientStopsHex,
+                el.gradientAngleDeg,
+                GradientHelper.isRadialType(el.gradientType, el.isRadialGradient),
+                el.width,
+                el.height,
+                el.gradientStops,
+                el.gradientVector,
+                el.gradientType,
+                el.gradientPoints,
+              ) ?: escapeXml(el.fillColorHex)
             } else "none"
           val dash =
             when (el.strokeStyle) {

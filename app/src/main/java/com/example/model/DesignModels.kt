@@ -737,6 +737,10 @@ data class TextElement(
   val colorHex: String = "#0F172A",
   val gradientHexEnd: String? = null,
   val gradientStopsHex: List<String> = emptyList(),
+  val gradientStops: List<GradientStop> = emptyList(),
+  val gradientVector: List<Float> = emptyList(),
+  val gradientType: String = "linear",
+  val gradientPoints: List<GradientPoint> = emptyList(),
   val gradientAngleDeg: Float = 0f,
   val isRadialGradient: Boolean = false,
   val isBold: Boolean = false,
@@ -878,6 +882,10 @@ data class ShapeElement(
   val fillColorHex: String = "#B4B4B4",
   val gradientHexEnd: String? = null,
   val gradientStopsHex: List<String> = emptyList(),
+  val gradientStops: List<GradientStop> = emptyList(),
+  val gradientVector: List<Float> = emptyList(),
+  val gradientType: String = "linear",
+  val gradientPoints: List<GradientPoint> = emptyList(),
   val gradientAngleDeg: Float = 45f,
   val isRadialGradient: Boolean = false,
   val strokeColorHex: String = "#0F172A",
@@ -1487,6 +1495,10 @@ data class VectorPathElement(
   val fillColorHex: String? = null,
   val gradientHexEnd: String? = null,
   val gradientStopsHex: List<String> = emptyList(),
+  val gradientStops: List<GradientStop> = emptyList(),
+  val gradientVector: List<Float> = emptyList(),
+  val gradientType: String = "linear",
+  val gradientPoints: List<GradientPoint> = emptyList(),
   val gradientAngleDeg: Float = 45f,
   val isRadialGradient: Boolean = false,
   val strokeColorHex: String = "#0F172A",
@@ -1609,6 +1621,10 @@ data class VectorIconElement(
   val fillColorHex: String = "#0F172A",
   val gradientHexEnd: String? = null,
   val gradientStopsHex: List<String> = emptyList(),
+  val gradientStops: List<GradientStop> = emptyList(),
+  val gradientVector: List<Float> = emptyList(),
+  val gradientType: String = "linear",
+  val gradientPoints: List<GradientPoint> = emptyList(),
   val gradientAngleDeg: Float = 45f,
   val isRadialGradient: Boolean = false,
   val strokeWidthScale: Float = 1f,
@@ -1984,3 +2000,21 @@ object TightShapeGeometry {
     if (t2 > 0f && t2 < 1f) out.add(t2)
   }
 }
+
+@Immutable
+data class GradientStop(
+  val offset: Float = 0f,
+  val colorHex: String = "#000000",
+  val alpha: Float = 100f,
+  val midpoint: Float = 0.5f,
+)
+
+@Immutable
+data class GradientPoint(
+  val x: Float = 0.5f,
+  val y: Float = 0.5f,
+  val colorHex: String = "#FF5F6D",
+  val alpha: Float = 100f,
+  val radius: Float = 0.7f,
+)
+

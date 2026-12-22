@@ -85,6 +85,9 @@ import com.example.model.DesignPage
 import com.example.model.DrawStrokeElement
 import com.example.model.ElementBlendMode
 import com.example.model.ElementEffect
+import com.example.model.GradientHelper
+import com.example.model.GradientPoint
+import com.example.model.GradientStop
 import com.example.model.ImageElement
 import com.example.model.ShapeElement
 import com.example.model.ShapeKind
@@ -407,12 +410,21 @@ fun ArtboardElementsLayer(
                       buildComposeVectorPath(element.nodes, element.isClosed, w, h)
                     }
                   val fillColor = element.fillColorHex?.let { parseHexColor(it, Color(0xFF4F46E5)) }
-                  val gradColors =
+                  val gradStops =
                     if (fillColor != null && element.fillColorHex != null) {
-                      resolveGradientColors(element.fillColorHex, element.gradientHexEnd, element.gradientStopsHex, fillColor)
+                      GradientHelper.resolveStops(element.fillColorHex, element.gradientHexEnd, element.gradientStopsHex, element.gradientStops)
                     } else null
                   val fillBrush =
-                    gradColors?.let { buildElementGradientBrush(it, element.gradientAngleDeg, element.isRadialGradient, w, h) }
+                    gradStops?.let {
+                      buildElementGradientBrushFromStops(
+                        stops = it,
+                        vector = GradientHelper.resolveVector(element.gradientVector, element.gradientAngleDeg),
+                        isRadial = GradientHelper.isRadialType(element.gradientType, element.isRadialGradient),
+                        w = w,
+                        h = h,
+                        fallback = fillColor ?: Color(0xFF4F46E5),
+                      )
+                    }
                   val strokeColor = parseHexColor(element.strokeColorHex, Color(0xFF0F172A))
                   val strokePx = (element.strokeWidthDp * 2f * scale).coerceAtLeast(if (fillColor == null) 2f else 0f)
                   val pathEffect =
@@ -452,8 +464,13 @@ fun ArtboardElementsLayer(
                       else -> Unit
                     }
                     if (fillColor != null && element.isClosed) {
-                      if (fillBrush != null) drawPath(path = path, brush = fillBrush)
-                      else drawPath(path = path, color = fillColor)
+                      if (GradientHelper.isFreeType(element.gradientType) && element.gradientPoints.isNotEmpty()) {
+                        drawFreeformGradientPath(path, GradientHelper.resolvePoints(element.gradientPoints), w, h, fillColor)
+                      } else if (fillBrush != null) {
+                        drawPath(path = path, brush = fillBrush)
+                      } else {
+                        drawPath(path = path, color = fillColor)
+                      }
                     }
                     if (element.strokeWidthDp > 0f || !element.isClosed || fillColor == null) {
                       drawPath(path = path, color = strokeColor, style = strokeStyle)
@@ -557,18 +574,30 @@ fun ArtboardElementsLayer(
                     }
                   }
                 val gradStops =
-                  resolveGradientColors(element.colorHex, element.gradientHexEnd, element.gradientStopsHex, baseColor)
-                if (gradStops != null && gradStops.size >= 2 && element.effect != ElementEffect.HOLLOW) {
-                  val intCols = gradStops.map { c ->
-                    android.graphics.Color.argb(
-                      (c.alpha * 255).roundToInt(),
-                      (c.red * 255).roundToInt(),
-                      (c.green * 255).roundToInt(),
-                      (c.blue * 255).roundToInt(),
-                    )
-                  }.toIntArray()
+                  GradientHelper.resolveStops(element.colorHex, element.gradientHexEnd, element.gradientStopsHex, element.gradientStops)
+                if (GradientHelper.isFreeType(element.gradientType) && element.gradientPoints.isNotEmpty() && element.effect != ElementEffect.HOLLOW) {
+                  val pts = GradientHelper.resolvePoints(element.gradientPoints)
+                  val intCols = pts.map { GradientHelper.applyAlphaToColorInt(parseHexColor(it.colorHex, baseColor).toArgb(), it.alpha) }.toIntArray()
+                  val positions = pts.indices.map { idx -> idx.toFloat() / (pts.size - 1).coerceAtLeast(1).toFloat() }.toFloatArray()
+                  paint.shader = android.graphics.LinearGradient(0f, 0f, size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f), intCols, positions, android.graphics.Shader.TileMode.CLAMP)
+                } else if (gradStops != null && gradStops.size >= 2 && element.effect != ElementEffect.HOLLOW) {
+                  val expanded = GradientHelper.expandStops(gradStops)
+                  val intCols = expanded.map { GradientHelper.applyAlphaToColorInt(parseHexColor(it.colorHex, baseColor).toArgb(), it.alpha) }.toIntArray()
+                  val positions = expanded.map { it.offset.coerceIn(0f, 1f) }.toFloatArray()
+                  val v = GradientHelper.resolveVector(element.gradientVector, element.gradientAngleDeg)
+                  val sw = size.width.coerceAtLeast(1f)
+                  val sh = size.height.coerceAtLeast(1f)
+                  val ax = v[0] * sw
+                  val ay = v[1] * sh
+                  val bx = v[2] * sw
+                  val by = v[3] * sh
                   paint.shader =
-                    android.graphics.LinearGradient(0f, 0f, size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f), intCols, null, android.graphics.Shader.TileMode.CLAMP)
+                    if (GradientHelper.isRadialType(element.gradientType, element.isRadialGradient)) {
+                      val r = kotlin.math.hypot(bx - ax, by - ay).coerceAtLeast(1f)
+                      android.graphics.RadialGradient(ax, ay, r, intCols, positions, android.graphics.Shader.TileMode.CLAMP)
+                    } else {
+                      android.graphics.LinearGradient(ax, ay, bx, by, intCols, positions, android.graphics.Shader.TileMode.CLAMP)
+                    }
                 }
                 val backPaint =
                   if (element.effect == ElementEffect.DROP_SHADOW || element.effect == ElementEffect.SPLICE) {
@@ -778,12 +807,12 @@ fun ArtboardElementsLayer(
                       TextPositionMode.NORMAL -> BaselineShift.None
                     }
                   val baseColor = parseHexColor(element.colorHex, Color(0xFF0F172A))
-                  val gradColors =
-                    resolveGradientColors(
+                  val gradStopsText =
+                    GradientHelper.resolveStops(
                       baseHex = element.colorHex,
                       endHex = element.gradientHexEnd,
-                      stopsHex = element.gradientStopsHex,
-                      fallback = baseColor,
+                      legacyStopsHex = element.gradientStopsHex,
+                      stops = element.gradientStops,
                     )
                   val shadow =
                     when (element.effect) {
@@ -861,15 +890,31 @@ fun ArtboardElementsLayer(
                           color = baseColor,
                           drawStyle = Stroke(width = (2.2f * scale).coerceAtLeast(1.1f)),
                         )
-                      gradColors != null ->
+                      GradientHelper.isFreeType(element.gradientType) && element.gradientPoints.isNotEmpty() -> {
+                        val pts = GradientHelper.resolvePoints(element.gradientPoints)
+                        val colorStops =
+                          pts.mapIndexed { idx, q ->
+                            (idx.toFloat() / (pts.size - 1).coerceAtLeast(1).toFloat()) to
+                              parseHexColor(q.colorHex, baseColor).copy(alpha = (q.alpha / 100f).coerceIn(0f, 1f))
+                          }.toTypedArray()
+                        baseStyle.copy(
+                          brush = Brush.linearGradient(
+                            colorStops = colorStops,
+                            start = Offset.Zero,
+                            end = Offset(boxW.coerceAtLeast(1f), boxH.coerceAtLeast(1f)),
+                          )
+                        )
+                      }
+                      gradStopsText != null ->
                         baseStyle.copy(
                           brush =
-                            buildElementGradientBrush(
-                              colors = gradColors,
-                              angleDeg = element.gradientAngleDeg,
-                              isRadial = element.isRadialGradient,
+                            buildElementGradientBrushFromStops(
+                              stops = gradStopsText,
+                              vector = GradientHelper.resolveVector(element.gradientVector, element.gradientAngleDeg),
+                              isRadial = GradientHelper.isRadialType(element.gradientType, element.isRadialGradient),
                               w = boxW,
                               h = boxH,
+                              fallback = baseColor,
                             )
                         )
                       else -> baseStyle.copy(color = baseColor)
@@ -955,36 +1000,34 @@ fun ArtboardElementsLayer(
                       }
                     }
                   val gradStops =
-                    resolveGradientColors(
+                    GradientHelper.resolveStops(
                       baseHex = element.colorHex,
                       endHex = element.gradientHexEnd,
-                      stopsHex = element.gradientStopsHex,
-                      fallback = baseColor,
+                      legacyStopsHex = element.gradientStopsHex,
+                      stops = element.gradientStops,
                     )
-                  if (gradStops != null && gradStops.size >= 2 && element.effect != ElementEffect.HOLLOW) {
-                    val intColors = gradStops.map { c ->
-                      android.graphics.Color.argb(
-                        (c.alpha * 255).roundToInt(),
-                        (c.red * 255).roundToInt(),
-                        (c.green * 255).roundToInt(),
-                        (c.blue * 255).roundToInt(),
-                      )
-                    }.toIntArray()
-                    val rad = Math.toRadians(element.gradientAngleDeg.toDouble())
-                    val cosA = kotlin.math.cos(rad).toFloat()
-                    val sinA = kotlin.math.sin(rad).toFloat()
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val halfSpan = kotlin.math.max(size.width, size.height) / 2f
+                  if (GradientHelper.isFreeType(element.gradientType) && element.gradientPoints.isNotEmpty() && element.effect != ElementEffect.HOLLOW) {
+                    val pts = GradientHelper.resolvePoints(element.gradientPoints)
+                    val intCols = pts.map { GradientHelper.applyAlphaToColorInt(parseHexColor(it.colorHex, baseColor).toArgb(), it.alpha) }.toIntArray()
+                    val positions = pts.indices.map { idx -> idx.toFloat() / (pts.size - 1).coerceAtLeast(1).toFloat() }.toFloatArray()
+                    fillPaint.shader = android.graphics.LinearGradient(0f, 0f, size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f), intCols, positions, android.graphics.Shader.TileMode.CLAMP)
+                  } else if (gradStops != null && gradStops.size >= 2 && element.effect != ElementEffect.HOLLOW) {
+                    val expanded = GradientHelper.expandStops(gradStops)
+                    val intColors = expanded.map { GradientHelper.applyAlphaToColorInt(parseHexColor(it.colorHex, baseColor).toArgb(), it.alpha) }.toIntArray()
+                    val positions = expanded.map { it.offset.coerceIn(0f, 1f) }.toFloatArray()
+                    val v = GradientHelper.resolveVector(element.gradientVector, element.gradientAngleDeg)
+                    val sw = size.width.coerceAtLeast(1f)
+                    val sh = size.height.coerceAtLeast(1f)
+                    val ax = v[0] * sw
+                    val ay = v[1] * sh
+                    val bx = v[2] * sw
+                    val by = v[3] * sh
                     fillPaint.shader =
-                      if (element.isRadialGradient) {
-                        android.graphics.RadialGradient(cx, cy, halfSpan.coerceAtLeast(1f), intColors, null, android.graphics.Shader.TileMode.CLAMP)
+                      if (GradientHelper.isRadialType(element.gradientType, element.isRadialGradient)) {
+                        val r = kotlin.math.hypot(bx - ax, by - ay).coerceAtLeast(1f)
+                        android.graphics.RadialGradient(ax, ay, r, intColors, positions, android.graphics.Shader.TileMode.CLAMP)
                       } else {
-                        android.graphics.LinearGradient(
-                          cx - cosA * halfSpan, cy - sinA * halfSpan,
-                          cx + cosA * halfSpan, cy + sinA * halfSpan,
-                          intColors, null, android.graphics.Shader.TileMode.CLAMP,
-                        )
+                        android.graphics.LinearGradient(ax, ay, bx, by, intColors, positions, android.graphics.Shader.TileMode.CLAMP)
                       }
                   }
                   when (element.effect) {
@@ -1313,11 +1356,23 @@ private fun DrawScope.drawVectorShapeWithPaths(
   val fillColor =
     if (shape.isFrame) Color(0xFFDBEAFE)
     else parseHexColor(shape.fillColorHex, Color(0xFFCBD5E1))
-  val gradColors =
-    if (shape.isFrame) listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD))
-    else resolveGradientColors(shape.fillColorHex, shape.gradientHexEnd, shape.gradientStopsHex, fillColor)
   val fillBrush =
-    gradColors?.let { buildElementGradientBrush(it, shape.gradientAngleDeg, shape.isRadialGradient, w, h) }
+    if (shape.isFrame) {
+      buildElementGradientBrush(listOf(Color(0xFFDBEAFE), Color(0xFF93C5FD)), shape.gradientAngleDeg, shape.isRadialGradient, w, h)
+    } else {
+      val resolvedStops =
+        GradientHelper.resolveStops(shape.fillColorHex, shape.gradientHexEnd, shape.gradientStopsHex, shape.gradientStops)
+      resolvedStops?.let {
+        buildElementGradientBrushFromStops(
+          stops = it,
+          vector = GradientHelper.resolveVector(shape.gradientVector, shape.gradientAngleDeg),
+          isRadial = GradientHelper.isRadialType(shape.gradientType, shape.isRadialGradient),
+          w = w,
+          h = h,
+          fallback = fillColor,
+        )
+      }
+    }
   val strokeColor = parseHexColor(shape.strokeColorHex, Color(0xFF0F172A))
   val strokePx = shape.strokeWidthDp * 2f * scale
   val hasStroke = shape.strokeWidthDp > 0f
@@ -1384,7 +1439,9 @@ private fun DrawScope.drawVectorShapeWithPaths(
   )
 
   // Main Shape Fill
-  if (fillBrush != null) {
+  if (!shape.isFrame && GradientHelper.isFreeType(shape.gradientType) && shape.gradientPoints.isNotEmpty()) {
+    drawFreeformGradientPath(builtPath, GradientHelper.resolvePoints(shape.gradientPoints), w, h, fillColor)
+  } else if (fillBrush != null) {
     drawPath(path = builtPath, brush = fillBrush)
   } else {
     drawPath(path = builtPath, color = fillColor)
@@ -1716,6 +1773,91 @@ private fun resolveGradientColors(
   return listOf(parseHexColor(baseHex, fallback), end)
 }
 
+private fun buildElementGradientBrushFromStops(
+  stops: List<GradientStop>,
+  vector: List<Float>,
+  isRadial: Boolean,
+  w: Float,
+  h: Float,
+  fallback: Color,
+): Brush {
+  val expanded = GradientHelper.expandStops(stops)
+  val colorStops: Array<Pair<Float, Color>> =
+    if (expanded.size >= 2) {
+      expanded.map {
+        it.offset.coerceIn(0f, 1f) to
+          parseHexColor(it.colorHex, fallback).copy(alpha = (it.alpha / 100f).coerceIn(0f, 1f))
+      }.toTypedArray()
+    } else {
+      val single = expanded.firstOrNull()?.let {
+        parseHexColor(it.colorHex, fallback).copy(alpha = (it.alpha / 100f).coerceIn(0f, 1f))
+      } ?: fallback
+      arrayOf(0f to single, 1f to single)
+    }
+  val safeW = w.coerceAtLeast(1f)
+  val safeH = h.coerceAtLeast(1f)
+  val v = if (vector.size >= 4) vector else GradientHelper.DEFAULT_VECTOR
+  val ax = v[0] * safeW
+  val ay = v[1] * safeH
+  val bx = v[2] * safeW
+  val by = v[3] * safeH
+  if (isRadial) {
+    val radius = kotlin.math.hypot(bx - ax, by - ay).coerceAtLeast(1f)
+    return Brush.radialGradient(
+      colorStops = colorStops,
+      center = Offset(ax, ay),
+      radius = radius,
+    )
+  }
+  return Brush.linearGradient(
+    colorStops = colorStops,
+    start = Offset(ax, ay),
+    end = Offset(bx, by),
+  )
+}
+
+private fun DrawScope.drawFreeformGradientPath(
+  path: Path,
+  points: List<GradientPoint>,
+  w: Float,
+  h: Float,
+  fallback: Color,
+) {
+  if (points.isEmpty()) {
+    drawPath(path = path, color = fallback)
+    return
+  }
+  val safeW = w.coerceAtLeast(1f)
+  val safeH = h.coerceAtLeast(1f)
+  val baseDim = max(safeW, safeH)
+  drawIntoCanvas { canvas ->
+    canvas.save()
+    canvas.clipPath(path)
+    val baseColor = parseHexColor(points.first().colorHex, fallback)
+    drawRect(color = baseColor, topLeft = Offset.Zero, size = Size(safeW, safeH))
+    points.forEach { q ->
+      val col = parseHexColor(q.colorHex, fallback)
+      val alphaF = (q.alpha / 100f).coerceIn(0f, 1f)
+      val cx = q.x.coerceIn(0f, 1f) * safeW
+      val cy = q.y.coerceIn(0f, 1f) * safeH
+      val r = (q.radius.coerceIn(0.15f, 1.5f) * baseDim).coerceAtLeast(1f)
+      drawRect(
+        brush = Brush.radialGradient(
+          colorStops = arrayOf(
+            0f to col.copy(alpha = alphaF),
+            1f to col.copy(alpha = 0f),
+          ),
+          center = Offset(cx, cy),
+          radius = r,
+        ),
+        topLeft = Offset.Zero,
+        size = Size(safeW, safeH),
+      )
+    }
+    canvas.restore()
+  }
+}
+
 private fun buildElementGradientBrush(
   colors: List<Color>,
   angleDeg: Float,
@@ -1802,14 +1944,21 @@ fun DrawScope.drawVectorPath(pathEl: VectorPathElement, scale: Float) {
     }
 
   val fillColor = pathEl.fillColorHex?.let { parseHexColor(it, Color(0xFF4F46E5)) }
-  val gradColors =
+  val gradStops =
     if (fillColor != null && pathEl.fillColorHex != null) {
-      resolveGradientColors(pathEl.fillColorHex, pathEl.gradientHexEnd, pathEl.gradientStopsHex, fillColor)
+      GradientHelper.resolveStops(pathEl.fillColorHex, pathEl.gradientHexEnd, pathEl.gradientStopsHex, pathEl.gradientStops)
     } else null
   val fillBrush =
-    if (gradColors != null) {
-      buildElementGradientBrush(gradColors, pathEl.gradientAngleDeg, pathEl.isRadialGradient, w, h)
-    } else null
+    gradStops?.let {
+      buildElementGradientBrushFromStops(
+        stops = it,
+        vector = GradientHelper.resolveVector(pathEl.gradientVector, pathEl.gradientAngleDeg),
+        isRadial = GradientHelper.isRadialType(pathEl.gradientType, pathEl.isRadialGradient),
+        w = w,
+        h = h,
+        fallback = fillColor ?: Color(0xFF4F46E5),
+      )
+    }
 
   val strokeColor = parseHexColor(pathEl.strokeColorHex, Color(0xFF0F172A))
   val strokePx = (pathEl.strokeWidthDp * 2f * scale).coerceAtLeast(if (fillColor == null) 2f else 0f)
@@ -1843,8 +1992,13 @@ fun DrawScope.drawVectorPath(pathEl: VectorPathElement, scale: Float) {
   }
 
   if (fillColor != null && pathEl.isClosed) {
-    if (fillBrush != null) drawPath(path = path, brush = fillBrush)
-    else drawPath(path = path, color = fillColor)
+    if (GradientHelper.isFreeType(pathEl.gradientType) && pathEl.gradientPoints.isNotEmpty()) {
+      drawFreeformGradientPath(path, GradientHelper.resolvePoints(pathEl.gradientPoints), w, h, fillColor)
+    } else if (fillBrush != null) {
+      drawPath(path = path, brush = fillBrush)
+    } else {
+      drawPath(path = path, color = fillColor)
+    }
   }
   if (pathEl.strokeWidthDp > 0f || !pathEl.isClosed || fillColor == null) {
     val ribbonPath =

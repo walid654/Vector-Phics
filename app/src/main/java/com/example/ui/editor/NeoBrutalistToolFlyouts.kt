@@ -96,10 +96,6 @@ internal val TYPE_FLYOUT_TOOLS = listOf(
   FlyoutToolSpec(StudioToolMode.TEXT_TOOL, "Type Tool", "T"),
   FlyoutToolSpec(StudioToolMode.AREA_TYPE_TOOL, "Area Type Tool"),
   FlyoutToolSpec(StudioToolMode.TYPE_ON_PATH_TOOL, "Type on a Path"),
-  FlyoutToolSpec(StudioToolMode.VERTICAL_TYPE_TOOL, "Vertical Type Tool"),
-  FlyoutToolSpec(StudioToolMode.VERTICAL_AREA_TYPE_TOOL, "Vertical Area Type"),
-  FlyoutToolSpec(StudioToolMode.VERTICAL_TYPE_ON_PATH_TOOL, "Vert. Type on Path"),
-  FlyoutToolSpec(StudioToolMode.TOUCH_TYPE_TOOL, "Touch Type Tool", "T"),
 )
 
 internal val SHAPE_FLYOUT_SHAPES = listOf(
@@ -248,7 +244,7 @@ internal fun NeoToolFlyoutPopover(
         }
 
         EditorToolFlyout.TYPE -> {
-          FlyoutToolsTwoColGrid(
+          FlyoutToolsOneColList(
             specs = TYPE_FLYOUT_TOOLS,
             activeToolMode = activeToolMode,
             activeBg = RetroActiveBottom,
@@ -259,27 +255,6 @@ internal fun NeoToolFlyoutPopover(
               onSelectTool(mode)
             },
           )
-          NeoEdButton(
-            onClick = {
-              onDismiss()
-              onOpenTextSheet()
-            },
-            backgroundColor = RetroActiveBottom,
-            cornerRadius = 10.dp,
-            shadowHeight = 0.dp,
-            prefersReducedMotion = prefersReducedMotion,
-            modifier = Modifier.fillMaxWidth().testTag("flyout_open_fonts_sheet"),
-          ) {
-            Text(
-              text = "FONTS, বাংলা & TEXT STYLES…",
-              fontFamily = NeoEdSpaceMono,
-              fontWeight = FontWeight.Bold,
-              fontSize = 10.5.sp,
-              letterSpacing = 0.3.sp,
-              color = RetroActiveInk,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
-            )
-          }
         }
 
         EditorToolFlyout.SHAPE -> {
@@ -347,6 +322,64 @@ private fun FlyoutSectionLabel(text: String) {
     color = RetroLabel,
     modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
   )
+}
+
+@Composable
+private fun FlyoutToolsOneColList(
+  specs: List<FlyoutToolSpec>,
+  activeToolMode: StudioToolMode,
+  activeBg: Color,
+  activeFg: Color,
+  prefersReducedMotion: Boolean,
+  onPick: (StudioToolMode) -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    specs.forEach { spec ->
+      val isOn = activeToolMode == spec.mode
+      val bg = if (isOn) activeBg else RetroBtnTop
+      val fg = if (isOn) activeFg else RetroBtnInk
+      NeoEdButton(
+        onClick = { onPick(spec.mode) },
+        backgroundColor = bg,
+        cornerRadius = 10.dp,
+        shadowHeight = if (isOn) 0.dp else 2.dp,
+        prefersReducedMotion = prefersReducedMotion,
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("submenu_${spec.mode.name.lowercase()}"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          NeoSubToolIcon(mode = spec.mode, color = Color.Black, filled = isOn)
+          Text(
+            text = spec.label.uppercase(),
+            fontFamily = NeoEdSpaceMono,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            letterSpacing = 0.3.sp,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+          )
+          if (spec.shortcut.isNotEmpty()) {
+            Text(
+              text = spec.shortcut,
+              fontFamily = NeoEdSpaceMono,
+              fontWeight = FontWeight.Bold,
+              fontSize = 11.sp,
+              color = RetroLabel,
+              maxLines = 1,
+            )
+          }
+        }
+      }
+    }
+  }
 }
 
 @Composable
@@ -791,6 +824,29 @@ internal fun NeoSubToolIcon(
           close()
         }
         drawPath(p, color, style = Fill)
+      }
+
+      StudioToolMode.GRADIENT_TOOL -> {
+        val inset = 3f * sx
+        val w = 24f * sx - inset * 2f
+        val h = 24f * sy - inset * 2f
+        drawRoundRect(
+          brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+            colors = listOf(Color.White, color),
+            startX = inset,
+            endX = inset + w,
+          ),
+          topLeft = Offset(inset, inset),
+          size = Size(w, h),
+          cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.5f * sx, 2.5f * sy),
+        )
+        drawRoundRect(
+          color = color,
+          topLeft = Offset(inset, inset),
+          size = Size(w, h),
+          cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.5f * sx, 2.5f * sy),
+          style = thin,
+        )
       }
 
       else -> {
