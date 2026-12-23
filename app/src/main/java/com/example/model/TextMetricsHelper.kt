@@ -91,11 +91,11 @@ object TextMetricsHelper {
     val effTextSize = textPaint.textSize.coerceAtLeast(1f)
     if (displayStr.isBlank()) {
       return PointTextInkBounds(
-        width = effTextSize * 1.4f,
+        width = effTextSize * 0.35f,
         height = effTextSize,
         inkOffsetX = 0f,
         inkOffsetY = 0f,
-        layoutWidth = effTextSize * 1.4f,
+        layoutWidth = effTextSize * 0.35f,
         layoutHeight = effTextSize,
       )
     }
@@ -106,7 +106,7 @@ object TextMetricsHelper {
       rawLines.maxOfOrNull { line ->
         if (line.isEmpty()) 0f else max(textPaint.measureText(line), StaticLayout.getDesiredWidth(line, textPaint))
       } ?: 0f
-    val safeAdvanceW = max(maxAdvanceW, effTextSize * 0.4f)
+    val safeAdvanceW = if (lineCount == 1) max(maxAdvanceW, 1f) else max(maxAdvanceW, effTextSize * 0.25f)
     val stepY = (effTextSize * lineHeightMultiplier.coerceAtLeast(0.65f)).coerceAtLeast(effTextSize * 0.65f)
 
     // For single-line text, keep StaticLayout height parity with Compose single-line Text.
@@ -339,7 +339,9 @@ object TextMetricsHelper {
       before.strokeWidthDp != after.strokeWidthDp ||
       before.curveDegrees != after.curveDegrees ||
       before.isVertical != after.isVertical ||
-      before.isTextBox != after.isTextBox
+      before.isTextBox != after.isTextBox ||
+      before.stretchX != after.stretchX ||
+      before.stretchY != after.stretchY
 
   /**
    * Measures unwrapped dimensions for a Point Text element (isTextBox == false) and adjusts
@@ -412,11 +414,13 @@ object TextMetricsHelper {
     } else {
       val isSingleLine = !displayStr.contains('\n')
       val effectiveLineMult = if (isSingleLine && !hasBg) 1.0f else element.lineHeightMultiplier
-      val aaCushion = if (hasBg || hasStroke) 2f else 1f
+      val aaCushion = if (hasBg || hasStroke) 2f else 0.5f
+      val sx = kotlin.math.abs(element.stretchX).coerceIn(0.15f, 8f)
+      val sy = kotlin.math.abs(element.stretchY).coerceIn(0.15f, 8f)
       if (TextSizeSpanHelper.hasActiveSpans(element)) {
         val spannedBounds = measureSpannedPointTextBounds(textPaint, element, displayStr, effectiveLineMult, 1f, posScale)
-        newW = (spannedBounds.first + padX + strokePad + aaCushion).coerceAtLeast(16f)
-        newH = (spannedBounds.second + padY + strokePad + aaCushion).coerceAtLeast(12f)
+        newW = ((spannedBounds.first + padX + strokePad + aaCushion) * sx).coerceAtLeast(8f)
+        newH = ((spannedBounds.second + padY + strokePad + aaCushion) * sy).coerceAtLeast(8f)
       } else {
         val inkBounds =
           measurePointTextInkBounds(
@@ -426,9 +430,8 @@ object TextMetricsHelper {
             isUnderline = element.isUnderline,
             textAlign = element.textAlign,
           )
-        // Tiny 1px total anti-alias breathing room so the border hugs right onto the letter ink edges.
-        newW = (inkBounds.width + padX + strokePad + aaCushion).coerceAtLeast(16f)
-        newH = (inkBounds.height + padY + strokePad + aaCushion).coerceAtLeast(12f)
+        newW = ((inkBounds.width + padX + strokePad + aaCushion) * sx).coerceAtLeast(8f)
+        newH = ((inkBounds.height + padY + strokePad + aaCushion) * sy).coerceAtLeast(8f)
       }
     }
 
@@ -485,6 +488,11 @@ object TextMetricsHelper {
     val padX = if (hasBg) 12f else 0f
     val padY = if (hasBg) 6f else 0f
     val out = mutableListOf<VectorPathElement>()
+    val outlineGroupId = newId()
+    val sx = abs(textEl.stretchX).coerceIn(0.15f, 8f)
+    val sy = abs(textEl.stretchY).coerceIn(0.15f, 8f)
+    val natW = (textEl.width / sx).coerceAtLeast(1f)
+    val natH = (textEl.height / sy).coerceAtLeast(1f)
 
     val parentCx = textEl.x + textEl.width / 2f
     val parentCy = textEl.y + textEl.height / 2f
@@ -492,18 +500,18 @@ object TextMetricsHelper {
     val cosR = cos(rotRad).toFloat()
     val sinR = sin(rotRad).toFloat()
 
-    fun emitGlyph(label: String, glyphPath: Path, localCenterShiftX: Float = 0f, localCenterShiftY: Float = 0f, extraRotDeg: Float = 0f) {
+    fun emitSingleComponent(label: String, componentPath: Path, localCenterShiftX: Float, localCenterShiftY: Float, extraRotDeg: Float) {
       val bounds = RectF()
-      glyphPath.computeBounds(bounds, true)
-      if (bounds.width() < 0.5f && bounds.height() < 0.5f) return
+      componentPath.computeBounds(bounds, true)
+      if (bounds.width() < 0.4f && bounds.height() < 0.4f) return
 
-      val svgD = androidPathToNormalizedSvg(glyphPath, bounds) ?: return
-      val gW = bounds.width().coerceAtLeast(2f)
-      val gH = bounds.height().coerceAtLeast(2f)
+      val svgD = androidPathToNormalizedSvg(componentPath, bounds) ?: return
+      val gW = (bounds.width() * sx).coerceAtLeast(1.5f)
+      val gH = (bounds.height() * sy).coerceAtLeast(1.5f)
       val localCx = bounds.centerX() + localCenterShiftX
       val localCy = bounds.centerY() + localCenterShiftY
-      val relX = localCx - textEl.width / 2f
-      val relY = localCy - textEl.height / 2f
+      val relX = (localCx - natW / 2f) * sx
+      val relY = (localCy - natH / 2f) * sy
       val worldCx = parentCx + relX * cosR - relY * sinR
       val worldCy = parentCy + relX * sinR + relY * cosR
 
@@ -520,7 +528,7 @@ object TextMetricsHelper {
           blendMode = textEl.blendMode,
           isLocked = false,
           isVisible = textEl.isVisible,
-          groupId = null,
+          groupId = outlineGroupId,
           flipX = textEl.flipX,
           flipY = textEl.flipY,
           nodes = emptyList(),
@@ -543,6 +551,18 @@ object TextMetricsHelper {
       )
     }
 
+    fun emitGlyph(label: String, glyphPath: Path, localCenterShiftX: Float = 0f, localCenterShiftY: Float = 0f, extraRotDeg: Float = 0f) {
+      val components = splitCompoundPathIntoComponents(glyphPath)
+      if (components.isEmpty()) return
+      if (components.size == 1) {
+        emitSingleComponent(label, components[0], localCenterShiftX, localCenterShiftY, extraRotDeg)
+      } else {
+        components.forEachIndexed { idx, part ->
+          emitSingleComponent(if (idx == 0) label else "$label part", part, localCenterShiftX, localCenterShiftY, extraRotDeg)
+        }
+      }
+    }
+
     val isCurved = abs(textEl.curveDegrees) >= 1f
     if (isCurved) {
       val singleLine = displayStr.replace("\n", " ")
@@ -558,8 +578,8 @@ object TextMetricsHelper {
           isVertical = textEl.isVertical,
           textAlign = textEl.textAlign,
         )
-      val cx = arcSpec.centerXForBox(textEl.width)
-      val cy = arcSpec.centerYForBox(textEl.height)
+      val cx = arcSpec.centerXForBox(natW)
+      val cy = arcSpec.centerYForBox(natH)
       val r = arcSpec.radius
       val arcPath = Path().apply {
         addArc(RectF(cx - r, cy - r, cx + r, cy + r), arcSpec.startAngleDeg, arcSpec.sweepAngleDeg)
@@ -599,7 +619,7 @@ object TextMetricsHelper {
     }
 
     if (textEl.isTextBox) {
-      val innerW = (textEl.width - padX * 2f).toInt().coerceAtLeast(24)
+      val innerW = (natW - padX * 2f).toInt().coerceAtLeast(24)
       val align =
         when (textEl.textAlign) {
           CanvasTextAlign.LEFT, CanvasTextAlign.JUSTIFY -> Layout.Alignment.ALIGN_NORMAL
@@ -615,7 +635,7 @@ object TextMetricsHelper {
           .setLineSpacing(0f, textEl.lineHeightMultiplier)
           .setIncludePad(false)
           .build()
-      val availH = (textEl.height - padY * 2f).coerceAtLeast(0f)
+      val availH = (natH - padY * 2f).coerceAtLeast(0f)
       val anchorY =
         when (textEl.verticalAnchor) {
           TextVerticalAnchor.TOP -> 0f
@@ -656,8 +676,8 @@ object TextMetricsHelper {
           CanvasTextAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
         }
       val spannable = TextSizeSpanHelper.toSpannable(displayStr, textEl, 1f, posScale)
-      val boxInnerW = (textEl.width - padX * 2f).coerceAtLeast(1f)
-      val boxInnerH = (textEl.height - padY * 2f).coerceAtLeast(1f)
+      val boxInnerW = (natW - padX * 2f).coerceAtLeast(1f)
+      val boxInnerH = (natH - padY * 2f).coerceAtLeast(1f)
       val layoutW = max(boxInnerW, StaticLayout.getDesiredWidth(spannable, textPaint) + 8f).toInt().coerceAtLeast(16)
       val sl =
         StaticLayout.Builder.obtain(spannable, 0, spannable.length, textPaint, layoutW)
@@ -698,8 +718,8 @@ object TextMetricsHelper {
           isUnderline = textEl.isUnderline,
           textAlign = textEl.textAlign,
         )
-      val boxInnerW = (textEl.width - padX * 2f).coerceAtLeast(1f)
-      val boxInnerH = (textEl.height - padY * 2f).coerceAtLeast(1f)
+      val boxInnerW = (natW - padX * 2f).coerceAtLeast(1f)
+      val boxInnerH = (natH - padY * 2f).coerceAtLeast(1f)
       val blockOriginX = padX + (boxInnerW - inkBounds.width) / 2f - inkBounds.inkLeft
       val blockOriginY = padY + (boxInnerH - inkBounds.height) / 2f - inkBounds.inkTop
       for (spec in inkBounds.lines) {
@@ -1021,5 +1041,259 @@ object TextMetricsHelper {
     } while (pm.nextContour())
 
     return if (contourCount > 0) sb.toString().trim() else null
+  }
+
+  private data class ContourEntry(
+    val path: Path,
+    val bounds: RectF,
+    val area: Float,
+    val samplePoints: List<Pair<Float, Float>>,
+  )
+
+  private fun isPointInPolygon(px: Float, py: Float, pts: List<Pair<Float, Float>>): Boolean {
+    if (pts.size < 3) return false
+    var inside = false
+    var j = pts.size - 1
+    for (i in pts.indices) {
+      val (xi, yi) = pts[i]
+      val (xj, yj) = pts[j]
+      val intersect = ((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / ((yj - yi).takeIf { abs(it) > 1e-6f } ?: 1e-6f) + xi)
+      if (intersect) inside = !inside
+      j = i
+    }
+    return inside
+  }
+
+  private fun extractRawContours(source: Path): List<ContourEntry> {
+    val entries = mutableListOf<ContourEntry>()
+
+    fun finishContour(contourPath: Path, pts: MutableList<Pair<Float, Float>>) {
+      if (pts.size < 2) return
+      val b = RectF()
+      contourPath.computeBounds(b, true)
+      if (b.width() < 0.2f && b.height() < 0.2f) return
+      val area = (b.width().coerceAtLeast(0.01f)) * (b.height().coerceAtLeast(0.01f))
+      entries.add(ContourEntry(path = contourPath, bounds = b, area = area, samplePoints = pts.toList()))
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      val iter = source.pathIterator
+      val coords = FloatArray(8)
+      var currentPath: Path? = null
+      var currentPts = mutableListOf<Pair<Float, Float>>()
+      while (iter.hasNext()) {
+        when (val verb = iter.next(coords, 0)) {
+          android.graphics.PathIterator.VERB_MOVE -> {
+            currentPath?.let { finishContour(it, currentPts) }
+            currentPath = Path().apply { moveTo(coords[0], coords[1]) }
+            currentPts = mutableListOf(coords[0] to coords[1])
+          }
+          android.graphics.PathIterator.VERB_LINE -> {
+            currentPath?.lineTo(coords[2], coords[3])
+            currentPts.add(coords[2] to coords[3])
+          }
+          android.graphics.PathIterator.VERB_QUAD -> {
+            currentPath?.quadTo(coords[2], coords[3], coords[4], coords[5])
+            val mx = 0.25f * coords[0] + 0.5f * coords[2] + 0.25f * coords[4]
+            val my = 0.25f * coords[1] + 0.5f * coords[3] + 0.25f * coords[5]
+            currentPts.add(mx to my)
+            currentPts.add(coords[4] to coords[5])
+          }
+          android.graphics.PathIterator.VERB_CONIC -> {
+            val w = coords[6]
+            val mt = 0.5f
+            val denom = (mt * mt) + (2f * mt * mt * w) + (mt * mt)
+            val mx = if (abs(denom) > 1e-4f) ((mt * mt) * coords[0] + (2f * mt * mt * w) * coords[2] + (mt * mt) * coords[4]) / denom else coords[2]
+            val my = if (abs(denom) > 1e-4f) ((mt * mt) * coords[1] + (2f * mt * mt * w) * coords[3] + (mt * mt) * coords[5]) / denom else coords[3]
+            val qx = 2f * mx - 0.5f * (coords[0] + coords[4])
+            val qy = 2f * my - 0.5f * (coords[1] + coords[5])
+            currentPath?.quadTo(qx, qy, coords[4], coords[5])
+            currentPts.add(mx to my)
+            currentPts.add(coords[4] to coords[5])
+          }
+          android.graphics.PathIterator.VERB_CUBIC -> {
+            currentPath?.cubicTo(coords[2], coords[3], coords[4], coords[5], coords[6], coords[7])
+            val mx = 0.125f * coords[0] + 0.375f * coords[2] + 0.375f * coords[4] + 0.125f * coords[6]
+            val my = 0.125f * coords[1] + 0.375f * coords[3] + 0.375f * coords[5] + 0.125f * coords[7]
+            currentPts.add(mx to my)
+            currentPts.add(coords[6] to coords[7])
+          }
+          android.graphics.PathIterator.VERB_CLOSE -> {
+            currentPath?.close()
+          }
+          android.graphics.PathIterator.VERB_DONE -> break
+          else -> if (verb < 0) break
+        }
+      }
+      currentPath?.let { finishContour(it, currentPts) }
+      if (entries.isNotEmpty()) return entries
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val approx = source.approximate(0.15f)
+      if (approx.size >= 6) {
+        var currentPath: Path? = null
+        var currentPts = mutableListOf<Pair<Float, Float>>()
+        var prevFrac = -1f
+        var prevX = Float.NaN
+        var prevY = Float.NaN
+        var i = 0
+        while (i + 2 < approx.size) {
+          val frac = approx[i]
+          val x = approx[i + 1]
+          val y = approx[i + 2]
+          val isMove =
+            i == 0 ||
+              (abs(frac - prevFrac) < 1e-6f && (abs(x - prevX) > 0.01f || abs(y - prevY) > 0.01f))
+          if (isMove) {
+            currentPath?.let {
+              it.close()
+              finishContour(it, currentPts)
+            }
+            currentPath = Path().apply { moveTo(x, y) }
+            currentPts = mutableListOf(x to y)
+          } else {
+            currentPath?.lineTo(x, y)
+            currentPts.add(x to y)
+          }
+          prevFrac = frac
+          prevX = x
+          prevY = y
+          i += 3
+        }
+        currentPath?.let {
+          it.close()
+          finishContour(it, currentPts)
+        }
+        if (entries.isNotEmpty()) return entries
+      }
+    }
+
+    val pm = PathMeasure(source, false)
+    val pos = FloatArray(2)
+    do {
+      val len = pm.length
+      if (len < 0.2f) continue
+      val steps = (len / 1.5f).toInt().coerceIn(12, 240)
+      val cPath = Path()
+      val cPts = mutableListOf<Pair<Float, Float>>()
+      for (s in 0..steps) {
+        val d = len * (s.toFloat() / steps.toFloat())
+        if (pm.getPosTan(d, pos, null)) {
+          if (s == 0) cPath.moveTo(pos[0], pos[1]) else cPath.lineTo(pos[0], pos[1])
+          cPts.add(pos[0] to pos[1])
+        }
+      }
+      cPath.close()
+      finishContour(cPath, cPts)
+    } while (pm.nextContour())
+
+    return entries
+  }
+
+  /**
+   * Splits a compound Android [Path] into independent outer filled shapes while keeping inner
+   * holes (such as the counters inside O, A, B, D, P, R, e, a) attached to their enclosing contour.
+   * Detached shapes like the dot on 'i'/'j'/'!' become separate returned [Path] instances.
+   */
+  fun splitCompoundPathIntoComponents(source: Path): List<Path> {
+    val raw = extractRawContours(source)
+    if (raw.size <= 1) return listOf(Path(source))
+
+    val sorted = raw.sortedByDescending { it.area }
+    val depths = IntArray(sorted.size)
+    val directOuter = IntArray(sorted.size) { -1 }
+
+    for (i in sorted.indices) {
+      val child = sorted[i]
+      val sample = child.samplePoints.firstOrNull() ?: (child.bounds.centerX() to child.bounds.centerY())
+      var depth = 0
+      var smallestEnclosing = -1
+      for (j in 0 until i) {
+        val outer = sorted[j]
+        if (outer.bounds.left <= child.bounds.left + 0.5f &&
+          outer.bounds.top <= child.bounds.top + 0.5f &&
+          outer.bounds.right >= child.bounds.right - 0.5f &&
+          outer.bounds.bottom >= child.bounds.bottom - 0.5f &&
+          isPointInPolygon(sample.first, sample.second, outer.samplePoints)
+        ) {
+          depth++
+          smallestEnclosing = j
+        }
+      }
+      depths[i] = depth
+      directOuter[i] = smallestEnclosing
+    }
+
+    val componentsByRoot = linkedMapOf<Int, Path>()
+    for (i in sorted.indices) {
+      if (depths[i] % 2 == 0) {
+        componentsByRoot[i] = Path(sorted[i].path).apply { fillType = Path.FillType.EVEN_ODD }
+      } else {
+        val parentIdx = directOuter[i]
+        val target = componentsByRoot[parentIdx] ?: componentsByRoot.values.lastOrNull()
+        if (target != null) {
+          target.addPath(sorted[i].path)
+        } else {
+          componentsByRoot[i] = Path(sorted[i].path).apply { fillType = Path.FillType.EVEN_ODD }
+        }
+      }
+    }
+
+    return if (componentsByRoot.isEmpty()) listOf(Path(source)) else componentsByRoot.values.toList()
+  }
+
+  /** Fast check whether a compound SVG path string contains 2+ disjoint outer contours. */
+  fun hasMultipleOuterContours(compoundSvgPath: String?): Boolean {
+    if (compoundSvgPath.isNullOrBlank()) return false
+    val mCount = compoundSvgPath.count { it == 'M' || it == 'm' }
+    if (mCount < 2) return false
+    val parsed = com.example.ai.SvgPathParser.parse(compoundSvgPath)
+    return splitCompoundPathIntoComponents(parsed).size > 1
+  }
+
+  /**
+   * Splits an existing multi-contour [VectorPathElement] into independent [VectorPathElement]s
+   * (with `groupId = null`), preserving each contour's exact world position, rotation, and style.
+   */
+  fun splitVectorPathElementIfCompound(el: VectorPathElement): List<VectorPathElement> {
+    val compoundD = el.compoundSvgPath
+    if (compoundD.isNullOrBlank()) return listOf(el.copy(groupId = null))
+    val mCount = compoundD.count { it == 'M' || it == 'm' }
+    if (mCount < 2) return listOf(el.copy(groupId = null))
+    val fullPath = com.example.ai.SvgPathParser.parse(compoundD)
+    val components = splitCompoundPathIntoComponents(fullPath)
+    if (components.size <= 1) return listOf(el.copy(groupId = null))
+
+    val sx = el.width / 1000f
+    val sy = el.height / 1000f
+    val parentCx = el.x + el.width / 2f
+    val parentCy = el.y + el.height / 2f
+    val rotRad = Math.toRadians(el.rotationDeg.toDouble())
+    val cosR = cos(rotRad).toFloat()
+    val sinR = sin(rotRad).toFloat()
+
+    return components.mapIndexedNotNull { idx, compPath ->
+      val b = RectF()
+      compPath.computeBounds(b, true)
+      if (b.width() < 0.2f && b.height() < 0.2f) return@mapIndexedNotNull null
+      val normD = androidPathToNormalizedSvg(compPath, b) ?: return@mapIndexedNotNull null
+      val compW = (b.width() * sx).coerceAtLeast(1.5f)
+      val compH = (b.height() * sy).coerceAtLeast(1.5f)
+      val relX = (b.centerX() * sx) - el.width / 2f
+      val relY = (b.centerY() * sy) - el.height / 2f
+      val worldCx = parentCx + relX * cosR - relY * sinR
+      val worldCy = parentCy + relX * sinR + relY * cosR
+      el.copy(
+        id = if (idx == 0) el.id else newId(),
+        name = if (idx == 0) el.name else "${el.name} part",
+        x = worldCx - compW / 2f,
+        y = worldCy - compH / 2f,
+        width = compW,
+        height = compH,
+        groupId = null,
+        compoundSvgPath = normD,
+      )
+    }.ifEmpty { listOf(el.copy(groupId = null)) }
   }
 }

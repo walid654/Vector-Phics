@@ -997,6 +997,8 @@ data class TextElement(
   val effectSpread: Float = 50f,
   val effectColorHex: String = "#000000",
   val effectSecondaryColorHex: String = "#00FFFF",
+  val stretchX: Float = 1f,
+  val stretchY: Float = 1f,
 ) : CanvasElement {
   val hasCustomPath: Boolean get() = !pathSvgD.isNullOrBlank()
   fun supportsEffectPrimaryColor(): Boolean =
@@ -1017,8 +1019,8 @@ data class TextElement(
     copy(
       x = x,
       y = y,
-      width = width.coerceAtLeast(24f),
-      height = height.coerceAtLeast(20f),
+      width = width.coerceAtLeast(8f),
+      height = height.coerceAtLeast(8f),
       rotationDeg = rotationDeg,
     )
 

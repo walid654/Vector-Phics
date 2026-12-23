@@ -657,6 +657,7 @@ private fun EditorScreenContent(
                 onBeginGesture = viewModel::beginElementGesture,
                 onDragSelected = viewModel::dragSelectedElements,
                 onUpdateElementLive = viewModel::updateSingleElementLive,
+                onUpdateElementsLive = viewModel::updateElementsLive,
                 onCommitGesture = viewModel::commitElementGesture,
                 onCancelGesture = viewModel::cancelElementGesture,
                 onDoubleTapText = { textEl -> startEditingText(textEl) },
@@ -901,12 +902,6 @@ private fun EditorScreenContent(
                       "Paste" -> viewModel.pasteClipboard()
                       "Duplicate" -> viewModel.duplicateSelected()
                       "Delete" -> viewModel.deleteSelected()
-                      "Create outlines" -> {
-                        val count = viewModel.createOutlinesFromSelectedText()
-                        neoToastMessage =
-                          if (count > 0) "Created $count letter outlines"
-                          else "Select a text object first"
-                      }
                       "Select all" -> viewModel.selectAllElements()
                       else -> neoToastMessage = label
                     }
@@ -914,6 +909,12 @@ private fun EditorScreenContent(
                     when (label) {
                       "Group" -> viewModel.groupSelected()
                       "Ungroup" -> viewModel.ungroupSelected()
+                      "Create outlines" -> {
+                        val count = viewModel.createOutlinesFromSelectedText()
+                        neoToastMessage =
+                          if (count > 0) "Created $count letter outlines"
+                          else "Select a text object first"
+                      }
                       "Arrange" -> viewModel.openContextSheet(ContextSheet.LAYERS, forceOpen = true)
                       "Align" -> viewModel.openContextSheet(ContextSheet.POSITION, forceOpen = true)
                       "Rotate" -> viewModel.openContextSheet(ContextSheet.POSITION, forceOpen = true)

@@ -620,32 +620,39 @@ object EpsAndSvgExporter {
           }
         }
         is TextElement -> {
-          val effectiveBgHex =
-            el.backgroundColorHex ?: if (el.effect == ElementEffect.BACKGROUND) "#EEF2FF" else null
-          if (!effectiveBgHex.isNullOrBlank()) {
-            val r = el.backgroundCornerRadiusDp.coerceAtMost(min(el.width, el.height) / 2f)
-            bodySb.append("""<rect x="0" y="0" width="${fmt(el.width)}" height="${fmt(el.height)}" rx="${fmt(r)}" ry="${fmt(r)}" fill="${escapeXml(effectiveBgHex)}"/>""")
+          val sx = abs(el.stretchX).coerceIn(0.15f, 8f)
+          val sy = abs(el.stretchY).coerceIn(0.15f, 8f)
+          val hasStretch = abs(sx - 1f) > 0.001f || abs(sy - 1f) > 0.001f
+          val renderEl = if (hasStretch) el.copy(width = el.width / sx, height = el.height / sy, stretchX = 1f, stretchY = 1f) else el
+          if (hasStretch) {
+            bodySb.append("""<g transform="translate(${fmt(el.width / 2f)} ${fmt(el.height / 2f)}) scale(${fmt(sx)} ${fmt(sy)}) translate(${fmt(-renderEl.width / 2f)} ${fmt(-renderEl.height / 2f)})">""")
           }
-          val textPath = buildHighPrecisionTextPath(context, el)
+          val effectiveBgHex =
+            renderEl.backgroundColorHex ?: if (renderEl.effect == ElementEffect.BACKGROUND) "#EEF2FF" else null
+          if (!effectiveBgHex.isNullOrBlank()) {
+            val r = renderEl.backgroundCornerRadiusDp.coerceAtMost(min(renderEl.width, renderEl.height) / 2f)
+            bodySb.append("""<rect x="0" y="0" width="${fmt(renderEl.width)}" height="${fmt(renderEl.height)}" rx="${fmt(r)}" ry="${fmt(r)}" fill="${escapeXml(effectiveBgHex)}"/>""")
+          }
+          val textPath = buildHighPrecisionTextPath(context, renderEl)
           val d = androidPathToSvgPath(textPath)
           if (d.isNotEmpty()) {
             val fillPaint =
               registerGradient(
-                el.colorHex,
-                el.gradientHexEnd,
-                el.gradientStopsHex,
-                el.gradientAngleDeg,
-                GradientHelper.isRadialType(el.gradientType, el.isRadialGradient),
-                el.width,
-                el.height,
-                el.gradientStops,
-                el.gradientVector,
-                el.gradientType,
-                el.gradientPoints,
-              ) ?: escapeXml(el.colorHex)
+                renderEl.colorHex,
+                renderEl.gradientHexEnd,
+                renderEl.gradientStopsHex,
+                renderEl.gradientAngleDeg,
+                GradientHelper.isRadialType(renderEl.gradientType, renderEl.isRadialGradient),
+                renderEl.width,
+                renderEl.height,
+                renderEl.gradientStops,
+                renderEl.gradientVector,
+                renderEl.gradientType,
+                renderEl.gradientPoints,
+              ) ?: escapeXml(renderEl.colorHex)
 
             // Crisp vector shadow/echo/glitch layers matching phone preview (zero rasterization)
-            when (el.effect) {
+            when (renderEl.effect) {
               ElementEffect.DROP_SHADOW -> {
                 val sd = """<path d="$d" fill="#000000" fill-rule="evenodd" opacity="0.28"/>"""
                 bodySb.append("""<g transform="translate(4 6)">$sd</g>""")
@@ -654,7 +661,7 @@ object EpsAndSvgExporter {
                 bodySb.append("""<g transform="translate(4 6)"><path d="$d" fill="#F59E0B" fill-rule="evenodd" opacity="0.80"/></g>""")
               }
               ElementEffect.ECHO, ElementEffect.PIXEL, ElementEffect.SCREENPRINT -> {
-                bodySb.append("""<g transform="translate(7 7)"><path d="$d" fill="${escapeXml(el.colorHex)}" fill-rule="evenodd" opacity="0.42"/></g>""")
+                bodySb.append("""<g transform="translate(7 7)"><path d="$d" fill="${escapeXml(renderEl.colorHex)}" fill-rule="evenodd" opacity="0.42"/></g>""")
               }
               ElementEffect.GLITCH, ElementEffect.TV_STATIC -> {
                 bodySb.append("""<g transform="translate(-4 0)"><path d="$d" fill="#06B6D4" fill-rule="evenodd" opacity="0.85"/></g>""")
@@ -666,25 +673,25 @@ object EpsAndSvgExporter {
                 bodySb.append("""<g transform="translate(4 5)"><path d="$d" fill="#0F172A" fill-rule="evenodd" opacity="0.38"/></g>""")
               }
               ElementEffect.GLOW, ElementEffect.SCI_FI -> {
-                val glowCol = if (el.effect == ElementEffect.SCI_FI) "#06B6D4" else el.colorHex
+                val glowCol = if (renderEl.effect == ElementEffect.SCI_FI) "#06B6D4" else renderEl.colorHex
                 bodySb.append("""<path d="$d" fill="none" stroke="${escapeXml(glowCol)}" stroke-width="10" stroke-linejoin="round" opacity="0.35"/>""")
               }
               ElementEffect.NEON, ElementEffect.NEON_LIGHTS -> {
-                val glowCol = if (el.effect == ElementEffect.NEON_LIGHTS) "#EC4899" else el.colorHex
+                val glowCol = if (renderEl.effect == ElementEffect.NEON_LIGHTS) "#EC4899" else renderEl.colorHex
                 bodySb.append("""<path d="$d" fill="none" stroke="${escapeXml(glowCol)}" stroke-width="14" stroke-linejoin="round" opacity="0.42"/>""")
               }
               else -> Unit
             }
 
             // Stroke/outline behind fill
-            autoTextStroke(el)?.let { (stHex, stW) ->
+            autoTextStroke(renderEl)?.let { (stHex, stW) ->
               bodySb.append("""<path d="$d" fill="none" stroke="${escapeXml(stHex)}" stroke-width="${fmt(stW)}" stroke-linejoin="round"/>""")
             }
 
             // Main glyph vector fill / stroke (zero font binding!)
-            when (el.effect) {
+            when (renderEl.effect) {
               ElementEffect.HOLLOW, ElementEffect.SPLICE -> {
-                bodySb.append("""<path d="$d" fill="none" stroke="${escapeXml(el.colorHex)}" stroke-width="2.2" stroke-linejoin="round"/>""")
+                bodySb.append("""<path d="$d" fill="none" stroke="${escapeXml(renderEl.colorHex)}" stroke-width="2.2" stroke-linejoin="round"/>""")
               }
               ElementEffect.NEON_LIGHTS -> {
                 bodySb.append("""<path d="$d" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round"/>""")
@@ -693,6 +700,9 @@ object EpsAndSvgExporter {
                 bodySb.append("""<path d="$d" fill="$fillPaint" fill-rule="evenodd"/>""")
               }
             }
+          }
+          if (hasStretch) {
+            bodySb.append("</g>")
           }
         }
         is ImageElement -> {
@@ -1316,6 +1326,15 @@ object EpsAndSvgExporter {
    * with zero font binding, full PostScript Level 3 smooth gradients, and crisp vector strokes.
    */
   private fun writeTextToEps(context: Context, sb: StringBuilder, el: TextElement) {
+    val sx = abs(el.stretchX).coerceIn(0.15f, 8f)
+    val sy = abs(el.stretchY).coerceIn(0.15f, 8f)
+    if (abs(sx - 1f) > 0.001f || abs(sy - 1f) > 0.001f) {
+      val natEl = el.copy(width = el.width / sx, height = el.height / sy, stretchX = 1f, stretchY = 1f)
+      sb.append("gs ${fmt(el.width / 2f)} ${fmt(el.height / 2f)} translate ${fmt(sx)} ${fmt(sy)} scale ${fmt(-natEl.width / 2f)} ${fmt(-natEl.height / 2f)} translate\n")
+      writeTextToEps(context, sb, natEl)
+      sb.append("gr\n")
+      return
+    }
     val effectiveBgHex =
       el.backgroundColorHex ?: if (el.effect == ElementEffect.BACKGROUND) "#EEF2FF" else null
     if (!effectiveBgHex.isNullOrBlank()) {

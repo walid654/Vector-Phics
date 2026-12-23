@@ -444,28 +444,38 @@ object ArtboardExportEngine {
           }
         }
         is TextElement -> {
-          if (!el.backgroundColorHex.isNullOrBlank()) {
-            sb.append("""<rect width="${el.width}" height="${el.height}" rx="${el.backgroundCornerRadiusDp}" fill="${escapeXml(el.backgroundColorHex)}"/>""")
+          val sx = kotlin.math.abs(el.stretchX).coerceIn(0.15f, 8f)
+          val sy = kotlin.math.abs(el.stretchY).coerceIn(0.15f, 8f)
+          val hasStretch = kotlin.math.abs(sx - 1f) > 0.001f || kotlin.math.abs(sy - 1f) > 0.001f
+          val renderEl = if (hasStretch) el.copy(width = el.width / sx, height = el.height / sy, stretchX = 1f, stretchY = 1f) else el
+          if (hasStretch) {
+            sb.append("""<g transform="translate(${el.width / 2f} ${el.height / 2f}) scale($sx $sy) translate(${-renderEl.width / 2f} ${-renderEl.height / 2f})">""")
+          }
+          if (!renderEl.backgroundColorHex.isNullOrBlank()) {
+            sb.append("""<rect width="${renderEl.width}" height="${renderEl.height}" rx="${renderEl.backgroundCornerRadiusDp}" fill="${escapeXml(renderEl.backgroundColorHex)}"/>""")
           }
           val tx =
-            when (el.textAlign) {
-              CanvasTextAlign.LEFT, CanvasTextAlign.JUSTIFY -> if (!el.backgroundColorHex.isNullOrBlank()) 12f else 0f
-              CanvasTextAlign.CENTER -> el.width / 2f
-              CanvasTextAlign.RIGHT -> if (!el.backgroundColorHex.isNullOrBlank()) el.width - 12f else el.width
+            when (renderEl.textAlign) {
+              CanvasTextAlign.LEFT, CanvasTextAlign.JUSTIFY -> if (!renderEl.backgroundColorHex.isNullOrBlank()) 12f else 0f
+              CanvasTextAlign.CENTER -> renderEl.width / 2f
+              CanvasTextAlign.RIGHT -> if (!renderEl.backgroundColorHex.isNullOrBlank()) renderEl.width - 12f else renderEl.width
             }
           val anchor =
-            when (el.textAlign) {
+            when (renderEl.textAlign) {
               CanvasTextAlign.LEFT, CanvasTextAlign.JUSTIFY -> "start"
               CanvasTextAlign.CENTER -> "middle"
               CanvasTextAlign.RIGHT -> "end"
             }
           val strokeAttr =
-            if (!el.strokeColorHex.isNullOrBlank() && el.strokeWidthDp > 0f) {
-              """ stroke="${escapeXml(el.strokeColorHex)}" stroke-width="${el.strokeWidthDp * 2f}" paint-order="stroke fill""""
+            if (!renderEl.strokeColorHex.isNullOrBlank() && renderEl.strokeWidthDp > 0f) {
+              """ stroke="${escapeXml(renderEl.strokeColorHex)}" stroke-width="${renderEl.strokeWidthDp * 2f}" paint-order="stroke fill""""
             } else ""
           sb.append(
-            """<text x="$tx" y="${el.fontSizeSp}" text-anchor="$anchor" fill="${escapeXml(el.colorHex)}"$strokeAttr font-size="${el.fontSizeSp}" font-weight="${if (el.isBold) "bold" else "normal"}">${escapeXml(el.formattedDisplayText())}</text>"""
+            """<text x="$tx" y="${renderEl.fontSizeSp}" text-anchor="$anchor" fill="${escapeXml(renderEl.colorHex)}"$strokeAttr font-size="${renderEl.fontSizeSp}" font-weight="${if (renderEl.isBold) "bold" else "normal"}">${escapeXml(renderEl.formattedDisplayText())}</text>"""
           )
+          if (hasStretch) {
+            sb.append("</g>")
+          }
         }
         is ImageElement -> {
           val bytes =
@@ -1154,6 +1164,18 @@ object ArtboardExportEngine {
   }
 
   private fun drawText(context: Context, canvas: Canvas, textEl: TextElement) {
+    val sx = kotlin.math.abs(textEl.stretchX.takeIf { it.isFinite() } ?: 1f).coerceIn(0.15f, 8f)
+    val sy = kotlin.math.abs(textEl.stretchY.takeIf { it.isFinite() } ?: 1f).coerceIn(0.15f, 8f)
+    if (kotlin.math.abs(sx - 1f) > 0.001f || kotlin.math.abs(sy - 1f) > 0.001f) {
+      val natEl = textEl.copy(width = textEl.width / sx, height = textEl.height / sy, stretchX = 1f, stretchY = 1f)
+      canvas.save()
+      canvas.translate(textEl.width / 2f, textEl.height / 2f)
+      canvas.scale(sx, sy)
+      canvas.translate(-natEl.width / 2f, -natEl.height / 2f)
+      drawText(context, canvas, natEl)
+      canvas.restore()
+      return
+    }
     val baseTypeface = StudioFonts.resolveAndroidTypeface(context, textEl.fontFamilyKey)
     val typefaceStyle =
       when {

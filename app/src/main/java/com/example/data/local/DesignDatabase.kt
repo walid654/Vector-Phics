@@ -292,6 +292,12 @@ object DesignJsonCodec {
           if (element.isVertical) {
             put("isVertical", true)
           }
+          if (kotlin.math.abs(element.stretchX - 1f) > 0.001f) {
+            put("stretchX", element.stretchX.toDouble())
+          }
+          if (kotlin.math.abs(element.stretchY - 1f) > 0.001f) {
+            put("stretchY", element.stretchY.toDouble())
+          }
           if (!element.pathSvgD.isNullOrBlank()) {
             put("pathSvgD", element.pathSvgD)
             put("pathStartOffsetFraction", element.pathStartOffsetFraction.toDouble())
@@ -623,6 +629,8 @@ object DesignJsonCodec {
           curveDegrees = obj.optDouble("curveDegrees", 0.0).toFloat(),
           isTextBox = obj.optBoolean("isTextBox", false),
           isVertical = obj.optBoolean("isVertical", false),
+          stretchX = obj.optDouble("stretchX", 1.0).toFloat().coerceIn(0.15f, 8f),
+          stretchY = obj.optDouble("stretchY", 1.0).toFloat().coerceIn(0.15f, 8f),
           pathSvgD = obj.optString("pathSvgD").takeIf { it.isNotBlank() },
           pathStartOffsetFraction = obj.optDouble("pathStartOffsetFraction", 0.0).toFloat(),
           isPathClosed = obj.optBoolean("isPathClosed", false),

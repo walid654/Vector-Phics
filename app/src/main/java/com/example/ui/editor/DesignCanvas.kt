@@ -249,6 +249,7 @@ fun DesignCanvasWorkspace(
   onBeginGesture: () -> Unit,
   onDragSelected: (Float, Float) -> Unit,
   onUpdateElementLive: (String, (CanvasElement) -> CanvasElement) -> Unit,
+  onUpdateElementsLive: (Map<String, (CanvasElement) -> CanvasElement>) -> Unit = {},
   onCommitGesture: () -> Unit,
   onCancelGesture: () -> Unit,
   onDoubleTapText: (TextElement) -> Unit,
@@ -585,6 +586,11 @@ fun DesignCanvasWorkspace(
               var gestureKind = WorkspaceGestureKind.NONE
               var activeResizeHandle: ResizeHandle? = null
               var resizeStartElement: CanvasElement? = null
+              var resizeStartGroup: List<CanvasElement> = emptyList()
+              var resizeStartUnionMinX = 0f
+              var resizeStartUnionMinY = 0f
+              var resizeStartUnionMaxX = 0f
+              var resizeStartUnionMaxY = 0f
               var rotateStartElement: CanvasElement? = null
               var rotateStartAngleRad = 0f
               var activeDraftNodeIdx = -1
@@ -1134,23 +1140,55 @@ fun DesignCanvasWorkspace(
                     }
                   }
 
-                  // Check 8 Resize Handles (when single unlocked element selected)
-                  if (!matchedDirect && selectedListDown.size == 1 && !selectedListDown.first().isLocked) {
-                    val sel = selectedListDown.first()
-                    val matchedHandle =
-                      hitTestResizeHandle(
-                        element = sel,
-                        tapViewport = downPos,
-                        artboardLeft = artLeft,
-                        artboardTop = artTop,
-                        scale = scale,
-                        radiusPx = handleHitRadiusPx,
-                      )
-                    if (matchedHandle != null) {
-                      gestureKind = WorkspaceGestureKind.RESIZE_HANDLE
-                      activeResizeHandle = matchedHandle
-                      resizeStartElement = sel
-                      matchedDirect = true
+                  // Check 8 Resize Handles (single unlocked element OR multi-select/group union box)
+                  if (!matchedDirect && selectedListDown.isNotEmpty() && !selectedListDown.all { it.isLocked }) {
+                    if (selectedListDown.size == 1) {
+                      val sel = selectedListDown.first()
+                      val matchedHandle =
+                        hitTestResizeHandle(
+                          element = sel,
+                          tapViewport = downPos,
+                          artboardLeft = artLeft,
+                          artboardTop = artTop,
+                          scale = scale,
+                          radiusPx = handleHitRadiusPx,
+                        )
+                      if (matchedHandle != null) {
+                        gestureKind = WorkspaceGestureKind.RESIZE_HANDLE
+                        activeResizeHandle = matchedHandle
+                        resizeStartElement = sel
+                        resizeStartGroup = emptyList()
+                        matchedDirect = true
+                      }
+                    } else {
+                      val uMinX = selectedListDown.minOf { it.x }
+                      val uMinY = selectedListDown.minOf { it.y }
+                      val uMaxX = selectedListDown.maxOf { it.x + it.width }
+                      val uMaxY = selectedListDown.maxOf { it.y + it.height }
+                      val matchedHandle =
+                        hitTestBoxResizeHandle(
+                          cx = (uMinX + uMaxX) / 2f,
+                          cy = (uMinY + uMaxY) / 2f,
+                          width = (uMaxX - uMinX).coerceAtLeast(1f),
+                          height = (uMaxY - uMinY).coerceAtLeast(1f),
+                          rotationDeg = 0f,
+                          tapViewport = downPos,
+                          artboardLeft = artLeft,
+                          artboardTop = artTop,
+                          scale = scale,
+                          radiusPx = handleHitRadiusPx,
+                        )
+                      if (matchedHandle != null) {
+                        gestureKind = WorkspaceGestureKind.RESIZE_HANDLE
+                        activeResizeHandle = matchedHandle
+                        resizeStartElement = null
+                        resizeStartGroup = selectedListDown.filter { !it.isLocked }
+                        resizeStartUnionMinX = uMinX
+                        resizeStartUnionMinY = uMinY
+                        resizeStartUnionMaxX = uMaxX
+                        resizeStartUnionMaxY = uMaxY
+                        matchedDirect = true
+                      }
                     }
                   }
 
@@ -1234,6 +1272,7 @@ fun DesignCanvasWorkspace(
                   marqueeStartScreen = null
                   marqueeEndScreen = null
                   resizeStartElement = null
+                  resizeStartGroup = emptyList()
                   rotateStartElement = null
 
                   val zoomChange = event.calculateZoom()
@@ -1552,8 +1591,102 @@ fun DesignCanvasWorkspace(
                     }
                     WorkspaceGestureKind.RESIZE_HANDLE -> {
                       val startEl = resizeStartElement
+                      val startGroup = resizeStartGroup
                       val handle = activeResizeHandle
-                      if (startEl != null && handle != null && totalMoved > touchSlopPx * 0.45f && delta != Offset.Zero) {
+                      if (startGroup.size > 1 && handle != null && totalMoved > touchSlopPx * 0.45f && delta != Offset.Zero) {
+                        if (!gestureBegan) {
+                          onBeginGesture()
+                          gestureBegan = true
+                          isCanvasInteracting = true
+                        }
+                        val localDx = (primary.position.x - downPos.x) / curScale
+                        val localDy = (primary.position.y - downPos.y) / curScale
+                        val uW = (resizeStartUnionMaxX - resizeStartUnionMinX).coerceAtLeast(8f)
+                        val uH = (resizeStartUnionMaxY - resizeStartUnionMinY).coerceAtLeast(8f)
+                        val uCx = (resizeStartUnionMinX + resizeStartUnionMaxX) / 2f
+                        val uCy = (resizeStartUnionMinY + resizeStartUnionMaxY) / 2f
+                        val minUnionSize = 8f
+                        val isCornerHandle =
+                          handle == ResizeHandle.TOP_LEFT ||
+                            handle == ResizeHandle.TOP_RIGHT ||
+                            handle == ResizeHandle.BOTTOM_LEFT ||
+                            handle == ResizeHandle.BOTTOM_RIGHT
+
+                        val sxFactor: Float
+                        val syFactor: Float
+                        var uniformScale = 1f
+                        if (isCornerHandle) {
+                          val signX =
+                            if (handle == ResizeHandle.TOP_RIGHT || handle == ResizeHandle.BOTTOM_RIGHT) 1f else -1f
+                          val signY =
+                            if (handle == ResizeHandle.BOTTOM_LEFT || handle == ResizeHandle.BOTTOM_RIGHT) 1f else -1f
+                          val hw = uW / 2f
+                          val hh = uH / 2f
+                          val diagSq = (hw * hw + hh * hh).coerceAtLeast(1f)
+                          val rawScale = ((hw + signX * localDx) * hw + (hh + signY * localDy) * hh) / diagSq
+                          val minScale = max(minUnionSize / uW, minUnionSize / uH)
+                          uniformScale = rawScale.coerceIn(minScale, 20f)
+                          sxFactor = uniformScale
+                          syFactor = uniformScale
+                        } else {
+                          sxFactor =
+                            when (handle) {
+                              ResizeHandle.MIDDLE_LEFT -> ((uW - 2f * localDx) / uW).coerceIn(minUnionSize / uW, 20f)
+                              ResizeHandle.MIDDLE_RIGHT -> ((uW + 2f * localDx) / uW).coerceIn(minUnionSize / uW, 20f)
+                              else -> 1f
+                            }
+                          syFactor =
+                            when (handle) {
+                              ResizeHandle.TOP_CENTER -> ((uH - 2f * localDy) / uH).coerceIn(minUnionSize / uH, 20f)
+                              ResizeHandle.BOTTOM_CENTER -> ((uH + 2f * localDy) / uH).coerceIn(minUnionSize / uH, 20f)
+                              else -> 1f
+                            }
+                        }
+
+                        val newUW = (uW * sxFactor).coerceAtLeast(minUnionSize)
+                        val newUH = (uH * syFactor).coerceAtLeast(minUnionSize)
+                        liveResizeBadge =
+                          "w: ${resizeNumberFormat.format(newUW.roundToInt())}  h: ${resizeNumberFormat.format(newUH.roundToInt())}"
+
+                        val docNow = latestDesign
+                        val maxFontSp = TextMetricsHelper.maxFontSizeForArtboard(docNow.widthPx, docNow.heightPx)
+                        val updates =
+                          startGroup.associate { orig ->
+                            orig.id to { current: CanvasElement ->
+                              val origCx = orig.x + orig.width / 2f
+                              val origCy = orig.y + orig.height / 2f
+                              val nextW = (orig.width * sxFactor).coerceAtLeast(2f)
+                              val nextH = (orig.height * syFactor).coerceAtLeast(2f)
+                              val nextCx = uCx + (origCx - uCx) * sxFactor
+                              val nextCy = uCy + (origCy - uCy) * syFactor
+                              val resized =
+                                current.withBounds(
+                                  x = nextCx - nextW / 2f,
+                                  y = nextCy - nextH / 2f,
+                                  width = nextW,
+                                  height = nextH,
+                                )
+                              if (resized is TextElement && orig is TextElement) {
+                                if (isCornerHandle) {
+                                  resized.copy(
+                                    fontSizeSp = (orig.fontSizeSp * uniformScale).coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFontSp),
+                                    stretchX = orig.stretchX,
+                                    stretchY = orig.stretchY,
+                                  )
+                                } else {
+                                  resized.copy(
+                                    stretchX = (orig.stretchX * sxFactor).coerceIn(0.15f, 8f),
+                                    stretchY = (orig.stretchY * syFactor).coerceIn(0.15f, 8f),
+                                  )
+                                }
+                              } else {
+                                resized
+                              }
+                            }
+                          }
+                        onUpdateElementsLive(updates)
+                        primary.consume()
+                      } else if (startEl != null && handle != null && totalMoved > touchSlopPx * 0.45f && delta != Offset.Zero) {
                         if (!gestureBegan) {
                           onBeginGesture()
                           gestureBegan = true
@@ -1565,7 +1698,8 @@ fun DesignCanvasWorkspace(
                         val localDx = (worldDx * cos(radNeg) - worldDy * sin(radNeg)).toFloat()
                         val localDy = (worldDx * sin(radNeg) + worldDy * cos(radNeg)).toFloat()
 
-                        val minSize = 36f
+                        val isTextEl = startEl is TextElement
+                        val minSize = if (isTextEl) 8f else 36f
                         val isCornerHandle =
                           handle == ResizeHandle.TOP_LEFT ||
                             handle == ResizeHandle.TOP_RIGHT ||
@@ -1580,7 +1714,7 @@ fun DesignCanvasWorkspace(
 
                         // Build snap targets once if unrotated
                         val guides = mutableListOf<SnapGuide>()
-                        val canSnap = latestSnapToGuides && abs(startEl.rotationDeg) < 0.05f
+                        val canSnap = !isTextEl && latestSnapToGuides && abs(startEl.rotationDeg) < 0.05f
                         val docNow = latestDesign
                         val thresh = (8f / curScale.coerceAtLeast(0.4f)).coerceIn(1.5f, 12f)
                         val xTargets = mutableListOf<Float>()
@@ -1605,18 +1739,27 @@ fun DesignCanvasWorkspace(
                         }
 
                         if (isCornerHandle) {
-                          // Corners resize proportionally in all directions around opposite corner
                           val signX =
                             if (handle == ResizeHandle.TOP_RIGHT || handle == ResizeHandle.BOTTOM_RIGHT) 1f else -1f
                           val signY =
                             if (handle == ResizeHandle.BOTTOM_LEFT || handle == ResizeHandle.BOTTOM_RIGHT) 1f else -1f
                           val sw = startEl.width.coerceAtLeast(minSize)
                           val sh = startEl.height.coerceAtLeast(minSize)
-                          val diagSq = sw * sw + sh * sh
-                          val rawScale =
-                            ((sw + signX * localDx) * sw + (sh + signY * localDy) * sh) / diagSq
                           val minScale = max(minSize / sw, minSize / sh)
-                          var s = rawScale.coerceAtLeast(minScale)
+                          var s =
+                            if (isTextEl) {
+                              // Center-anchored uniform scaling for text elements
+                              val hw = sw / 2f
+                              val hh = sh / 2f
+                              val diagSq = (hw * hw + hh * hh).coerceAtLeast(1f)
+                              val rawScale = ((hw + signX * localDx) * hw + (hh + signY * localDy) * hh) / diagSq
+                              rawScale.coerceAtLeast(minScale)
+                            } else {
+                              val diagSq = sw * sw + sh * sh
+                              val rawScale =
+                                ((sw + signX * localDx) * sw + (sh + signY * localDy) * sh) / diagSq
+                              rawScale.coerceAtLeast(minScale)
+                            }
 
                           if (canSnap) {
                             val rawW = sw * s
@@ -1665,8 +1808,44 @@ fun DesignCanvasWorkspace(
                           appliedScaleFactor = s
                           val targetW = sw * s
                           val targetH = sh * s
-                          if (signX > 0f) dr = targetW - sw else dl = sw - targetW
-                          if (signY > 0f) db = targetH - sh else dt = sh - targetH
+                          if (isTextEl) {
+                            val halfDeltaW = (targetW - sw) / 2f
+                            val halfDeltaH = (targetH - sh) / 2f
+                            dl = -halfDeltaW
+                            dr = halfDeltaW
+                            dt = -halfDeltaH
+                            db = halfDeltaH
+                          } else {
+                            if (signX > 0f) dr = targetW - sw else dl = sw - targetW
+                            if (signY > 0f) db = targetH - sh else dt = sh - targetH
+                          }
+                        } else if (isTextEl) {
+                          // Center-anchored single-axis squash/stretch on normal TextElement edge handles
+                          val maxHalfShrinkW = (startEl.width - minSize) / 2f
+                          val maxHalfShrinkH = (startEl.height - minSize) / 2f
+                          when (handle) {
+                            ResizeHandle.TOP_CENTER -> {
+                              val halfDelta = (-localDy).coerceAtLeast(-maxHalfShrinkH)
+                              dt = -halfDelta
+                              db = halfDelta
+                            }
+                            ResizeHandle.BOTTOM_CENTER -> {
+                              val halfDelta = localDy.coerceAtLeast(-maxHalfShrinkH)
+                              dt = -halfDelta
+                              db = halfDelta
+                            }
+                            ResizeHandle.MIDDLE_LEFT -> {
+                              val halfDelta = (-localDx).coerceAtLeast(-maxHalfShrinkW)
+                              dl = -halfDelta
+                              dr = halfDelta
+                            }
+                            ResizeHandle.MIDDLE_RIGHT -> {
+                              val halfDelta = localDx.coerceAtLeast(-maxHalfShrinkW)
+                              dl = -halfDelta
+                              dr = halfDelta
+                            }
+                            else -> Unit
+                          }
                         } else {
                           // Edge pill handles expand/shrink ONLY along that single side axis
                           val maxShrinkW = startEl.width - minSize
@@ -1768,13 +1947,34 @@ fun DesignCanvasWorkspace(
                           "w: ${resizeNumberFormat.format(nw.roundToInt())}  h: ${resizeNumberFormat.format(nh.roundToInt())}"
                         onUpdateElementLive(startEl.id) { current ->
                           val resized = current.withBounds(x = nx, y = ny, width = nw, height = nh)
-                          if (isCornerHandle && resized is TextElement && startEl is TextElement) {
-                            val maxFontSp = TextMetricsHelper.maxFontSizeForArtboard(docNow.widthPx, docNow.heightPx)
-                            resized.copy(
-                              fontSizeSp =
-                                (startEl.fontSizeSp * appliedScaleFactor)
-                                  .coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFontSp)
-                            )
+                          if (resized is TextElement && startEl is TextElement) {
+                            if (isCornerHandle) {
+                              val maxFontSp = TextMetricsHelper.maxFontSizeForArtboard(docNow.widthPx, docNow.heightPx)
+                              resized.copy(
+                                fontSizeSp =
+                                  (startEl.fontSizeSp * appliedScaleFactor)
+                                    .coerceIn(TextMetricsHelper.MIN_FONT_SIZE_SP, maxFontSp),
+                                stretchX = startEl.stretchX,
+                                stretchY = startEl.stretchY,
+                              )
+                            } else {
+                              val nextStretchX =
+                                if (handle == ResizeHandle.MIDDLE_LEFT || handle == ResizeHandle.MIDDLE_RIGHT) {
+                                  (startEl.stretchX * (nw / startEl.width.coerceAtLeast(1f))).coerceIn(0.15f, 8f)
+                                } else {
+                                  startEl.stretchX
+                                }
+                              val nextStretchY =
+                                if (handle == ResizeHandle.TOP_CENTER || handle == ResizeHandle.BOTTOM_CENTER) {
+                                  (startEl.stretchY * (nh / startEl.height.coerceAtLeast(1f))).coerceIn(0.15f, 8f)
+                                } else {
+                                  startEl.stretchY
+                                }
+                              resized.copy(
+                                stretchX = nextStretchX,
+                                stretchY = nextStretchY,
+                              )
+                            }
                           } else {
                             resized
                           }
@@ -2421,21 +2621,6 @@ fun DesignCanvasWorkspace(
                   ),
               )
             }
-            if (multiSelectMode || selectedList.size > 1) {
-              Surface(
-                shape = CircleShape,
-                color = IndigoDeep,
-                modifier = Modifier.align(Alignment.Center).size(22.dp),
-              ) {
-                Box(contentAlignment = Alignment.Center) {
-                  Text(
-                    text = "${idx + 1}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                  )
-                }
-              }
-            }
           }
         }
 
@@ -2457,11 +2642,11 @@ fun DesignCanvasWorkspace(
           }
         }
 
-        // Visual 8 Resize Handles (hidden in Touch Type mode so only individual letter handles show)
-        if (selectedList.size == 1 && !selectedList.first().isLocked && activeToolMode != StudioToolMode.TOUCH_TYPE_TOOL) {
-          val sel = selectedList.first()
+        // Visual 8 Resize Handles (single element or multi-select/group union box; hidden in Touch Type mode)
+        if (selectedList.isNotEmpty() && !selectedList.all { it.isLocked } && activeToolMode != StudioToolMode.TOUCH_TYPE_TOOL) {
+          val rotDeg = if (selectedList.size == 1) selectedList.first().rotationDeg else 0f
           SelectionHandlesVisualOverlay(
-            element = sel,
+            rotationDeg = rotDeg,
             screenLeft = unionMinX,
             screenTop = unionMinY,
             screenW = unionW,
@@ -3134,8 +3319,9 @@ fun DesignCanvasWorkspace(
                 }
 
                 val isGroupedSel =
-                  selectedListOverlay.any { it.groupId != null } &&
-                    selectedListOverlay.map { it.groupId }.distinct().size == 1
+                  isGroupedSelection ||
+                    (selectedListOverlay.any { it.groupId != null } &&
+                      selectedListOverlay.map { it.groupId }.distinct().size == 1)
                 FloatingMoreMenuRow(
                   icon = Icons.Outlined.GroupWork,
                   label = if (isGroupedSel) "Ungroup" else "Group",
@@ -3685,17 +3871,21 @@ private fun InlineCanvasTextOverlay(
       else -> null
     }
   val bgCorner = (element.backgroundCornerRadiusDp * effectiveScale).coerceAtLeast(0f).dp
-  val padH = if (autoBgColor != null) (12f * effectiveScale).coerceAtLeast(4f).dp else 4.dp
-  val padV = if (autoBgColor != null) (6f * effectiveScale).coerceAtLeast(2f).dp else 2.dp
+  val padH = if (autoBgColor != null) (12f * effectiveScale).coerceAtLeast(4f).dp else 0.dp
+  val padV = if (autoBgColor != null) (6f * effectiveScale).coerceAtLeast(2f).dp else 0.dp
+  val stretchXAbs = abs(element.stretchX).coerceIn(0.15f, 8f)
+  val stretchYAbs = abs(element.stretchY).coerceIn(0.15f, 8f)
 
   val boxLeftPx = artboardLeft + element.x * effectiveScale
   val boxTopPx = artboardTop + element.y * effectiveScale
-  val boxWPx = (element.width * effectiveScale).coerceAtLeast(24f)
-  val boxHPx = (element.height * effectiveScale).coerceAtLeast(24f)
-  val minPointWidthDp = with(density) { (element.fontSizeSp * effectiveScale * 0.55f).coerceAtLeast(28f).toDp() }
-  val maxViewportWidthDp = with(density) { (viewportWidthPx - 24f).coerceAtLeast(120f).toDp() }
+  val boxWPx = (element.width * effectiveScale).coerceAtLeast(8f)
+  val boxHPx = (element.height * effectiveScale).coerceAtLeast(8f)
+  val minPointWidthDp = 4.dp
+  val maxViewportWidthDp = with(density) { ((viewportWidthPx - 24f) / stretchXAbs).coerceAtLeast(80f).toDp() }
   val boxWDp = with(density) { boxWPx.toDp() }
   val boxHDp = with(density) { boxHPx.toDp() }
+  val natBoxWDp = with(density) { (boxWPx / stretchXAbs).coerceAtLeast(4f).toDp() }
+  val natBoxHDp = with(density) { (boxHPx / stretchYAbs).coerceAtLeast(4f).toDp() }
 
   val centerAlign =
     when (element.verticalAnchor) {
@@ -3737,22 +3927,22 @@ private fun InlineCanvasTextOverlay(
         .size(width = boxWDp, height = boxHDp)
         .graphicsLayer {
           rotationZ = element.rotationDeg
-          scaleX = if (element.flipX) -1f else 1f
-          scaleY = if (element.flipY) -1f else 1f
+          scaleX = (if (element.flipX) -1f else 1f) * stretchXAbs
+          scaleY = (if (element.flipY) -1f else 1f) * stretchYAbs
           alpha = element.opacity
         },
-    contentAlignment = centerAlign,
+    contentAlignment = if (element.isTextBox) centerAlign else Alignment.Center,
   ) {
     Box(
       modifier =
         Modifier
-          .wrapContentSize(align = centerAlign, unbounded = true)
+          .wrapContentSize(align = if (element.isTextBox) centerAlign else Alignment.Center, unbounded = true)
           .then(
             if (element.isTextBox) {
-              Modifier.size(width = boxWDp, height = boxHDp)
+              Modifier.size(width = natBoxWDp, height = natBoxHDp)
             } else {
               Modifier
-                .widthIn(min = maxOf(boxWDp, minPointWidthDp), max = maxViewportWidthDp)
+                .widthIn(min = minPointWidthDp, max = maxViewportWidthDp)
                 .wrapContentHeight(unbounded = true)
             }
           )
@@ -3767,7 +3957,7 @@ private fun InlineCanvasTextOverlay(
           )
           .padding(horizontal = padH, vertical = padV)
           .testTag("inline_canvas_text_box"),
-      contentAlignment = centerAlign,
+      contentAlignment = if (element.isTextBox) centerAlign else Alignment.Center,
     ) {
       BasicTextField(
         value = textFieldValue,
@@ -3800,7 +3990,7 @@ private fun InlineCanvasTextOverlay(
 
 @Composable
 private fun SelectionHandlesVisualOverlay(
-  element: CanvasElement,
+  rotationDeg: Float,
   screenLeft: Float,
   screenTop: Float,
   screenW: Float,
@@ -3818,29 +4008,19 @@ private fun SelectionHandlesVisualOverlay(
           width = with(density) { screenW.toDp() },
           height = with(density) { screenH.toDp() },
         )
-        .graphicsLayer { rotationZ = element.rotationDeg }
+        .graphicsLayer { rotationZ = rotationDeg }
   ) {
-    val isPointText = element is TextElement && !element.isTextBox
     val handles =
-      if (isPointText) {
-        listOf(
-          ResizeHandle.TOP_LEFT to Offset(0f, 0f),
-          ResizeHandle.TOP_RIGHT to Offset(screenW, 0f),
-          ResizeHandle.BOTTOM_LEFT to Offset(0f, screenH),
-          ResizeHandle.BOTTOM_RIGHT to Offset(screenW, screenH),
-        )
-      } else {
-        listOf(
-          ResizeHandle.TOP_LEFT to Offset(0f, 0f),
-          ResizeHandle.TOP_CENTER to Offset(screenW / 2f, 0f),
-          ResizeHandle.TOP_RIGHT to Offset(screenW, 0f),
-          ResizeHandle.MIDDLE_LEFT to Offset(0f, screenH / 2f),
-          ResizeHandle.MIDDLE_RIGHT to Offset(screenW, screenH / 2f),
-          ResizeHandle.BOTTOM_LEFT to Offset(0f, screenH),
-          ResizeHandle.BOTTOM_CENTER to Offset(screenW / 2f, screenH),
-          ResizeHandle.BOTTOM_RIGHT to Offset(screenW, screenH),
-        )
-      }
+      listOf(
+        ResizeHandle.TOP_LEFT to Offset(0f, 0f),
+        ResizeHandle.TOP_CENTER to Offset(screenW / 2f, 0f),
+        ResizeHandle.TOP_RIGHT to Offset(screenW, 0f),
+        ResizeHandle.MIDDLE_LEFT to Offset(0f, screenH / 2f),
+        ResizeHandle.MIDDLE_RIGHT to Offset(screenW, screenH / 2f),
+        ResizeHandle.BOTTOM_LEFT to Offset(0f, screenH),
+        ResizeHandle.BOTTOM_CENTER to Offset(screenW / 2f, screenH),
+        ResizeHandle.BOTTOM_RIGHT to Offset(screenW, screenH),
+      )
 
     handles.forEach { (handle, pos) ->
       val isCorner =
@@ -3953,34 +4133,47 @@ private fun hitTestResizeHandle(
   artboardTop: Float,
   scale: Float,
   radiusPx: Float,
-): ResizeHandle? {
-  val cx = element.x + element.width / 2f
-  val cy = element.y + element.height / 2f
-  val rad = Math.toRadians(element.rotationDeg.toDouble())
-  val hw = element.width / 2f
-  val hh = element.height / 2f
+): ResizeHandle? =
+  hitTestBoxResizeHandle(
+    cx = element.x + element.width / 2f,
+    cy = element.y + element.height / 2f,
+    width = element.width,
+    height = element.height,
+    rotationDeg = element.rotationDeg,
+    tapViewport = tapViewport,
+    artboardLeft = artboardLeft,
+    artboardTop = artboardTop,
+    scale = scale,
+    radiusPx = radiusPx,
+  )
 
-  val isPointText = element is TextElement && !element.isTextBox
+private fun hitTestBoxResizeHandle(
+  cx: Float,
+  cy: Float,
+  width: Float,
+  height: Float,
+  rotationDeg: Float,
+  tapViewport: Offset,
+  artboardLeft: Float,
+  artboardTop: Float,
+  scale: Float,
+  radiusPx: Float,
+): ResizeHandle? {
+  val rad = Math.toRadians(rotationDeg.toDouble())
+  val hw = width / 2f
+  val hh = height / 2f
+
   val localHandles =
-    if (isPointText) {
-      listOf(
-        ResizeHandle.TOP_LEFT to Offset(-hw, -hh),
-        ResizeHandle.TOP_RIGHT to Offset(hw, -hh),
-        ResizeHandle.BOTTOM_LEFT to Offset(-hw, hh),
-        ResizeHandle.BOTTOM_RIGHT to Offset(hw, hh),
-      )
-    } else {
-      listOf(
-        ResizeHandle.TOP_LEFT to Offset(-hw, -hh),
-        ResizeHandle.TOP_CENTER to Offset(0f, -hh),
-        ResizeHandle.TOP_RIGHT to Offset(hw, -hh),
-        ResizeHandle.MIDDLE_LEFT to Offset(-hw, 0f),
-        ResizeHandle.MIDDLE_RIGHT to Offset(hw, 0f),
-        ResizeHandle.BOTTOM_LEFT to Offset(-hw, hh),
-        ResizeHandle.BOTTOM_CENTER to Offset(0f, hh),
-        ResizeHandle.BOTTOM_RIGHT to Offset(hw, hh),
-      )
-    }
+    listOf(
+      ResizeHandle.TOP_LEFT to Offset(-hw, -hh),
+      ResizeHandle.TOP_CENTER to Offset(0f, -hh),
+      ResizeHandle.TOP_RIGHT to Offset(hw, -hh),
+      ResizeHandle.MIDDLE_LEFT to Offset(-hw, 0f),
+      ResizeHandle.MIDDLE_RIGHT to Offset(hw, 0f),
+      ResizeHandle.BOTTOM_LEFT to Offset(-hw, hh),
+      ResizeHandle.BOTTOM_CENTER to Offset(0f, hh),
+      ResizeHandle.BOTTOM_RIGHT to Offset(hw, hh),
+    )
 
   var bestHandle: ResizeHandle? = null
   var bestDist = radiusPx

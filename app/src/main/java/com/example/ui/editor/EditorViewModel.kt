@@ -265,6 +265,10 @@ data class EditorUiState(
   val isGroupedSelection: Boolean
     get() {
       val sel = selectedElements
+      if (sel.size == 1) {
+        val only = sel.first()
+        return only is VectorPathElement && TextMetricsHelper.hasMultipleOuterContours(only.compoundSvgPath)
+      }
       if (sel.size < 2) return false
       val gid = sel.first().groupId ?: return false
       return sel.all { it.groupId == gid }
@@ -1813,6 +1817,27 @@ class EditorViewModel(
       return
     }
 
+    if (_uiState.value.activeToolMode == StudioToolMode.DIRECT_SELECT && !additive) {
+      if (clicked is ShapeElement && !clicked.isLocked && !clicked.isFrame) {
+        convertShapeToEditablePath(clicked.id, StudioToolMode.DIRECT_SELECT)
+        return
+      }
+      if (clicked is VectorPathElement && !clicked.isLocked) {
+        _uiState.update { state ->
+          state.copy(
+            selectedIds = setOf(elementId),
+            multiSelectMode = false,
+            isToolPanelOpen = false,
+            isToolsDockOpen = false,
+            isDirectNodeEditing = true,
+            selectedVectorNodeIndex = 0.takeIf { _ -> clicked.nodes.isNotEmpty() },
+            activeTextSelection = null,
+          )
+        }
+        return
+      }
+    }
+
     _uiState.update { state ->
       val shouldAdd = additive || state.multiSelectMode
       val groupIds =
@@ -1840,13 +1865,11 @@ class EditorViewModel(
         activeToolMode = if (openShapeBuilder) StudioToolMode.SELECT else state.activeToolMode,
         isDirectNodeEditing =
           state.activeToolMode == StudioToolMode.DIRECT_SELECT &&
-            state.isDirectNodeEditing &&
             clicked is VectorPathElement,
         selectedVectorNodeIndex =
           if (state.activeToolMode == StudioToolMode.DIRECT_SELECT &&
-            clicked is VectorPathElement &&
-            state.isDirectNodeEditing
-          ) 0 else null,
+            clicked is VectorPathElement
+          ) 0.takeIf { _ -> clicked.nodes.isNotEmpty() } else null,
         activeTextSelection =
           if (state.activeTextSelection?.elementId in nextIds && nextIds.size == 1) state.activeTextSelection
           else null,
@@ -3313,6 +3336,22 @@ class EditorViewModel(
           elements =
             p.elements.map { el ->
               if (el.id == elementId && !el.isLocked) transform(el) else el
+            }
+        )
+      }
+    _uiState.update { it.copy(design = updatedDoc) }
+  }
+
+  fun updateElementsLive(transforms: Map<String, (CanvasElement) -> CanvasElement>) {
+    if (transforms.isEmpty()) return
+    val doc = _uiState.value.design ?: return
+    val updatedDoc =
+      doc.updateActivePage { p ->
+        p.copy(
+          elements =
+            p.elements.map { el ->
+              val fn = transforms[el.id]
+              if (fn != null && !el.isLocked) fn(el) else el
             }
         )
       }
@@ -6169,10 +6208,44 @@ class EditorViewModel(
   fun ungroupSelected() {
     val ids = _uiState.value.selectedIds
     if (ids.isEmpty()) return
+    val nextSelectedIds = mutableSetOf<String>()
+    var didChange = false
     commitMutation { doc ->
       doc.updateActivePage { p ->
-        p.copy(
-          elements = p.elements.map { el -> if (el.id in ids) el.withGroupId(null) else el }
+        val nextElements = mutableListOf<CanvasElement>()
+        p.elements.forEach { el ->
+          if (el.id in ids) {
+            val ungrouped = el.withGroupId(null)
+            if (ungrouped is VectorPathElement && !ungrouped.isLocked && TextMetricsHelper.hasMultipleOuterContours(ungrouped.compoundSvgPath)) {
+              val parts = TextMetricsHelper.splitVectorPathElementIfCompound(ungrouped)
+              if (parts.size > 1) {
+                didChange = true
+                parts.forEach { part ->
+                  nextElements.add(part)
+                  nextSelectedIds.add(part.id)
+                }
+              } else {
+                if (el.groupId != null) didChange = true
+                nextElements.add(ungrouped)
+                nextSelectedIds.add(ungrouped.id)
+              }
+            } else {
+              if (el.groupId != null) didChange = true
+              nextElements.add(ungrouped)
+              nextSelectedIds.add(ungrouped.id)
+            }
+          } else {
+            nextElements.add(el)
+          }
+        }
+        p.copy(elements = nextElements)
+      }
+    }
+    if (didChange || nextSelectedIds.isNotEmpty()) {
+      _uiState.update {
+        it.copy(
+          selectedIds = nextSelectedIds.ifEmpty { it.selectedIds },
+          multiSelectMode = nextSelectedIds.size > 1,
         )
       }
     }

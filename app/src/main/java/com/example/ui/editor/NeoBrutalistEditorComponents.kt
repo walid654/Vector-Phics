@@ -336,7 +336,6 @@ internal enum class EditorTopMenu(val label: String, val items: List<EditorMenuI
       EditorMenuItem("Paste"),
       EditorMenuItem("Duplicate"),
       EditorMenuItem("Delete"),
-      EditorMenuItem("Create outlines", accent = EditorMenuAccent.PURPLE),
       EditorMenuItem("Select all"),
     ),
   ),
@@ -345,6 +344,7 @@ internal enum class EditorTopMenu(val label: String, val items: List<EditorMenuI
     listOf(
       EditorMenuItem("Group"),
       EditorMenuItem("Ungroup"),
+      EditorMenuItem("Create outlines", accent = EditorMenuAccent.PURPLE),
       EditorMenuItem("Arrange"),
       EditorMenuItem("Align"),
       EditorMenuItem("Rotate"),

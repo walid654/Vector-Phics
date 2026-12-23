@@ -511,8 +511,34 @@ fun ArtboardElementsLayer(
                     else -> Alignment.BottomStart
                   }
               }
-            val boxW = (rightPx - offX).toFloat().coerceAtLeast(16f)
-            val boxH = (bottomPx - offY).toFloat().coerceAtLeast(16f)
+            val stretchXAbs = abs(element.stretchX).coerceIn(0.15f, 8f)
+            val stretchYAbs = abs(element.stretchY).coerceIn(0.15f, 8f)
+            val hasStretch = abs(stretchXAbs - 1f) > 0.001f || abs(stretchYAbs - 1f) > 0.001f
+            val outerBoxW = (rightPx - offX).toFloat().coerceAtLeast(8f)
+            val outerBoxH = (bottomPx - offY).toFloat().coerceAtLeast(8f)
+            val boxW = (outerBoxW / stretchXAbs).coerceAtLeast(8f)
+            val boxH = (outerBoxH / stretchYAbs).coerceAtLeast(8f)
+            Box(
+              modifier = Modifier.fillMaxSize(),
+              contentAlignment = Alignment.Center,
+            ) {
+              Box(
+                modifier =
+                  if (hasStretch) {
+                    Modifier
+                      .wrapContentSize(align = Alignment.Center, unbounded = true)
+                      .size(
+                        width = with(density) { boxW.toDp() },
+                        height = with(density) { boxH.toDp() },
+                      )
+                      .graphicsLayer {
+                        scaleX = stretchXAbs
+                        scaleY = stretchYAbs
+                      }
+                  } else {
+                    Modifier.fillMaxSize()
+                  },
+              ) {
             val displayText =
               remember(element.text, element.isUppercase, element.isBulletList, element.isNumberedList, element.bulletGlyph) {
                 element.formattedDisplayText()
@@ -1327,6 +1353,8 @@ fun ArtboardElementsLayer(
                     )
                   }
                 }
+              }
+            }
               }
             }
           }
