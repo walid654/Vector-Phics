@@ -75,8 +75,10 @@ import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Gradient
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Note
 import androidx.compose.material.icons.rounded.OpenWith
@@ -157,6 +159,7 @@ import com.example.data.catalog.VectorIconEntry
 import com.example.data.firebase.isFirebaseConfigured
 import com.example.model.CustomFontEntry
 import com.example.model.DesignDocument
+import com.example.model.FontFamilyGroup
 import com.example.model.ShapeCategory
 import com.example.model.ShapeElement
 import com.example.model.ShapeKind
@@ -1625,6 +1628,7 @@ private fun TextTabContent(
   val context = LocalContext.current
   var selectedLanguage by remember { mutableStateOf("en") }
   var searchQuery by remember { mutableStateOf("") }
+  var expandedGroupName by remember { mutableStateOf<String?>(null) }
   val isBanglaTab = selectedLanguage == "bn"
   val trimmedQuery = searchQuery.trim().lowercase()
   val filteredCustomFonts =
@@ -1641,10 +1645,12 @@ private fun TextTabContent(
       if (trimmedQuery.isEmpty()) emptyList()
       else StudioFonts.all.filter {
         it.displayName.lowercase().contains(trimmedQuery) ||
+          it.familyGroupName.lowercase().contains(trimmedQuery) ||
           it.key.lowercase().contains(trimmedQuery)
       }
     }
-  val bundledBanglaFonts = remember { StudioFonts.all.filter { it.isBangla } }
+  val bundledEnglishGroups = remember { StudioFonts.groupFamilies(StudioFonts.all.filter { !it.isBangla }) }
+  val bundledBanglaGroups = remember { StudioFonts.groupFamilies(StudioFonts.all.filter { it.showInBanglaTab }) }
 
   LazyColumn(
     contentPadding = PaddingValues(16.dp),
@@ -2107,6 +2113,36 @@ private fun TextTabContent(
           }
         }
       }
+      item {
+        Text(
+          text = "English Fonts (${bundledEnglishGroups.size})",
+          style = MaterialTheme.typography.labelMedium,
+          color = palette.textSecondary,
+        )
+      }
+      bundledEnglishGroups.forEach { group ->
+        val isExpanded = expandedGroupName == "en_${group.groupName}"
+        item(key = "en_grp_${group.groupName}") {
+          DrawerFontGroupItem(
+            group = group,
+            isBanglaSample = false,
+            isExpanded = isExpanded,
+            onToggleExpand = {
+              expandedGroupName = if (isExpanded) null else "en_${group.groupName}"
+            },
+            onSelectVariant = { opt ->
+              onAddTextPreset(
+                opt.shortDisplayName,
+                if (opt.isBangla) "সোনার বাংলা" else "Sample Text",
+                56f,
+                false,
+                opt.key,
+                false,
+              )
+            },
+          )
+        }
+      }
     } else {
       // Bangla Default Text Styles + Text Box (exact mirror in Bangla)
       item {
@@ -2226,61 +2262,145 @@ private fun TextTabContent(
       }
       item {
         Text(
-          text = "বাংলা ফন্ট (${bundledBanglaFonts.size})",
+          text = "বাংলা ফন্ট (${bundledBanglaGroups.size})",
           fontFamily = HindSiliguriFontFamily,
           style = MaterialTheme.typography.labelMedium,
           color = palette.textSecondary,
         )
       }
-      items(bundledBanglaFonts.chunked(2), key = { row -> "bn_bundled_${row.first().key}" }) { pair ->
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      bundledBanglaGroups.forEach { group ->
+        val isExpanded = expandedGroupName == "bn_${group.groupName}"
+        item(key = "bn_grp_${group.groupName}") {
+          DrawerFontGroupItem(
+            group = group,
+            isBanglaSample = true,
+            isExpanded = isExpanded,
+            onToggleExpand = {
+              expandedGroupName = if (isExpanded) null else "bn_${group.groupName}"
+            },
+            onSelectVariant = { opt ->
+              onAddTextPreset(
+                opt.shortDisplayName,
+                "আমার সোনার বাংলা",
+                56f,
+                false,
+                opt.key,
+                false,
+              )
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DrawerFontGroupItem(
+  group: FontFamilyGroup,
+  isBanglaSample: Boolean,
+  isExpanded: Boolean,
+  onToggleExpand: () -> Unit,
+  onSelectVariant: (com.example.model.FontOption) -> Unit,
+) {
+  val palette = LocalStudioPalette.current
+  val sampleText = if (isBanglaSample) "আমার সোনার বাংলা" else "Sample Text Aa"
+  Column(
+    modifier =
+      Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(12.dp))
+        .background(palette.editorWorkspace)
+        .border(
+          width = if (isExpanded) 1.5.dp else 1.dp,
+          color = if (isExpanded) ElectricIndigo else palette.homeCardBorder,
+          shape = RoundedCornerShape(12.dp),
+        ),
+  ) {
+    Surface(
+      onClick = {
+        if (group.isMultiVariant) onToggleExpand() else onSelectVariant(group.primary)
+      },
+      color = Color.Transparent,
+      modifier =
+        Modifier.fillMaxWidth()
+          .heightIn(min = 56.dp)
+          .testTag("drawer_font_${group.primary.key}"),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        if (group.isMultiVariant) {
+          Icon(
+            imageVector =
+              if (isExpanded) Icons.Rounded.KeyboardArrowDown
+              else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = if (isExpanded) "Collapse styles" else "Expand styles",
+            tint = if (isExpanded) IndigoDeep else palette.textSecondary,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-          pair.forEach { fontOpt ->
-            val shortName = fontOpt.displayName.replace(" (বাংলা)", "")
-            Surface(
-              onClick = {
-                onAddTextPreset(
-                  shortName,
-                  "আমার সোনার বাংলা",
-                  56f,
-                  false,
-                  fontOpt.key,
-                  false,
-                )
-              },
-              shape = RoundedCornerShape(12.dp),
-              color = palette.editorWorkspace,
-              modifier =
-                Modifier.weight(1f)
-                  .heightIn(min = 64.dp)
-                  .border(1.dp, palette.homeCardBorder, RoundedCornerShape(12.dp))
-                  .testTag("bangla_font_card_${fontOpt.key}"),
+          Text(
+            text = sampleText,
+            fontFamily = group.primary.fontFamily,
+            style = MaterialTheme.typography.titleMedium,
+            color = palette.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text =
+              if (group.isMultiVariant) "${group.groupName} (${group.variants.size})"
+              else group.groupName,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isExpanded) IndigoDeep else palette.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    }
+    if (group.isMultiVariant && isExpanded) {
+      HorizontalDivider(color = palette.homeCardBorder.copy(alpha = 0.6f))
+      Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        group.variants.forEach { variant ->
+          Surface(
+            onClick = { onSelectVariant(variant) },
+            shape = RoundedCornerShape(9.dp),
+            color = palette.homeCard,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .border(1.dp, palette.homeCardBorder, RoundedCornerShape(9.dp))
+                .testTag("drawer_font_variant_${variant.key}"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-              ) {
-                Text(
-                  text = "আমার সোনার বাংলা",
-                  fontFamily = fontOpt.fontFamily,
-                  style = MaterialTheme.typography.titleMedium,
-                  color = palette.textPrimary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                  text = shortName,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = palette.textSecondary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
+              Text(
+                text = variant.variantLabel ?: variant.shortDisplayName,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = palette.textPrimary,
+              )
+              Text(
+                text = if (isBanglaSample) "সোনার বাংলা" else "Abc Xyz",
+                fontFamily = variant.fontFamily,
+                style = MaterialTheme.typography.titleSmall,
+                color = IndigoDeep,
+                maxLines = 1,
+              )
             }
           }
-          if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
         }
       }
     }

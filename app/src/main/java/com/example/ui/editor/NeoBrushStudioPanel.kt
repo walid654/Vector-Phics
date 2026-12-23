@@ -97,12 +97,16 @@ private val NeoSubtle = RetroWell
 fun NeoBrushStudioPanel(
   activeBrush: BrushKind?,
   isEraserActive: Boolean,
+  showCustomizeOptions: Boolean,
   brushColorHex: String,
   brushStrokeWidthPx: Float,
   brushNibAngleDeg: Float,
   brushNibRoundnessPct: Float,
   onSelectBrush: (BrushKind) -> Unit,
   onSelectEraser: (Boolean) -> Unit,
+  onToggleCustomizeOptions: () -> Unit,
+  onCloseCustomizeOptions: () -> Unit,
+  onResetBrush: () -> Unit,
   onSetColor: (String) -> Unit,
   onSetWidth: (Float) -> Unit,
   onSetNibAngle: (Float) -> Unit,
@@ -113,7 +117,6 @@ fun NeoBrushStudioPanel(
   var selectedCategory by remember(activeBrush) {
     mutableStateOf(activeBrush?.category ?: BrushCategory.ARTISTIC)
   }
-  var showCustomizeOptions by remember { mutableStateOf(false) }
   var showCustomColorRow by remember { mutableStateOf(false) }
   val activeColor = parseHexColor(brushColorHex, NeoInk)
   val presets = remember(selectedCategory) {
@@ -147,20 +150,47 @@ fun NeoBrushStudioPanel(
             fontSize = 10.sp,
             letterSpacing = 0.8.sp,
             color = RetroLabel,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
           )
-          NeoEdButton(
-            onClick = { showCustomizeOptions = false },
-            cornerRadius = 10.dp,
-            shadowHeight = 2.dp,
-            modifier = Modifier.size(30.dp).testTag("brush_options_close"),
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text(
-              text = "✕",
-              fontFamily = NeoEdSpaceMono,
-              fontWeight = FontWeight.Bold,
-              fontSize = 12.sp,
-              color = RetroBtnInk,
-            )
+            NeoEdButton(
+              onClick = onResetBrush,
+              cornerRadius = 10.dp,
+              shadowHeight = 2.dp,
+              modifier = Modifier.height(30.dp).testTag("brush_options_reset"),
+            ) {
+              Text(
+                text = "RESET",
+                fontFamily = NeoEdSpaceMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 9.5.sp,
+                letterSpacing = 0.4.sp,
+                color = RetroBtnInk,
+                modifier = Modifier.padding(horizontal = 8.dp),
+              )
+            }
+            NeoEdButton(
+              onClick = onCloseCustomizeOptions,
+              backgroundColor = RetroPuBottom,
+              cornerRadius = 10.dp,
+              shadowHeight = 2.dp,
+              modifier = Modifier.height(30.dp).testTag("brush_options_close"),
+            ) {
+              Text(
+                text = "OK",
+                fontFamily = NeoEdSpaceMono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.4.sp,
+                color = RetroPuInk,
+                modifier = Modifier.padding(horizontal = 10.dp),
+              )
+            }
           }
         }
 
@@ -175,36 +205,22 @@ fun NeoBrushStudioPanel(
             color = activeColor,
             onAngleChange = onSetNibAngle,
             onRoundnessChange = onSetNibRoundness,
-            modifier = Modifier.size(80.dp).testTag("brush_nib_dial"),
+            modifier = Modifier.size(76.dp).testTag("brush_nib_dial"),
           )
 
-          Box(
+          ThreeNibOptionsPreview(
+            angleDeg = brushNibAngleDeg,
+            roundnessPct = brushNibRoundnessPct,
+            sizePt = brushStrokeWidthPx,
+            widthMultiplier = displayBrush.widthMultiplier,
+            color = activeColor,
             modifier =
               Modifier.weight(1f)
-                .height(80.dp)
+                .height(76.dp)
                 .softWellSurface(cornerRadius = 10.dp)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-          ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-              val pts =
-                (0..24).map { idx ->
-                  val t = idx / 24f
-                  val x = size.width * (0.04f + 0.92f * t)
-                  val y = size.height * (0.5f - 0.24f * sin(t * 2f * PI.toFloat()))
-                  Offset(x, y)
-                }
-              with(BrushStrokeRenderer) {
-                drawBrushStroke(
-                  points = pts,
-                  brushKind = displayBrush,
-                  baseColor = activeColor,
-                  strokeWidthPx = (brushStrokeWidthPx * 0.72f).coerceIn(3f, 26f),
-                  nibAngleDeg = brushNibAngleDeg,
-                  nibRoundnessPct = brushNibRoundnessPct,
-                )
-              }
-            }
-          }
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .testTag("brush_three_nib_preview"),
+          )
         }
 
         BrushOptionSliderRow(
@@ -216,12 +232,20 @@ fun NeoBrushStudioPanel(
           testTag = "brush_angle_slider",
         )
         BrushOptionSliderRow(
-          label = "ROUND",
+          label = "ROUNDNESS",
           valueText = "${brushNibRoundnessPct.roundToInt()}%",
           value = brushNibRoundnessPct,
-          range = 5f..100f,
+          range = 1f..100f,
           onValueChange = onSetNibRoundness,
           testTag = "brush_roundness_slider",
+        )
+        BrushOptionSliderRow(
+          label = "SIZE",
+          valueText = "${brushStrokeWidthPx.roundToInt()} pt",
+          value = brushStrokeWidthPx,
+          range = 1f..100f,
+          onValueChange = onSetWidth,
+          testTag = "brush_size_slider",
         )
       }
     }
@@ -314,8 +338,8 @@ fun NeoBrushStudioPanel(
             ) {
               Canvas(modifier = Modifier.fillMaxWidth().height(16.dp)) {
                 val previewPts =
-                  (0..14).map { idx ->
-                    val t = idx / 14f
+                  (0..28).map { idx ->
+                    val t = idx / 28f
                     Offset(size.width * (0.06f + 0.88f * t), size.height * (0.55f - 0.30f * sin(t * 2f * PI.toFloat())))
                   }
                 with(BrushStrokeRenderer) {
@@ -344,10 +368,7 @@ fun NeoBrushStudioPanel(
         }
 
         NeoEdButton(
-          onClick = {
-            if (isEraserActive) onSelectBrush(displayBrush)
-            showCustomizeOptions = !showCustomizeOptions
-          },
+          onClick = onToggleCustomizeOptions,
           backgroundColor = if (showCustomizeOptions && !isEraserActive) RetroActiveBottom else RetroBtnTop,
           cornerRadius = 10.dp,
           shadowHeight = if (showCustomizeOptions && !isEraserActive) 0.dp else 2.dp,
@@ -376,10 +397,7 @@ fun NeoBrushStudioPanel(
         }
 
         NeoEdButton(
-          onClick = {
-            onSelectEraser(!isEraserActive)
-            if (!isEraserActive) showCustomizeOptions = false
-          },
+          onClick = { onSelectEraser(!isEraserActive) },
           backgroundColor = if (isEraserActive) RetroActiveBottom else RetroBtnTop,
           cornerRadius = 10.dp,
           shadowHeight = if (isEraserActive) 0.dp else 2.dp,
@@ -408,21 +426,7 @@ fun NeoBrushStudioPanel(
         }
       }
 
-      // Inline brush size slider when Options is open (matching HTML input[type=range])
-      if (showCustomizeOptions && !isEraserActive) {
-        Slider(
-          value = brushStrokeWidthPx.coerceIn(2f, 80f),
-          onValueChange = onSetWidth,
-          valueRange = 2f..80f,
-          colors =
-            SliderDefaults.colors(
-              thumbColor = RetroPuBottom,
-              activeTrackColor = RetroPuBottom,
-              inactiveTrackColor = RetroWell,
-            ),
-          modifier = Modifier.fillMaxWidth().height(28.dp).testTag("brush_size_slider"),
-        )
-      }
+      // Inline Size option now lives directly in the Calligraphic Brush Options card above.
 
       // Row 3: 7 circular 30dp color dots + conic-gradient custom dot (.dots)
       if (!isEraserActive) {
@@ -535,6 +539,40 @@ fun NeoBrushStudioPanel(
 }
 
 @Composable
+private fun ThreeNibOptionsPreview(
+  angleDeg: Float,
+  roundnessPct: Float,
+  sizePt: Float,
+  widthMultiplier: Float,
+  color: Color,
+  modifier: Modifier = Modifier,
+) {
+  Canvas(modifier = modifier) {
+    val roundFrac = (roundnessPct.coerceIn(1f, 100f) / 100f)
+    val baseScaled =
+      ((sizePt * widthMultiplier).coerceIn(1f, 100f) / 100f * size.minDimension * 0.96f)
+        .coerceIn(6f, size.minDimension * 0.96f)
+    val scales = floatArrayOf(0.55f, 1.0f, 0.55f)
+    val alphas = floatArrayOf(0.42f, 1.0f, 0.42f)
+    val centers = floatArrayOf(size.width * 0.20f, size.width * 0.50f, size.width * 0.80f)
+    val cy = size.height * 0.5f
+
+    for (i in 0..2) {
+      val cx = centers[i]
+      val w = (baseScaled * scales[i]).coerceAtLeast(4f)
+      val h = (w * roundFrac).coerceAtLeast(1.8f)
+      rotate(degrees = -angleDeg, pivot = Offset(cx, cy)) {
+        drawOval(
+          color = color.copy(alpha = alphas[i]),
+          topLeft = Offset(cx - w / 2f, cy - h / 2f),
+          size = Size(w, h),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun BrushOptionSliderRow(
   label: String,
   valueText: String,
@@ -544,7 +582,7 @@ private fun BrushOptionSliderRow(
   testTag: String,
 ) {
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().height(36.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
@@ -552,10 +590,11 @@ private fun BrushOptionSliderRow(
       text = label,
       fontFamily = NeoEdSpaceMono,
       fontWeight = FontWeight.Bold,
-      fontSize = 10.sp,
-      letterSpacing = 0.6.sp,
+      fontSize = 9.5.sp,
+      letterSpacing = 0.4.sp,
       color = RetroLabel,
-      modifier = Modifier.width(56.dp),
+      maxLines = 1,
+      modifier = Modifier.width(66.dp),
     )
     Slider(
       value = value.coerceIn(range.start, range.endInclusive),
@@ -570,7 +609,7 @@ private fun BrushOptionSliderRow(
       modifier = Modifier.weight(1f).testTag(testTag),
     )
     Box(
-      modifier = Modifier.width(54.dp).softWellSurface(cornerRadius = 8.dp).padding(vertical = 4.dp),
+      modifier = Modifier.width(56.dp).softWellSurface(cornerRadius = 8.dp).padding(vertical = 4.dp),
       contentAlignment = Alignment.Center,
     ) {
       Text(
@@ -608,11 +647,12 @@ private fun NibAngleRoundnessDial(
           val dy = change.position.y - cy
           val dist = hypot(dx, dy)
           if (dist > 4f) {
-            val newAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat().coerceIn(-180f, 180f)
+            // Illustrator CCW angle convention: upper-right is +45 deg, lower-right is -45 deg
+            val newAngle = Math.toDegrees(atan2(-dy.toDouble(), dx.toDouble())).toFloat().coerceIn(-180f, 180f)
             onAngleChange(newAngle)
           }
           val maxR = (size.width.coerceAtMost(size.height) / 2f).coerceAtLeast(1f)
-          val pct = ((dist / maxR) * 100f).coerceIn(5f, 100f)
+          val pct = ((dist / maxR) * 100f).coerceIn(1f, 100f)
           onRoundnessChange(pct)
         }
       },
@@ -627,8 +667,8 @@ private fun NibAngleRoundnessDial(
       drawCircle(Color(0xFFE2E8F0), radius = r * 0.92f, center = Offset(cx, cy), style = Stroke(1.2f))
 
       val ovalW = r * 1.65f
-      val ovalH = (ovalW * (roundnessPct.coerceIn(5f, 100f) / 100f)).coerceAtLeast(3.5f)
-      rotate(degrees = angleDeg, pivot = Offset(cx, cy)) {
+      val ovalH = (ovalW * (roundnessPct.coerceIn(1f, 100f) / 100f)).coerceAtLeast(2.5f)
+      rotate(degrees = -angleDeg, pivot = Offset(cx, cy)) {
         drawOval(
           color = color.copy(alpha = 0.22f),
           topLeft = Offset(cx - ovalW / 2f, cy - ovalH / 2f),
@@ -641,9 +681,9 @@ private fun NibAngleRoundnessDial(
           style = Stroke(width = 2f),
         )
         // Angle axis arrow
-        drawLine(Color(0xFF4F46E5), Offset(cx, cy), Offset(cx + ovalW / 2f, cy), strokeWidth = 2.5f)
+        drawLine(Color(0xFF4F46E5), Offset(cx - ovalW / 2f, cy), Offset(cx + ovalW / 2f, cy), strokeWidth = 2f)
       }
-      val rad = angleDeg * (PI.toFloat() / 180f)
+      val rad = -angleDeg * (PI.toFloat() / 180f)
       val handleX = cx + cos(rad) * (ovalW / 2f)
       val handleY = cy + sin(rad) * (ovalW / 2f)
       drawCircle(NeoYellow, radius = 5f, center = Offset(handleX, handleY))

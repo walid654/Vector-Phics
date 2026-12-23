@@ -178,11 +178,17 @@ data class EditorUiState(
   val shapeEditSubTool: StudioToolMode = StudioToolMode.SELECT,
   val activeContextSheet: ContextSheet? = null,
   val activeBrush: BrushKind? = null,
+  val lastCustomBrush: BrushKind = BrushKind.MARKER,
+  val hasCustomizedBrush: Boolean = false,
+  val isBrushOptionsOpen: Boolean = false,
   val isEraserActive: Boolean = false,
   val brushColorHex: String = "#0F172A",
   val brushStrokeWidthPx: Float = 10f,
   val brushNibAngleDeg: Float = 0f,
   val brushNibRoundnessPct: Float = 100f,
+  val savedPaintBrushWidthPx: Float = 16f,
+  val savedPaintBrushNibAngleDeg: Float = BrushKind.MARKER.defaultNibAngleDeg,
+  val savedPaintBrushNibRoundnessPct: Float = BrushKind.MARKER.defaultNibRoundnessPct,
   val draftPathNodes: List<DraftVectorNode> = emptyList(),
   val draftPathFillHex: String? = null,
   val selectedDraftNodeIndex: Int? = null,
@@ -686,6 +692,7 @@ class EditorViewModel(
     _uiState.update {
       it.copy(
         isToolsDockOpen = false,
+        isBrushOptionsOpen = false,
         activeBrush = null,
         isEraserActive = false,
         isDirectNodeEditing = false,
@@ -705,6 +712,9 @@ class EditorViewModel(
       finishDraftPath(close = false)
     } else if (mode != StudioToolMode.PEN && mode != StudioToolMode.CURVATURE) {
       _uiState.update { it.copy(draftPathNodes = emptyList(), selectedDraftNodeIndex = null) }
+    }
+    if (mode != StudioToolMode.PAINT_BRUSH) {
+      _uiState.update { it.copy(isBrushOptionsOpen = false) }
     }
 
     when (mode) {
@@ -823,12 +833,20 @@ class EditorViewModel(
       }
       StudioToolMode.PAINT_BRUSH -> {
         _uiState.update {
+          val brush = if (it.hasCustomizedBrush) it.lastCustomBrush else BrushKind.MARKER
+          val angle = if (it.hasCustomizedBrush) it.savedPaintBrushNibAngleDeg else BrushKind.MARKER.defaultNibAngleDeg
+          val roundness = if (it.hasCustomizedBrush) it.savedPaintBrushNibRoundnessPct else BrushKind.MARKER.defaultNibRoundnessPct
+          val width = if (it.hasCustomizedBrush) it.savedPaintBrushWidthPx else 16f
           it.copy(
             activeToolMode = mode,
-            activeBrush = BrushKind.MARKER,
+            activeBrush = brush,
+            lastCustomBrush = brush,
+            brushNibAngleDeg = angle,
+            brushNibRoundnessPct = roundness,
+            brushStrokeWidthPx = width,
             isEraserActive = false,
+            isBrushOptionsOpen = false,
             isDirectNodeEditing = false,
-            brushStrokeWidthPx = 16f,
             selectedIds = emptySet(),
             activeContextSheet = null,
             isToolsDockOpen = false,
@@ -1304,16 +1322,95 @@ class EditorViewModel(
         activeToolMode = nextToolMode,
         isDirectNodeEditing = if (nextSheet == ContextSheet.WARP) false else state.isDirectNodeEditing,
         isToolsDockOpen = false,
+        isBrushOptionsOpen = false,
+      )
+    }
+  }
+
+  fun setBrushOptionsOpen(open: Boolean) {
+    _uiState.update {
+      if (open && it.isEraserActive) {
+        val restoreBrush = it.activeBrush ?: it.lastCustomBrush
+        it.copy(
+          activeToolMode = StudioToolMode.PAINT_BRUSH,
+          activeBrush = restoreBrush,
+          isEraserActive = false,
+          isBrushOptionsOpen = true,
+          selectedIds = emptySet(),
+          activeContextSheet = null,
+          isToolPanelOpen = false,
+        )
+      } else {
+        it.copy(
+          isBrushOptionsOpen = open,
+          activeContextSheet = null,
+          isToolPanelOpen = false,
+        )
+      }
+    }
+  }
+
+  fun closeBrushOptions() {
+    _uiState.update { state ->
+      val restoredBrush =
+        if (!state.isEraserActive) state.activeBrush ?: state.lastCustomBrush
+        else state.activeBrush
+      state.copy(
+        isBrushOptionsOpen = false,
+        activeBrush = restoredBrush,
+        activeToolMode =
+          when {
+            state.isEraserActive -> StudioToolMode.ERASER
+            restoredBrush != null && state.activeToolMode != StudioToolMode.PENCIL -> StudioToolMode.PAINT_BRUSH
+            else -> state.activeToolMode
+          },
+      )
+    }
+  }
+
+  fun resetActiveBrush() {
+    _uiState.update { state ->
+      val currentBrush = state.activeBrush ?: state.lastCustomBrush
+      val isAlreadyPresetDefault =
+        abs(state.brushNibAngleDeg - currentBrush.defaultNibAngleDeg) < 0.5f &&
+          abs(state.brushNibRoundnessPct - currentBrush.defaultNibRoundnessPct) < 0.5f &&
+          abs(state.brushStrokeWidthPx - 16f) < 0.5f
+      val targetBrush = if (isAlreadyPresetDefault) BrushKind.MARKER else currentBrush
+      val defaultAngle = targetBrush.defaultNibAngleDeg
+      val defaultRoundness = targetBrush.defaultNibRoundnessPct
+      val defaultWidth = 16f
+      state.copy(
+        activeToolMode = StudioToolMode.PAINT_BRUSH,
+        activeBrush = targetBrush,
+        lastCustomBrush = targetBrush,
+        hasCustomizedBrush = !isAlreadyPresetDefault,
+        isEraserActive = false,
+        brushNibAngleDeg = defaultAngle,
+        brushNibRoundnessPct = defaultRoundness,
+        brushStrokeWidthPx = defaultWidth,
+        savedPaintBrushNibAngleDeg = defaultAngle,
+        savedPaintBrushNibRoundnessPct = defaultRoundness,
+        savedPaintBrushWidthPx = defaultWidth,
+        selectedIds = emptySet(),
+        activeContextSheet = null,
       )
     }
   }
 
   fun setDrawBrush(brush: BrushKind?) {
     _uiState.update {
+      val nextAngle = brush?.defaultNibAngleDeg ?: it.brushNibAngleDeg
+      val nextRoundness = brush?.defaultNibRoundnessPct ?: it.brushNibRoundnessPct
+      val resolvedBrush = brush ?: it.lastCustomBrush
       it.copy(
+        activeToolMode = if (it.activeToolMode == StudioToolMode.PENCIL) StudioToolMode.PENCIL else StudioToolMode.PAINT_BRUSH,
         activeBrush = brush,
-        brushNibAngleDeg = brush?.defaultNibAngleDeg ?: it.brushNibAngleDeg,
-        brushNibRoundnessPct = brush?.defaultNibRoundnessPct ?: it.brushNibRoundnessPct,
+        lastCustomBrush = resolvedBrush,
+        hasCustomizedBrush = brush != null || it.hasCustomizedBrush,
+        brushNibAngleDeg = nextAngle,
+        brushNibRoundnessPct = nextRoundness,
+        savedPaintBrushNibAngleDeg = nextAngle,
+        savedPaintBrushNibRoundnessPct = nextRoundness,
         isEraserActive = false,
         selectedIds = emptySet(),
         activeContextSheet = null,
@@ -1323,22 +1420,59 @@ class EditorViewModel(
   }
 
   fun setBrushNibAngle(angleDeg: Float) {
-    _uiState.update { it.copy(brushNibAngleDeg = angleDeg.coerceIn(-180f, 180f)) }
+    val clamped = angleDeg.coerceIn(-180f, 180f)
+    _uiState.update {
+      val activeOrLast = it.activeBrush ?: it.lastCustomBrush
+      it.copy(
+        activeToolMode = if (it.activeToolMode == StudioToolMode.PENCIL) StudioToolMode.PENCIL else StudioToolMode.PAINT_BRUSH,
+        activeBrush = activeOrLast,
+        lastCustomBrush = activeOrLast,
+        hasCustomizedBrush = true,
+        isEraserActive = false,
+        brushNibAngleDeg = clamped,
+        savedPaintBrushNibAngleDeg = clamped,
+      )
+    }
   }
 
   fun setBrushNibRoundness(roundnessPct: Float) {
-    _uiState.update { it.copy(brushNibRoundnessPct = roundnessPct.coerceIn(5f, 100f)) }
+    val clamped = roundnessPct.coerceIn(1f, 100f)
+    _uiState.update {
+      val activeOrLast = it.activeBrush ?: it.lastCustomBrush
+      it.copy(
+        activeToolMode = if (it.activeToolMode == StudioToolMode.PENCIL) StudioToolMode.PENCIL else StudioToolMode.PAINT_BRUSH,
+        activeBrush = activeOrLast,
+        lastCustomBrush = activeOrLast,
+        hasCustomizedBrush = true,
+        isEraserActive = false,
+        brushNibRoundnessPct = clamped,
+        savedPaintBrushNibRoundnessPct = clamped,
+      )
+    }
   }
 
   fun setEraserMode(enabled: Boolean) {
     _uiState.update {
-      it.copy(
-        activeBrush = null,
-        isEraserActive = enabled,
-        selectedIds = emptySet(),
-        activeContextSheet = null,
-        isToolPanelOpen = false,
-      )
+      if (enabled) {
+        it.copy(
+          activeToolMode = StudioToolMode.ERASER,
+          activeBrush = null,
+          isEraserActive = true,
+          isBrushOptionsOpen = false,
+          selectedIds = emptySet(),
+          activeContextSheet = null,
+          isToolPanelOpen = false,
+        )
+      } else {
+        it.copy(
+          activeToolMode = StudioToolMode.PAINT_BRUSH,
+          activeBrush = it.lastCustomBrush,
+          isEraserActive = false,
+          selectedIds = emptySet(),
+          activeContextSheet = null,
+          isToolPanelOpen = false,
+        )
+      }
     }
   }
 
@@ -1347,7 +1481,22 @@ class EditorViewModel(
   }
 
   fun setBrushWidth(widthPx: Float) {
-    _uiState.update { it.copy(brushStrokeWidthPx = widthPx.coerceIn(2f, 72f)) }
+    val clamped = widthPx.coerceIn(1f, 100f)
+    _uiState.update {
+      val isPaintBrushContext =
+        !it.isVectorDraftingMode &&
+          it.activeToolMode != StudioToolMode.PENCIL &&
+          (it.activeToolMode == StudioToolMode.PAINT_BRUSH || it.isBrushOptionsOpen || it.activeBrush != null)
+      if (isPaintBrushContext) {
+        it.copy(
+          brushStrokeWidthPx = clamped,
+          savedPaintBrushWidthPx = clamped,
+          hasCustomizedBrush = true,
+        )
+      } else {
+        it.copy(brushStrokeWidthPx = clamped)
+      }
+    }
   }
 
   /**
@@ -1589,14 +1738,14 @@ class EditorViewModel(
   }
 
   fun setZoomScale(scale: Float) {
-    val clamped = scale.coerceIn(0.15f, 20.0f)
+    val clamped = scale.coerceIn(0.15f, 40.0f)
     _uiState.update {
       it.copy(zoomScale = clamped)
     }
   }
 
   fun setZoomAndPan(scale: Float, pan: Offset) {
-    val clamped = scale.coerceIn(0.15f, 20.0f)
+    val clamped = scale.coerceIn(0.15f, 40.0f)
     _uiState.update {
       it.copy(
         zoomScale = clamped,
@@ -2990,18 +3139,25 @@ class EditorViewModel(
     val brush = state.activeBrush ?: return
     if (artboardPoints.isEmpty()) return
 
-    val minX = artboardPoints.minOf { it.x }
-    val minY = artboardPoints.minOf { it.y }
-    val maxX = artboardPoints.maxOf { it.x }
-    val maxY = artboardPoints.maxOf { it.y }
-    val pad = (state.brushStrokeWidthPx * 1.5f).coerceAtLeast(16f)
+    val smoothedPoints =
+      com.example.ui.components.BrushStrokeRenderer.smoothDrawnStroke(
+        rawPoints = artboardPoints,
+        effectiveStrokeWidth = state.brushStrokeWidthPx * brush.widthMultiplier,
+      )
+    if (smoothedPoints.isEmpty()) return
+
+    val minX = smoothedPoints.minOf { it.x }
+    val minY = smoothedPoints.minOf { it.y }
+    val maxX = smoothedPoints.maxOf { it.x }
+    val maxY = smoothedPoints.maxOf { it.y }
+    val pad = (state.brushStrokeWidthPx * brush.widthMultiplier * 0.75f).coerceAtLeast(24f)
     val boxX = minX - pad
     val boxY = minY - pad
     val boxW = (maxX - minX + pad * 2f).coerceAtLeast(48f)
     val boxH = (maxY - minY + pad * 2f).coerceAtLeast(48f)
 
     val normPoints =
-      artboardPoints.map { pt ->
+      smoothedPoints.map { pt ->
         DrawPoint(
           xFraction = ((pt.x - boxX) / boxW).coerceIn(0f, 1f),
           yFraction = ((pt.y - boxY) / boxH).coerceIn(0f, 1f),

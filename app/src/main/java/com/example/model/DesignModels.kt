@@ -453,8 +453,23 @@ data class FontOption(
   val displayName: String,
   val resId: Int,
   val isBangla: Boolean = false,
+  val familyGroupName: String = displayName.replace(" (বাংলা)", "").trim(),
+  val variantLabel: String? = null,
+  val showInBanglaTab: Boolean = isBangla,
 ) {
   val fontFamily: FontFamily by lazy { FontFamily(Font(resId)) }
+  val shortDisplayName: String get() = displayName.replace(" (বাংলা)", "").trim()
+}
+
+@Immutable
+data class FontFamilyGroup(
+  val groupName: String,
+  val primary: FontOption,
+  val variants: List<FontOption>,
+) {
+  val isBangla: Boolean get() = primary.isBangla
+  val showInBanglaTab: Boolean get() = variants.any { it.showInBanglaTab }
+  val isMultiVariant: Boolean get() = variants.size > 1
 }
 
 @Immutable
@@ -472,15 +487,62 @@ object StudioFonts {
 
   val all: List<FontOption> =
     listOf(
+      // Newly added / featured English & multi-script fonts
+      FontOption("bbh_hegarty", "BBH Hegarty", R.font.bbh_hegarty),
+      FontOption("climate_crisis", "Climate Crisis", R.font.climate_crisis),
+      FontOption("bodoni_moda_sc", "Bodoni Moda SC", R.font.bodoni_moda_sc),
+      FontOption("bodoni_moda", "Bodoni Moda", R.font.bodoni_moda),
+      FontOption("anton", "Anton", R.font.anton),
+      FontOption("google_sans_flex_24pt_bold", "Google Sans Flex 24pt Bold", R.font.google_sans_flex_24pt_bold),
+      FontOption("gotham_condensed_bold", "Gotham Condensed Bold", R.font.gotham_condensed_bold),
+      // Nirmala UI (3 variants, supports both Latin & Bangla)
+      FontOption(
+        key = "nirmala_ui_semilight",
+        displayName = "Nirmala UI Semilight",
+        resId = R.font.nirmala_ui_semilight,
+        familyGroupName = "Nirmala UI",
+        variantLabel = "Semilight",
+        showInBanglaTab = true,
+      ),
+      FontOption(
+        key = "nirmala_ui",
+        displayName = "Nirmala UI Regular",
+        resId = R.font.nirmala_ui,
+        familyGroupName = "Nirmala UI",
+        variantLabel = "Regular",
+        showInBanglaTab = true,
+      ),
+      FontOption(
+        key = "nirmala_ui_bold",
+        displayName = "Nirmala UI Bold",
+        resId = R.font.nirmala_ui_bold,
+        familyGroupName = "Nirmala UI",
+        variantLabel = "Bold",
+        showInBanglaTab = true,
+      ),
+      // Montserrat (10 requested weights & italics)
+      FontOption("montserrat_light", "Montserrat Light", R.font.montserrat_light, familyGroupName = "Montserrat", variantLabel = "Light"),
+      FontOption("montserrat", "Montserrat Regular", R.font.montserrat, familyGroupName = "Montserrat", variantLabel = "Regular"),
+      FontOption("montserrat_medium", "Montserrat Medium", R.font.montserrat_medium, familyGroupName = "Montserrat", variantLabel = "Medium"),
+      FontOption("montserrat_semibold", "Montserrat SemiBold", R.font.montserrat_semibold, familyGroupName = "Montserrat", variantLabel = "SemiBold"),
+      FontOption("montserrat_bold", "Montserrat Bold", R.font.montserrat_bold, familyGroupName = "Montserrat", variantLabel = "Bold"),
+      FontOption("montserrat_extrabold", "Montserrat ExtraBold", R.font.montserrat_extrabold, familyGroupName = "Montserrat", variantLabel = "ExtraBold"),
+      FontOption("montserrat_black", "Montserrat Black", R.font.montserrat_black, familyGroupName = "Montserrat", variantLabel = "Black"),
+      FontOption("montserrat_light_italic", "Montserrat Light Italic", R.font.montserrat_light_italic, familyGroupName = "Montserrat", variantLabel = "Light Italic"),
+      FontOption("montserrat_italic", "Montserrat Italic", R.font.montserrat_italic, familyGroupName = "Montserrat", variantLabel = "Italic"),
+      FontOption("montserrat_bold_italic", "Montserrat Bold Italic", R.font.montserrat_bold_italic, familyGroupName = "Montserrat", variantLabel = "Bold Italic"),
+      // Poppins (3 variants)
+      FontOption("poppins", "Poppins Regular", R.font.poppins, familyGroupName = "Poppins", variantLabel = "Regular"),
+      FontOption("poppins_medium", "Poppins Medium", R.font.poppins_medium, familyGroupName = "Poppins", variantLabel = "Medium"),
+      FontOption("poppins_bold", "Poppins Bold", R.font.poppins_bold, familyGroupName = "Poppins", variantLabel = "Bold"),
+      // Existing Studio English fonts
       FontOption("plus_jakarta_sans", "Plus Jakarta Sans", R.font.plus_jakarta_sans),
       FontOption("space_grotesk", "Space Grotesk", R.font.space_grotesk),
       FontOption("inter", "Inter", R.font.inter),
-      FontOption("montserrat", "Montserrat", R.font.montserrat),
       FontOption("playfair_display", "Playfair Display", R.font.playfair_display),
       FontOption("oswald", "Oswald", R.font.oswald),
       FontOption("lora", "Lora", R.font.lora),
       FontOption("pacifico", "Pacifico", R.font.pacifico),
-      FontOption("poppins", "Poppins", R.font.poppins),
       FontOption("bebas_neue", "Bebas Neue", R.font.bebas_neue),
       FontOption("merriweather", "Merriweather", R.font.merriweather),
       FontOption("raleway", "Raleway", R.font.raleway),
@@ -492,7 +554,135 @@ object StudioFonts {
       FontOption("abril_fatface", "Abril Fatface", R.font.abril_fatface),
       FontOption("quicksand", "Quicksand", R.font.quicksand),
       FontOption("bitter", "Bitter", R.font.bitter),
-      // Bangla / Bengali fonts
+      // Bangla / Bengali fonts (requested multi-variant & classic families first)
+      FontOption(
+        key = "hind_siliguri_fahim_light",
+        displayName = "Hind Siliguri Fixed By Fahim Light (বাংলা)",
+        resId = R.font.hind_siliguri_fahim_light,
+        isBangla = true,
+        familyGroupName = "Hind Siliguri Fixed By Fahim",
+        variantLabel = "Light",
+      ),
+      FontOption(
+        key = "hind_siliguri_fahim_regular",
+        displayName = "Hind Siliguri Fixed By Fahim Regular (বাংলা)",
+        resId = R.font.hind_siliguri_fahim_regular,
+        isBangla = true,
+        familyGroupName = "Hind Siliguri Fixed By Fahim",
+        variantLabel = "Regular",
+      ),
+      FontOption(
+        key = "hind_siliguri_fahim_medium",
+        displayName = "Hind Siliguri Fixed By Fahim Medium (বাংলা)",
+        resId = R.font.hind_siliguri_fahim_medium,
+        isBangla = true,
+        familyGroupName = "Hind Siliguri Fixed By Fahim",
+        variantLabel = "Medium",
+      ),
+      FontOption(
+        key = "hind_siliguri_fahim_semibold",
+        displayName = "Hind Siliguri Fixed By Fahim SemiBold (বাংলা)",
+        resId = R.font.hind_siliguri_fahim_semibold,
+        isBangla = true,
+        familyGroupName = "Hind Siliguri Fixed By Fahim",
+        variantLabel = "SemiBold",
+      ),
+      FontOption(
+        key = "hind_siliguri_fahim_bold",
+        displayName = "Hind Siliguri Fixed By Fahim Bold (বাংলা)",
+        resId = R.font.hind_siliguri_fahim_bold,
+        isBangla = true,
+        familyGroupName = "Hind Siliguri Fixed By Fahim",
+        variantLabel = "Bold",
+      ),
+      FontOption(
+        key = "linotype_bengali",
+        displayName = "Linotype Bengali Regular (বাংলা)",
+        resId = R.font.linotype_bengali,
+        isBangla = true,
+        familyGroupName = "Linotype Bengali",
+        variantLabel = "Regular",
+      ),
+      FontOption(
+        key = "linotype_bengali_medium",
+        displayName = "Linotype Bengali Medium (বাংলা)",
+        resId = R.font.linotype_bengali_medium,
+        isBangla = true,
+        familyGroupName = "Linotype Bengali",
+        variantLabel = "Medium",
+      ),
+      FontOption(
+        key = "linotype_bengali_bold",
+        displayName = "Linotype Bengali Bold (বাংলা)",
+        resId = R.font.linotype_bengali_bold,
+        isBangla = true,
+        familyGroupName = "Linotype Bengali",
+        variantLabel = "Bold",
+      ),
+      FontOption(
+        key = "linotype_bengali_black",
+        displayName = "Linotype Bengali Black (বাংলা)",
+        resId = R.font.linotype_bengali_black,
+        isBangla = true,
+        familyGroupName = "Linotype Bengali",
+        variantLabel = "Black",
+      ),
+      FontOption(
+        key = "li_sabbir_sorolota_unicode",
+        displayName = "Li Sabbir Sorolota Unicode Regular (বাংলা)",
+        resId = R.font.li_sabbir_sorolota_unicode,
+        isBangla = true,
+        familyGroupName = "Li Sabbir Sorolota Unicode",
+        variantLabel = "Regular",
+      ),
+      FontOption(
+        key = "li_sabbir_sorolota_unicode_italic",
+        displayName = "Li Sabbir Sorolota Unicode Italic (বাংলা)",
+        resId = R.font.li_sabbir_sorolota_unicode_italic,
+        isBangla = true,
+        familyGroupName = "Li Sabbir Sorolota Unicode",
+        variantLabel = "Italic",
+      ),
+      FontOption(
+        key = "bl_shahid_abu_saeed_unicode",
+        displayName = "BL Shahid Abu Saeed Unicode Regular (বাংলা)",
+        resId = R.font.bl_shahid_abu_saeed_unicode,
+        isBangla = true,
+        familyGroupName = "BL Shahid Abu Saeed Unicode",
+        variantLabel = "Regular",
+      ),
+      FontOption(
+        key = "bl_shahid_abu_saeed_unicode_italic",
+        displayName = "BL Shahid Abu Saeed Unicode Italic (বাংলা)",
+        resId = R.font.bl_shahid_abu_saeed_unicode_italic,
+        isBangla = true,
+        familyGroupName = "BL Shahid Abu Saeed Unicode",
+        variantLabel = "Italic",
+      ),
+      FontOption(
+        key = "fn_tabussum_unicode",
+        displayName = "FN Tabussum Unicode (বাংলা)",
+        resId = R.font.fn_tabussum_unicode,
+        isBangla = true,
+      ),
+      FontOption(
+        key = "solaiman_lipi",
+        displayName = "Solaiman Lipi Regular (বাংলা)",
+        resId = R.font.solaiman_lipi,
+        isBangla = true,
+        familyGroupName = "Solaiman Lipi",
+        variantLabel = "Regular",
+      ),
+      FontOption(
+        key = "solaiman_lipi_bold",
+        displayName = "SolaimanLipi-Bold (বাংলা)",
+        resId = R.font.solaiman_lipi_bold,
+        isBangla = true,
+        familyGroupName = "Solaiman Lipi",
+        variantLabel = "Bold",
+      ),
+      FontOption("kalpurush", "Kalpurush (বাংলা)", R.font.kalpurush, isBangla = true),
+      FontOption("siyam_rupali", "Siyam Rupali (বাংলা)", R.font.siyam_rupali, isBangla = true),
       FontOption("hind_siliguri", "Hind Siliguri (বাংলা)", R.font.hind_siliguri, isBangla = true),
       FontOption("noto_sans_bengali", "Noto Sans Bengali (বাংলা)", R.font.noto_sans_bengali, isBangla = true),
       FontOption("noto_serif_bengali", "Noto Serif Bengali (বাংলা)", R.font.noto_serif_bengali, isBangla = true),
@@ -501,9 +691,6 @@ object StudioFonts {
       FontOption("atma", "Atma (বাংলা)", R.font.atma, isBangla = true),
       FontOption("galada", "Galada (বাংলা)", R.font.galada, isBangla = true),
       FontOption("mina", "Mina (বাংলা)", R.font.mina, isBangla = true),
-      FontOption("solaiman_lipi", "Solaiman Lipi (বাংলা)", R.font.solaiman_lipi, isBangla = true),
-      FontOption("kalpurush", "Kalpurush (বাংলা)", R.font.kalpurush, isBangla = true),
-      FontOption("siyam_rupali", "Siyam Rupali (বাংলা)", R.font.siyam_rupali, isBangla = true),
       FontOption("lohit_bengali", "Lohit Bengali (বাংলা)", R.font.lohit_bengali, isBangla = true),
       FontOption("bornomala", "Bornomala (বাংলা)", R.font.bornomala, isBangla = true),
       FontOption("bornomala_vintage", "Bornomala Vintage (বাংলা)", R.font.bornomala_vintage, isBangla = true),
@@ -538,6 +725,21 @@ object StudioFonts {
     )
 
   fun find(key: String): FontOption = all.firstOrNull { it.key == key } ?: all.first()
+
+  fun groupFamilies(options: List<FontOption> = all): List<FontFamilyGroup> {
+    val grouped = LinkedHashMap<String, MutableList<FontOption>>()
+    for (opt in options) {
+      grouped.getOrPut(opt.familyGroupName) { mutableListOf() }.add(opt)
+    }
+    return grouped.map { (groupName, list) ->
+      val primary = list.firstOrNull { it.variantLabel.equals("Regular", ignoreCase = true) } ?: list.first()
+      FontFamilyGroup(
+        groupName = groupName,
+        primary = primary,
+        variants = list,
+      )
+    }
+  }
 
   fun customFontsDir(context: android.content.Context): java.io.File =
     java.io.File(context.filesDir, "custom_fonts").apply { mkdirs() }

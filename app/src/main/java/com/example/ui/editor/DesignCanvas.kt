@@ -172,6 +172,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -1205,6 +1206,7 @@ fun DesignCanvasWorkspace(
                 }
               }
 
+              var lastBrushEndArtPos: Offset? = null
               try {
                 do {
                   val event = awaitPointerEvent(PointerEventPass.Main)
@@ -1241,7 +1243,7 @@ fun DesignCanvasWorkspace(
                     val oldScale = activeZoom
                     val boostedZoom =
                       if (zoomChange != 1f) zoomChange.toDouble().pow(1.18).toFloat() else 1f
-                    val newScale = (oldScale * boostedZoom).coerceIn(0.15f, 20.0f)
+                    val newScale = (oldScale * boostedZoom).coerceIn(0.15f, 40.0f)
                     val factor = newScale / oldScale
                     val viewCenter = Offset(latestViewportW / 2f, latestWorkCenterY)
                     val anchoredPan =
@@ -1266,7 +1268,12 @@ fun DesignCanvasWorkspace(
                   when (gestureKind) {
                     WorkspaceGestureKind.DRAW_BRUSH -> {
                       if (delta != Offset.Zero) {
-                        liveStrokePoints.add(Offset(artCurX, artCurY))
+                        val curArtPt = Offset(artCurX, artCurY)
+                        lastBrushEndArtPos = curArtPt
+                        val lastPt = liveStrokePoints.lastOrNull()
+                        if (lastPt == null || hypot((artCurX - lastPt.x) * curScale, (artCurY - lastPt.y) * curScale) >= 1.8f) {
+                          liveStrokePoints.add(curArtPt)
+                        }
                         primary.consume()
                       }
                     }
@@ -1915,6 +1922,13 @@ fun DesignCanvasWorkspace(
                 }
                 WorkspaceGestureKind.DRAW_BRUSH -> {
                   if (liveStrokePoints.isNotEmpty() && !isMultiTouch) {
+                    val endArtPt = lastBrushEndArtPos
+                    if (endArtPt != null) {
+                      val prev = liveStrokePoints.last()
+                      if (hypot(endArtPt.x - prev.x, endArtPt.y - prev.y) >= 0.5f) {
+                        liveStrokePoints.add(endArtPt)
+                      }
+                    }
                     onCommitDrawStroke(liveStrokePoints.toList())
                     liveStrokePoints.clear()
                   }
@@ -2231,7 +2245,28 @@ fun DesignCanvasWorkspace(
                 strokeWidthPx = (brushStrokeWidthPx * baseScale).coerceAtLeast(2f),
                 nibAngleDeg = brushNibAngleDeg,
                 nibRoundnessPct = brushNibRoundnessPct,
+                isLivePreview = true,
               )
+            }
+            val tip = pts.lastOrNull()
+            if (tip != null) {
+              val cursorW = (brushStrokeWidthPx * activeBrush.widthMultiplier * baseScale).coerceAtLeast(3f)
+              val cursorH = (cursorW * (brushNibRoundnessPct.coerceIn(1f, 100f) / 100f)).coerceAtLeast(1.5f)
+              val ringStroke = (1.1.dp.toPx() / zoomScale.coerceAtLeast(0.5f)).coerceIn(0.6f, 2.5f)
+              rotate(degrees = -brushNibAngleDeg, pivot = tip) {
+                drawOval(
+                  color = Color.White.copy(alpha = 0.65f),
+                  topLeft = Offset(tip.x - cursorW / 2f, tip.y - cursorH / 2f),
+                  size = Size(cursorW, cursorH),
+                  style = Stroke(width = ringStroke * 1.8f),
+                )
+                drawOval(
+                  color = Color(0xFF0F172A).copy(alpha = 0.85f),
+                  topLeft = Offset(tip.x - cursorW / 2f, tip.y - cursorH / 2f),
+                  size = Size(cursorW, cursorH),
+                  style = Stroke(width = ringStroke),
+                )
+              }
             }
           }
         }

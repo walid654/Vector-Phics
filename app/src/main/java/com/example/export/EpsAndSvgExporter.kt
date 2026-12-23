@@ -15,6 +15,7 @@ import android.text.TextPaint
 import android.util.Base64
 import androidx.core.graphics.toColorInt
 import com.example.data.local.DesignJsonCodec
+import com.example.model.BrushKind
 import com.example.model.CanvasTextAlign
 import com.example.model.DesignDocument
 import com.example.model.DesignPage
@@ -706,14 +707,51 @@ object EpsAndSvgExporter {
         }
         is DrawStrokeElement -> {
           if (el.points.isNotEmpty()) {
-            val d =
-              el.points.mapIndexed { i, p ->
-                val cmd = if (i == 0) "M" else "L"
-                "$cmd${fmt(p.xFraction * el.width)} ${fmt(p.yFraction * el.height)}"
-              }.joinToString(" ")
-            bodySb.append(
-              """<path d="$d" fill="none" stroke="${escapeXml(el.colorHex)}" stroke-width="${fmt(el.strokeWidthPx)}" stroke-linecap="round" stroke-linejoin="round"/>"""
+            val pts = el.points.map {
+              androidx.compose.ui.geometry.Offset(it.xFraction * el.width, it.yFraction * el.height)
+            }
+            val contour = com.example.ui.components.BrushStrokeRenderer.buildOutlineContourPoints(
+              points = pts,
+              brushKind = el.brushKind,
+              strokeWidthPx = el.strokeWidthPx,
+              nibAngleDeg = el.nibAngleDeg,
+              nibRoundnessPct = el.nibRoundnessPct,
             )
+            if (contour != null && contour.size >= 3) {
+              val sbPath = StringBuilder()
+              val mid0x = (contour.last().x + contour.first().x) * 0.5f
+              val mid0y = (contour.last().y + contour.first().y) * 0.5f
+              sbPath.append("M${fmt(mid0x)} ${fmt(mid0y)}")
+              for (i in contour.indices) {
+                val curr = contour[i]
+                val next = contour[(i + 1) % contour.size]
+                sbPath.append(" Q${fmt(curr.x)} ${fmt(curr.y)} ${fmt((curr.x + next.x) * 0.5f)} ${fmt((curr.y + next.y) * 0.5f)}")
+              }
+              sbPath.append(" Z")
+              val alpha = el.brushKind.defaultAlpha.coerceIn(0f, 1f)
+              val fillOp = if (alpha < 0.99f) """ fill-opacity="${fmt(alpha)}"""" else ""
+              bodySb.append("""<path d="$sbPath" fill="${escapeXml(el.colorHex)}"$fillOp/>""")
+            } else {
+              val cubics = com.example.ui.components.BrushStrokeRenderer.buildCatmullRomCubics(pts)
+              val d =
+                if (cubics.isNotEmpty()) {
+                  buildString {
+                    append("M${fmt(cubics.first().p0.x)} ${fmt(cubics.first().p0.y)}")
+                    for (seg in cubics) {
+                      append(" C${fmt(seg.c1.x)} ${fmt(seg.c1.y)} ${fmt(seg.c2.x)} ${fmt(seg.c2.y)} ${fmt(seg.p3.x)} ${fmt(seg.p3.y)}")
+                    }
+                  }
+                } else {
+                  "M${fmt(pts.first().x)} ${fmt(pts.first().y)} L${fmt(pts.first().x + 0.01f)} ${fmt(pts.first().y)}"
+                }
+              val effW = (el.strokeWidthPx * el.brushKind.widthMultiplier).coerceAtLeast(1.5f)
+              val cap = if (el.brushKind == BrushKind.HIGHLIGHTER) "square" else "round"
+              val alpha = el.brushKind.defaultAlpha.coerceIn(0f, 1f)
+              val strokeOp = if (alpha < 0.99f) """ stroke-opacity="${fmt(alpha)}"""" else ""
+              bodySb.append(
+                """<path d="$d" fill="none" stroke="${escapeXml(el.colorHex)}" stroke-width="${fmt(effW)}" stroke-linecap="$cap" stroke-linejoin="round"$strokeOp/>"""
+              )
+            }
           }
         }
         is TableElement -> {
@@ -1189,14 +1227,53 @@ object EpsAndSvgExporter {
 
   private fun writeDrawStrokeToEps(sb: StringBuilder, el: DrawStrokeElement) {
     if (el.points.isEmpty()) return
-    val (r, g, b) = rgb01(el.colorHex, 0xFF0F172A.toInt())
-    sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rgb ${fmt(el.strokeWidthPx.coerceAtLeast(1f))} lw 1 setlinecap 1 setlinejoin\n")
-    sb.append("np\n")
-    el.points.forEachIndexed { idx, p ->
-      val cmd = if (idx == 0) "m" else "l"
-      sb.append("${fmt(p.xFraction * el.width)} ${fmt(p.yFraction * el.height)} $cmd\n")
+    val pts = el.points.map {
+      androidx.compose.ui.geometry.Offset(it.xFraction * el.width, it.yFraction * el.height)
     }
-    sb.append("s\n")
+    val (r, g, b) = rgb01(el.colorHex, 0xFF0F172A.toInt())
+    val contour = com.example.ui.components.BrushStrokeRenderer.buildOutlineContourPoints(
+      points = pts,
+      brushKind = el.brushKind,
+      strokeWidthPx = el.strokeWidthPx,
+      nibAngleDeg = el.nibAngleDeg,
+      nibRoundnessPct = el.nibRoundnessPct,
+    )
+    if (contour != null && contour.size >= 3) {
+      sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rgb np\n")
+      var prevX = (contour.last().x + contour.first().x) * 0.5f
+      var prevY = (contour.last().y + contour.first().y) * 0.5f
+      sb.append("${fmt(prevX)} ${fmt(prevY)} m\n")
+      for (i in contour.indices) {
+        val curr = contour[i]
+        val next = contour[(i + 1) % contour.size]
+        val endX = (curr.x + next.x) * 0.5f
+        val endY = (curr.y + next.y) * 0.5f
+        val c1x = prevX + (2f / 3f) * (curr.x - prevX)
+        val c1y = prevY + (2f / 3f) * (curr.y - prevY)
+        val c2x = endX + (2f / 3f) * (curr.x - endX)
+        val c2y = endY + (2f / 3f) * (curr.y - endY)
+        sb.append("${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(endX)} ${fmt(endY)} c\n")
+        prevX = endX
+        prevY = endY
+      }
+      sb.append("cp f\n")
+    } else {
+      val effW = (el.strokeWidthPx * el.brushKind.widthMultiplier).coerceAtLeast(1.5f)
+      val cap = if (el.brushKind == BrushKind.HIGHLIGHTER) 2 else 1
+      sb.append("${fmt(r)} ${fmt(g)} ${fmt(b)} rgb ${fmt(effW)} lw $cap setlinecap 1 setlinejoin\n")
+      sb.append("np\n")
+      val cubics = com.example.ui.components.BrushStrokeRenderer.buildCatmullRomCubics(pts)
+      if (cubics.isNotEmpty()) {
+        sb.append("${fmt(cubics.first().p0.x)} ${fmt(cubics.first().p0.y)} m\n")
+        for (seg in cubics) {
+          sb.append("${fmt(seg.c1.x)} ${fmt(seg.c1.y)} ${fmt(seg.c2.x)} ${fmt(seg.c2.y)} ${fmt(seg.p3.x)} ${fmt(seg.p3.y)} c\n")
+        }
+      } else {
+        sb.append("${fmt(pts.first().x)} ${fmt(pts.first().y)} m\n")
+        sb.append("${fmt(pts.first().x + 0.01f)} ${fmt(pts.first().y)} l\n")
+      }
+      sb.append("s\n")
+    }
   }
 
   private fun writeTableToEps(context: Context, sb: StringBuilder, el: TableElement) {

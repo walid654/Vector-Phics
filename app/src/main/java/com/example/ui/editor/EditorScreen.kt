@@ -482,6 +482,7 @@ private fun EditorScreenContent(
       uiState.isDirectNodeEditing -> viewModel.exitDirectNodeEditing()
       uiState.activeToolMode == StudioToolMode.GRADIENT_TOOL ||
         uiState.eyedropperGradientTargetStopIndex != null -> viewModel.exitGradientTool()
+      uiState.isBrushOptionsOpen -> viewModel.closeBrushOptions()
       uiState.activeContextSheet != null -> viewModel.openContextSheet(null)
       uiState.selectedIds.isNotEmpty() -> viewModel.clearSelection()
       uiState.isToolsDockOpen -> viewModel.closeToolsDock()
@@ -618,8 +619,9 @@ private fun EditorScreenContent(
               }
 
               // Clean Artboard Workspace (Midnight Dark / Daylight Light)
-              DesignCanvasWorkspace(
-                design = design,
+              Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                DesignCanvasWorkspace(
+                  design = design,
                 selectedIds = uiState.selectedIds,
                 multiSelectMode = uiState.multiSelectMode,
                 isGroupedSelection = uiState.isGroupedSelection,
@@ -736,286 +738,52 @@ private fun EditorScreenContent(
                 onInlineTextDone = { finishEditingText() },
                 topReserveDp = if (liveEditingText != null) 70f else 104f,
                 bottomReserveDp = if (isDockedMode) 12f else 156f,
-                modifier =
-                  Modifier.weight(1f)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                      scaleX = canvasEntryScale.value
-                      scaleY = canvasEntryScale.value
-                      alpha = canvasEntryAlpha.value
-                    },
-              )
-            }
-
-            // Bottom Dock: Compact keyboard text bar / Pen & Curvature bar / Drawing strip / Element Inspector Dock
-            when {
-              liveEditingText != null -> {
-                val hasUncommittedText =
-                  initialInlineTextValue != null && liveEditingText.text != initialInlineTextValue
-                InlineLiveTextEditorBar(
-                  element = liveEditingText,
-                  canUndo = uiState.canUndo || hasUncommittedText,
-                  onUndo = {
-                    val editingId = liveEditingText.id
-                    viewModel.undo()
-                    val postUndoEl =
-                      viewModel.uiState.value.design?.activePage?.elements
-                        ?.firstOrNull { it.id == editingId } as? TextElement
-                    if (postUndoEl != null) {
-                      initialInlineTextValue = postUndoEl.text
-                    } else {
-                      editingTextElementId = null
-                      initialInlineTextValue = null
-                      keyboardController?.hide()
-                    }
-                  },
-                  onUpdateText = viewModel::updateSelectedText,
-                  onOpenColor = {
-                    finishEditingText(preserveSelection = true)
-                    viewModel.openContextSheet(ContextSheet.COLOR)
-                  },
-                  onOpenFont = {
-                    finishEditingText(preserveSelection = true)
-                    viewModel.openContextSheet(ContextSheet.FONT)
-                  },
-                  onOpenSize = {
-                    finishEditingText(preserveSelection = true)
-                    viewModel.openContextSheet(ContextSheet.FONT_SIZE)
-                  },
-                  onDone = { finishEditingText(preserveSelection = false) },
-                )
-              }
-              liveEditingShape != null -> {
-                InlineShapeLabelEditorBar(
-                  shape = liveEditingShape,
-                  onUpdateShape = viewModel::updateSelectedShape,
-                  onOpenFormat = {
-                    editingShapeId = null
-                    viewModel.openContextSheet(ContextSheet.FORMAT)
-                  },
-                  onDone = { editingShapeId = null },
-                )
-              }
-              uiState.isVectorDraftingMode -> {
-                PenCurvatureDraftBar(
-                  uiState = uiState,
-                  onUndoNode = viewModel::undoLastDraftNode,
-                  onFinishPath = viewModel::finishDraftPath,
-                  onCancelPath = viewModel::cancelDraftPath,
-                  onSetStrokeColor = viewModel::setBrushColor,
-                  onSetFillColor = viewModel::setDraftPathFillHex,
-                  onSetStrokeWidth = viewModel::setBrushWidth,
-                )
-              }
-              uiState.isDrawingMode && !uiState.isToolsDockOpen -> {
-                NeoBrushStudioPanel(
-                  activeBrush = uiState.activeBrush,
-                  isEraserActive = uiState.isEraserActive,
-                  brushColorHex = uiState.brushColorHex,
-                  brushStrokeWidthPx = uiState.brushStrokeWidthPx,
-                  brushNibAngleDeg = uiState.brushNibAngleDeg,
-                  brushNibRoundnessPct = uiState.brushNibRoundnessPct,
-                  onSelectBrush = viewModel::setDrawBrush,
-                  onSelectEraser = viewModel::setEraserMode,
-                  onSetColor = viewModel::setBrushColor,
-                  onSetWidth = viewModel::setBrushWidth,
-                  onSetNibAngle = viewModel::setBrushNibAngle,
-                  onSetNibRoundness = viewModel::setBrushNibRoundness,
-                  onDone = viewModel::closeToolsDock,
-                )
-              }
-              uiState.activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL -> {
-                TouchTypeBottomBar(
-                  textEl = uiState.primarySelected as? TextElement,
-                  selectedCharIndex = uiState.selectedTouchCharIndex,
-                  onUpdateTransform = viewModel::updateTouchCharTransform,
-                  onResetChar = viewModel::resetTouchCharTransform,
-                  onDone = viewModel::exitTouchTypeMode,
-                )
-              }
-              isGradientPanelOpen -> {
-                GradientToolPanel(
-                  element = uiState.primarySelected,
-                  selectedStopIndex = uiState.selectedGradientStopIndex,
-                  onSelectStop = viewModel::selectGradientStop,
-                  onAddStopAt = viewModel::addGradientStopAt,
-                  onDeleteStopAt = viewModel::deleteGradientStopAt,
-                  onUpdateStopColor = viewModel::updateGradientStopColor,
-                  onUpdateStopOffset = viewModel::updateGradientStopOffset,
-                  onUpdateStopAlpha = viewModel::updateGradientStopAlpha,
-                  onUpdateAllStopsAlpha = viewModel::updateAllGradientStopsAlpha,
-                  onUpdateStopMidpoint = viewModel::updateGradientStopMidpoint,
-                  onPickColor = viewModel::startGradientStopColorPicker,
-                  isEyedropperActive =
-                    uiState.activeToolMode == StudioToolMode.EYEDROPPER &&
-                      uiState.eyedropperGradientTargetStopIndex != null,
-                  onSetGradientTypeV2 = viewModel::setGradientTypeV2,
-                  onBeginGesture = viewModel::beginElementGesture,
-                  onCommitGesture = viewModel::commitElementGesture,
-                  onApplyPresetStops = { colors ->
-                    val curType =
-                      when (val sel = uiState.primarySelected) {
-                        is com.example.model.ShapeElement -> sel.gradientType
-                        is com.example.model.VectorPathElement -> sel.gradientType
-                        is com.example.model.TextElement -> sel.gradientType
-                        is com.example.model.VectorIconElement -> sel.gradientType
-                        else -> "linear"
-                      }
-                    val targetType = if (curType.equals("radial", true)) "radial" else "linear"
-                    viewModel.applyGradientPresetV2(
-                      com.example.model.GradientHelper.GradientPresetV2(targetType, colors)
-                    )
-                  },
-                  onShowMessage = viewModel::showMessageBanner,
-                  onClearGradient = viewModel::clearSelectedGradient,
-                  onClose = viewModel::exitGradientTool,
-                )
-              }
-              uiState.selectedElements.isNotEmpty() -> {
-                BottomContextualDock(
-                  uiState = uiState,
-                  onOpenSheet = viewModel::openContextSheet,
-                  onOpenMoreModal = { viewModel.openContextSheet(ContextSheet.MORE, forceOpen = true) },
-                  onEditText = { textEl -> startEditingText(textEl) },
-                  onEditShape = { shapeEl -> editingShapeId = shapeEl.id },
-                  onPickFrameImage = { shapeId -> launchImagePicker(shapeId) },
-                  onSelectShapeEditTool = viewModel::selectShapeEditTool,
-                  onUpdateGradient = viewModel::updateSelectedGradient,
-                  onConvertShapeToPath = viewModel::convertSelectedShapeToEditablePath,
-                  onToggleNodeSmooth = viewModel::toggleSelectedVectorNodeSmooth,
-                  onAddMidpoint = viewModel::addMidpointToSelectedVectorPath,
-                  onDeleteNode = viewModel::deleteSelectedVectorNode,
-                  onTogglePathClosed = viewModel::toggleSelectedVectorPathClosed,
-                  onExitNodeEdit = viewModel::exitDirectNodeEditing,
-                  onUpdateText = viewModel::updateSelectedText,
-                  onUpdateShape = viewModel::updateSelectedShape,
-                  onUpdateVectorPath = viewModel::updateSelectedVectorPath,
-                  onUpdateVectorIcon = viewModel::updateSelectedVectorIcon,
-                  onUpdateImage = viewModel::updateSelectedImage,
-                  onUpdateDraw = viewModel::updateSelectedDraw,
-                  onUpdateTable = viewModel::updateSelectedTable,
-                  onUpdateMetadata = viewModel::updateSelectedMetadata,
-                  onUpdateOpacity = viewModel::updateSelectedOpacity,
-                  onUpdateBlendMode = viewModel::updateSelectedBlendMode,
-                  onUpdateElementPosition = viewModel::updateElementPosition,
-                  onAlign = viewModel::alignSelected,
-                  onNudge = viewModel::nudgeSelected,
-                  onBeginTweakHold = viewModel::beginElementGesture,
-                  onTweakHoldStep = viewModel::dragSelectedElements,
-                  onEndTweakHold = viewModel::commitElementGesture,
-                  onBringForward = viewModel::bringSelectedForward,
-                  onSendBackward = viewModel::sendSelectedBackward,
-                  onBringToFront = viewModel::bringSelectedToFront,
-                  onSendToBack = viewModel::sendSelectedToBack,
-                  onSelectElement = { id -> viewModel.selectElement(id, additive = false) },
-                  onMoveLayer = viewModel::moveLayer,
-                  onToggleElementVisibility = viewModel::toggleElementVisibility,
-                  onToggleElementLock = viewModel::toggleElementLock,
-                  onCopy = viewModel::copySelected,
-                  onPaste = viewModel::pasteClipboard,
-                  onCopyStyle = viewModel::copySelectedStyle,
-                  onPasteStyle = viewModel::pasteSelectedStyle,
-                  onDuplicate = viewModel::duplicateSelected,
-                  onDelete = viewModel::deleteSelected,
-                  onChangeToFrame = viewModel::convertSelectedShapeToFrame,
-                  onCreateComponent = viewModel::createComponentFromSelected,
-                  onToggleMultiSelect = { viewModel.toggleMultiSelectMode() },
-                  onToggleGroup = {
-                    if (uiState.isGroupedSelection) viewModel.ungroupSelected()
-                    else viewModel.groupSelected()
-                  },
-                  onToggleLock = viewModel::toggleLockSelected,
-                  onApplyPathfinder = viewModel::applyPathfinder,
-                  onReflect = { dir, op -> viewModel.reflectSelected(dir, op) },
-                  onFlipInPlace = viewModel::flipSelectedInPlace,
-                  onSelectStudioTool = viewModel::selectStudioTool,
-                  onSetBrushColor = { hex ->
-                    viewModel.setBrushColor(hex)
-                  },
-                  onSetBrushWidth = viewModel::setBrushWidth,
-                  onSetElementStrokeWidth = viewModel::applyWidthToolStroke,
-                  onApplyWidthProfilePreset = viewModel::applyWidthProfilePreset,
-                  onSetLiquifyBrushSize = viewModel::setLiquifyBrushSize,
-                  onSetLiquifyBrushWidth = viewModel::setLiquifyBrushWidth,
-                  onSetLiquifyBrushHeight = viewModel::setLiquifyBrushHeight,
-                  onSetLiquifyBrushAngle = viewModel::setLiquifyBrushAngle,
-                  onSetLiquifyIntensity = viewModel::setLiquifyIntensity,
-                  onSetLiquifyDetail = viewModel::setLiquifyDetail,
-                  onSetLiquifyComplexity = viewModel::setLiquifyComplexity,
-                  onSetLiquifyShowBrushSize = viewModel::setLiquifyShowBrushSize,
-                  onSetLiquifyAffectAnchors = viewModel::setLiquifyAffectAnchors,
-                  onSetLiquifyAffectInHandles = viewModel::setLiquifyAffectInHandles,
-                  onSetLiquifyAffectOutHandles = viewModel::setLiquifyAffectOutHandles,
-                  onResetLiquifyOptions = viewModel::resetLiquifyOptions,
-                  onImportCustomFont = launchCustomFontPicker,
-                  onSetTextFontSize = viewModel::setSelectedTextFontSize,
-                  onClearTextSelection = viewModel::clearActiveTextSelection,
-                  onClearSelection = viewModel::clearSelection,
-                )
-              }
-              isArtboardColorSheetOpen -> {
-                val isStrokeSheet = uiState.activeContextSheet == ContextSheet.STROKE_COLOR
-                Column(
                   modifier =
-                    Modifier.fillMaxWidth()
-                      .navigationBarsPadding()
-                      .neoEdHardShadow(offsetY = (-2).dp, cornerRadius = 26.dp, color = SoftShadowDark)
-                      .background(SoftSurface, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                      .border(1.dp, SoftHighlight, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                      .testTag("artboard_color_picker_sheet"),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
+                    Modifier.fillMaxSize()
+                      .graphicsLayer {
+                        scaleX = canvasEntryScale.value
+                        scaleY = canvasEntryScale.value
+                        alpha = canvasEntryAlpha.value
+                      },
+                )
+                if (uiState.isDrawingMode && !uiState.isToolsDockOpen && uiState.isBrushOptionsOpen) {
                   Box(
                     modifier =
-                      Modifier.padding(top = 10.dp, bottom = 6.dp)
-                        .width(42.dp)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFFD0CCC2))
-                        .clickable { viewModel.openContextSheet(null) },
-                  )
-                  Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
-                  Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                  ) {
-                    Text(
-                      text = if (isStrokeSheet) "Stroke color" else "Color",
-                      fontFamily = NeoEdSpaceGrotesk,
-                      fontWeight = FontWeight.Bold,
-                      fontSize = 15.sp,
-                      color = NeoEdBlack,
-                    )
-                    NeoEdButton(
-                      onClick = { viewModel.openContextSheet(null) },
-                      backgroundColor = SoftAmber,
-                      cornerRadius = 12.dp,
-                      shadowHeight = 2.dp,
-                      modifier = Modifier.minimumInteractiveComponentSize().size(34.dp),
-                    ) {
-                      Icon(
-                        Icons.Rounded.Check,
-                        contentDescription = "Apply and close",
-                        tint = SoftInk,
-                        modifier = Modifier.size(18.dp),
-                      )
-                    }
-                  }
-                  Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
-                  SolidColorPickerSheet(
-                    key = if (isStrokeSheet) "artboard_stroke" else "artboard_bg_${design.activePage.id}",
-                    currentHex = if (isStrokeSheet) uiState.brushColorHex else design.activePage.backgroundColorHex,
-                    onSelectSolidHex = { hex ->
-                      if (isStrokeSheet) viewModel.setBrushColor(hex)
-                      else viewModel.setPageBackgroundColor(hex)
-                    },
-                    onPickEyedropper = { viewModel.selectStudioTool(StudioToolMode.EYEDROPPER) },
-                    isEyedropperActive = uiState.activeToolMode == StudioToolMode.EYEDROPPER,
+                      Modifier.fillMaxSize()
+                        .clickable(
+                          interactionSource = remember { MutableInteractionSource() },
+                          indication = null,
+                          onClick = { viewModel.closeBrushOptions() },
+                        )
+                        .testTag("brush_options_outside_dismiss"),
                   )
                 }
               }
             }
+
+            // Bottom Dock: Compact keyboard text bar / Pen & Curvature bar / Drawing strip / Element Inspector Dock
+            EditorBottomDockSection(
+              uiState = uiState,
+              design = design,
+              liveEditingText = liveEditingText,
+              liveEditingShape = liveEditingShape,
+              initialInlineTextValue = initialInlineTextValue,
+              isGradientPanelOpen = isGradientPanelOpen,
+              isArtboardColorSheetOpen = isArtboardColorSheetOpen,
+              viewModel = viewModel,
+              onUpdateInitialInlineText = { initialInlineTextValue = it },
+              onClearEditingText = {
+                editingTextElementId = null
+                initialInlineTextValue = null
+                keyboardController?.hide()
+              },
+              onStartEditingText = { startEditingText(it) },
+              onFinishEditingText = { preserve -> finishEditingText(preserveSelection = preserve) },
+              onSetEditingShapeId = { editingShapeId = it },
+              onShowToast = { neoToastMessage = it },
+              onLaunchImagePicker = launchImagePicker,
+              onLaunchCustomFontPicker = launchCustomFontPicker,
+            )
           }
 
           // Dismiss Color / Stroke picker sheet when tapping anywhere outside the panel
@@ -1347,178 +1115,66 @@ private fun EditorScreenContent(
             }
           }
 
-          NeoEditorToast(
-            message = neoToastMessage,
+          EditorNeoSheetsOverlay(
+            neoToastMessage = neoToastMessage,
             prefersReducedMotion = prefersReducedMotion,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 150.dp),
-          )
-
-          // Spring Neo-brutalist Text Bottom Sheet
-          NeoEditorTextBottomSheet(
-            visible = showNeoTextSheet,
-            prefersReducedMotion = prefersReducedMotion,
-            onDismiss = { showNeoTextSheet = false },
-            onUploadFont = { isBangla -> launchCustomFontPicker(isBangla) },
-            onAddStyle = { label, text, sizeSp, isBold, fontKey, isTextBox ->
-              viewModel.addTextPreset(
-                label = label,
-                text = text,
-                fontSizeSp = sizeSp,
-                isBold = isBold,
-                fontKey = fontKey,
-                isTextBox = isTextBox,
-              )
-              neoToastMessage = "Added $label"
-            },
-          )
-
-          // Spring Neo-brutalist Download Bottom Sheet
-          NeoEditorDownloadBottomSheet(
-            visible = showDownloadSheet,
-            defaultFileName = design.title,
+            showNeoTextSheet = showNeoTextSheet,
+            showDownloadSheet = showDownloadSheet,
+            showSaveAsSheet = showSaveAsSheet,
+            showUnsavedExitDialog = showUnsavedExitDialog,
+            designTitle = design.title,
             artboardWidthPx = design.widthPx,
             artboardHeightPx = design.heightPx,
-            prefersReducedMotion = prefersReducedMotion,
             isExporting = uiState.isExporting,
-            onDismiss = {
+            context = context,
+            viewModel = viewModel,
+            onDismissNeoTextSheet = { showNeoTextSheet = false },
+            onLaunchCustomFontPicker = launchCustomFontPicker,
+            onShowToast = { neoToastMessage = it },
+            onDismissDownloadSheet = {
               viewModel.clearLatestExport()
               showDownloadSheet = false
             },
-            onShare = {
+            onShareFromDownload = {
               showDownloadSheet = false
               showShareSheet = true
             },
-            onDownload = { format, fileName, scale, quality, transparentBg, saveSettings ->
-              showDownloadSheet = false
-              viewModel.exportWithOptions(
-                context = context,
-                format = format,
-                scaleMultiplier = scale,
-                qualityOption = quality,
-                transparentBackground = transparentBg,
-                saveSettings = saveSettings,
-                customFileName = fileName,
-              )
-            },
+            onCloseDownloadSheet = { showDownloadSheet = false },
+            onDismissSaveAsSheet = { showSaveAsSheet = false },
+            onDismissUnsavedDialog = { showUnsavedExitDialog = false },
+            onNavigateHome = onNavigateHome,
+            toastModifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 150.dp),
           )
-
-          // Spring Neo-brutalist Save As Bottom Sheet (SVG, EPS, PDF -> Downloads folder)
-          NeoEditorSaveAsBottomSheet(
-            visible = showSaveAsSheet,
-            defaultTitle = design.title,
-            isExporting = uiState.isExporting,
-            prefersReducedMotion = prefersReducedMotion,
-            onDismiss = { showSaveAsSheet = false },
-            onSaveAs = { format, fileName ->
-              showSaveAsSheet = false
-              viewModel.exportWithOptions(
-                context = context,
-                format = format,
-                scaleMultiplier = 1f,
-                qualityOption = ExportQualityOption.HIGH,
-                transparentBackground = false,
-                saveSettings = false,
-                customFileName = fileName,
-                onCompleted = { res ->
-                  neoToastMessage = "Saved ${res.fileName} to Downloads"
-                },
-              )
-            },
-          )
-
-          if (showUnsavedExitDialog) {
-            NeoUnsavedChangesDialog(
-              prefersReducedMotion = prefersReducedMotion,
-              onSaveAndExit = {
-                showUnsavedExitDialog = false
-                viewModel.saveNow()
-                onNavigateHome()
-              },
-              onDiscard = {
-                showUnsavedExitDialog = false
-                onNavigateHome()
-              },
-              onStay = { showUnsavedExitDialog = false },
-            )
-          }
 
           // Compact Mobile Pinned Sheet Dialog for Elements, Text, Uploads, Projects
           // Stays fixed in place when keyboard opens or lowers via the down-arrow
           if (!isWideScreen && uiState.isToolPanelOpen) {
-            PinnedSheetDialog(
-              onDismissRequest = viewModel::closeToolPanel,
-              heightFraction = 0.78f,
-              containerColor = studioPalette.drawerBg,
-            ) {
-              Box(
-                modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Box(
-                  modifier =
-                    Modifier.width(38.dp)
-                      .height(4.dp)
-                      .clip(RoundedCornerShape(99.dp))
-                      .background(studioPalette.textSecondary.copy(alpha = 0.35f))
-                )
-              }
-              Box(
-                modifier =
-                  Modifier.weight(1f)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
-              ) {
-                EditorToolPanelContent(
-                  activeTab = uiState.activeTab,
-                  uiState = uiState,
-                  recentDesigns = recentDesigns,
-                  onClose = viewModel::closeToolPanel,
-                  onSetBackgroundHex = viewModel::setPageBackgroundColor,
-                  onAddShape = viewModel::addShape,
-                  onAddFrameShape = viewModel::addFrameShape,
-                  onAddPhotoGrid = viewModel::addPhotoGrid,
-                  onAddCatalogGraphic = { item, tint -> viewModel.addCatalogGraphic(context, item, tint) },
-                  onAddVectorIcon = viewModel::addVectorIcon,
-                  onAddTable = { r, c, cells -> viewModel.addTable(r, c, cells) },
-                  onGenerateAiIcon = { prompt, style -> viewModel.generateAiIcon(context, prompt, style) },
-                  onClearAiIconError = viewModel::clearAiIconError,
-                  onGenerateAiStudioImage = { prompt, preset, aspect ->
-                    viewModel.generateAiStudioImageForCanvas(context, prompt, preset, aspect)
-                  },
-                  onClearAiImageError = viewModel::clearAiImageError,
-                  onAddTextPreset = viewModel::addTextPreset,
-                  onAddFontCombination = viewModel::addFontCombination,
-                  onImportCustomFont = launchCustomFontPicker,
-                  onImportVectorFile = launchVectorFilePicker,
-                  onPickGalleryImage = { launchImagePicker(null) },
-                  onAddUploadedImage = { path -> viewModel.addImageFromPath(path) },
-                  onSwitchDesign = onSwitchDesign,
-                  onInsertSampleGraphic = { viewModel.insertSampleGraphicToCanvas(context) },
-                  onRenameClick = { showRenameDialog = true },
-                  onCreateNewDesign = { showNewCustomArtboardSheet = true },
-                  onMakeCopy = { viewModel.makeCopyAndSwitch { newId -> onSwitchDesign(newId) } },
-                  onOpenResize = { showResizeDialog = true },
-                  onToggleGrid = viewModel::toggleGrid,
-                  onToggleSnap = viewModel::toggleSnapToGuides,
-                  onSaveNow = viewModel::saveNow,
-                  onToggleOffline = viewModel::toggleAvailableOffline,
-                  onToggleStar = viewModel::toggleStarred,
-                  onMoveToFolder = viewModel::moveToFolder,
-                  onOpenDownload = {
-                    downloadOpenedFromShare = false
-                    showDownloadSheet = true
-                  },
-                  onOpenShare = { showShareSheet = true },
-                  onOpenVersionHistory = { showVersionHistoryDialog = true },
-                  onMoveToTrash = { viewModel.moveToTrash(onNavigateHome) },
-                  onToggleHighContrastGuides = viewModel::toggleHighContrastGuides,
-                  onViewAllComments = { showAllCommentsDialog = true },
-                  onOpenFindAndReplace = { showFindReplaceDialog = true },
-                  onOpenAnalytics = { showAnalyticsDialog = true },
-                  onOpenHelp = { showHelpDialog = true },
-                )
-              }
-            }
+            EditorPinnedToolSheetDialog(
+              context = context,
+              uiState = uiState,
+              recentDesigns = recentDesigns,
+              drawerBg = studioPalette.drawerBg,
+              handleTint = studioPalette.textSecondary,
+              viewModel = viewModel,
+              onLaunchCustomFontPicker = launchCustomFontPicker,
+              onLaunchVectorFilePicker = launchVectorFilePicker,
+              onLaunchImagePicker = { launchImagePicker(null) },
+              onSwitchDesign = onSwitchDesign,
+              onNavigateHome = onNavigateHome,
+              onShowRenameDialog = { showRenameDialog = true },
+              onShowNewCustomArtboard = { showNewCustomArtboardSheet = true },
+              onShowResizeDialog = { showResizeDialog = true },
+              onShowDownloadSheet = {
+                downloadOpenedFromShare = false
+                showDownloadSheet = true
+              },
+              onShowShareSheet = { showShareSheet = true },
+              onShowVersionHistory = { showVersionHistoryDialog = true },
+              onShowAllComments = { showAllCommentsDialog = true },
+              onShowFindReplace = { showFindReplaceDialog = true },
+              onShowAnalytics = { showAnalyticsDialog = true },
+              onShowHelp = { showHelpDialog = true },
+            )
           }
         }
       }
@@ -1978,6 +1634,507 @@ private fun MinimalistEditorTopBar(
 }
 
 @Composable
+private fun EditorBottomDockSection(
+  uiState: EditorUiState,
+  design: DesignDocument,
+  liveEditingText: TextElement?,
+  liveEditingShape: ShapeElement?,
+  initialInlineTextValue: String?,
+  isGradientPanelOpen: Boolean,
+  isArtboardColorSheetOpen: Boolean,
+  viewModel: EditorViewModel,
+  onUpdateInitialInlineText: (String?) -> Unit,
+  onClearEditingText: () -> Unit,
+  onStartEditingText: (TextElement) -> Unit,
+  onFinishEditingText: (Boolean) -> Unit,
+  onSetEditingShapeId: (String?) -> Unit,
+  onShowToast: (String) -> Unit,
+  onLaunchImagePicker: (String?) -> Unit,
+  onLaunchCustomFontPicker: (Boolean) -> Unit,
+) {
+  when {
+    liveEditingText != null -> {
+      val hasUncommittedText =
+        initialInlineTextValue != null && liveEditingText.text != initialInlineTextValue
+      InlineLiveTextEditorBar(
+        element = liveEditingText,
+        canUndo = uiState.canUndo || hasUncommittedText,
+        onUndo = {
+          val editingId = liveEditingText.id
+          viewModel.undo()
+          val postUndoEl =
+            viewModel.uiState.value.design?.activePage?.elements
+              ?.firstOrNull { it.id == editingId } as? TextElement
+          if (postUndoEl != null) {
+            onUpdateInitialInlineText(postUndoEl.text)
+          } else {
+            onClearEditingText()
+          }
+        },
+        onUpdateText = viewModel::updateSelectedText,
+        onOpenColor = {
+          onFinishEditingText(true)
+          viewModel.openContextSheet(ContextSheet.COLOR)
+        },
+        onOpenFont = {
+          onFinishEditingText(true)
+          viewModel.openContextSheet(ContextSheet.FONT)
+        },
+        onOpenSize = {
+          onFinishEditingText(true)
+          viewModel.openContextSheet(ContextSheet.FONT_SIZE)
+        },
+        onDone = { onFinishEditingText(false) },
+      )
+    }
+    liveEditingShape != null -> {
+      InlineShapeLabelEditorBar(
+        shape = liveEditingShape,
+        onUpdateShape = viewModel::updateSelectedShape,
+        onOpenFormat = {
+          onSetEditingShapeId(null)
+          viewModel.openContextSheet(ContextSheet.FORMAT)
+        },
+        onDone = { onSetEditingShapeId(null) },
+      )
+    }
+    uiState.isVectorDraftingMode -> {
+      PenCurvatureDraftBar(
+        uiState = uiState,
+        onUndoNode = viewModel::undoLastDraftNode,
+        onFinishPath = viewModel::finishDraftPath,
+        onCancelPath = viewModel::cancelDraftPath,
+        onSetStrokeColor = viewModel::setBrushColor,
+        onSetFillColor = viewModel::setDraftPathFillHex,
+        onSetStrokeWidth = viewModel::setBrushWidth,
+      )
+    }
+    uiState.isDrawingMode && !uiState.isToolsDockOpen -> {
+      NeoBrushStudioPanel(
+        activeBrush = uiState.activeBrush,
+        isEraserActive = uiState.isEraserActive,
+        showCustomizeOptions = uiState.isBrushOptionsOpen,
+        brushColorHex = uiState.brushColorHex,
+        brushStrokeWidthPx = uiState.brushStrokeWidthPx,
+        brushNibAngleDeg = uiState.brushNibAngleDeg,
+        brushNibRoundnessPct = uiState.brushNibRoundnessPct,
+        onSelectBrush = viewModel::setDrawBrush,
+        onSelectEraser = viewModel::setEraserMode,
+        onToggleCustomizeOptions = { viewModel.setBrushOptionsOpen(!uiState.isBrushOptionsOpen) },
+        onCloseCustomizeOptions = viewModel::closeBrushOptions,
+        onResetBrush = {
+          viewModel.resetActiveBrush()
+          onShowToast("Brush reset")
+        },
+        onSetColor = viewModel::setBrushColor,
+        onSetWidth = viewModel::setBrushWidth,
+        onSetNibAngle = viewModel::setBrushNibAngle,
+        onSetNibRoundness = viewModel::setBrushNibRoundness,
+        onDone = viewModel::closeToolsDock,
+      )
+    }
+    uiState.activeToolMode == StudioToolMode.TOUCH_TYPE_TOOL -> {
+      TouchTypeBottomBar(
+        textEl = uiState.primarySelected as? TextElement,
+        selectedCharIndex = uiState.selectedTouchCharIndex,
+        onUpdateTransform = viewModel::updateTouchCharTransform,
+        onResetChar = viewModel::resetTouchCharTransform,
+        onDone = viewModel::exitTouchTypeMode,
+      )
+    }
+    isGradientPanelOpen -> {
+      GradientToolPanel(
+        element = uiState.primarySelected,
+        selectedStopIndex = uiState.selectedGradientStopIndex,
+        onSelectStop = viewModel::selectGradientStop,
+        onAddStopAt = viewModel::addGradientStopAt,
+        onDeleteStopAt = viewModel::deleteGradientStopAt,
+        onUpdateStopColor = viewModel::updateGradientStopColor,
+        onUpdateStopOffset = viewModel::updateGradientStopOffset,
+        onUpdateStopAlpha = viewModel::updateGradientStopAlpha,
+        onUpdateAllStopsAlpha = viewModel::updateAllGradientStopsAlpha,
+        onUpdateStopMidpoint = viewModel::updateGradientStopMidpoint,
+        onPickColor = viewModel::startGradientStopColorPicker,
+        isEyedropperActive =
+          uiState.activeToolMode == StudioToolMode.EYEDROPPER &&
+            uiState.eyedropperGradientTargetStopIndex != null,
+        onSetGradientTypeV2 = viewModel::setGradientTypeV2,
+        onBeginGesture = viewModel::beginElementGesture,
+        onCommitGesture = viewModel::commitElementGesture,
+        onApplyPresetStops = { colors ->
+          val curType =
+            when (val sel = uiState.primarySelected) {
+              is com.example.model.ShapeElement -> sel.gradientType
+              is com.example.model.VectorPathElement -> sel.gradientType
+              is com.example.model.TextElement -> sel.gradientType
+              is com.example.model.VectorIconElement -> sel.gradientType
+              else -> "linear"
+            }
+          val targetType = if (curType.equals("radial", true)) "radial" else "linear"
+          viewModel.applyGradientPresetV2(
+            com.example.model.GradientHelper.GradientPresetV2(targetType, colors)
+          )
+        },
+        onShowMessage = viewModel::showMessageBanner,
+        onClearGradient = viewModel::clearSelectedGradient,
+        onClose = viewModel::exitGradientTool,
+      )
+    }
+    uiState.selectedElements.isNotEmpty() -> {
+      BottomContextualDock(
+        uiState = uiState,
+        onOpenSheet = viewModel::openContextSheet,
+        onOpenMoreModal = { viewModel.openContextSheet(ContextSheet.MORE, forceOpen = true) },
+        onEditText = onStartEditingText,
+        onEditShape = { shapeEl -> onSetEditingShapeId(shapeEl.id) },
+        onPickFrameImage = onLaunchImagePicker,
+        onSelectShapeEditTool = viewModel::selectShapeEditTool,
+        onUpdateGradient = viewModel::updateSelectedGradient,
+        onConvertShapeToPath = viewModel::convertSelectedShapeToEditablePath,
+        onToggleNodeSmooth = viewModel::toggleSelectedVectorNodeSmooth,
+        onAddMidpoint = viewModel::addMidpointToSelectedVectorPath,
+        onDeleteNode = viewModel::deleteSelectedVectorNode,
+        onTogglePathClosed = viewModel::toggleSelectedVectorPathClosed,
+        onExitNodeEdit = viewModel::exitDirectNodeEditing,
+        onUpdateText = viewModel::updateSelectedText,
+        onUpdateShape = viewModel::updateSelectedShape,
+        onUpdateVectorPath = viewModel::updateSelectedVectorPath,
+        onUpdateVectorIcon = viewModel::updateSelectedVectorIcon,
+        onUpdateImage = viewModel::updateSelectedImage,
+        onUpdateDraw = viewModel::updateSelectedDraw,
+        onUpdateTable = viewModel::updateSelectedTable,
+        onUpdateMetadata = viewModel::updateSelectedMetadata,
+        onUpdateOpacity = viewModel::updateSelectedOpacity,
+        onUpdateBlendMode = viewModel::updateSelectedBlendMode,
+        onUpdateElementPosition = viewModel::updateElementPosition,
+        onAlign = viewModel::alignSelected,
+        onNudge = viewModel::nudgeSelected,
+        onBeginTweakHold = viewModel::beginElementGesture,
+        onTweakHoldStep = viewModel::dragSelectedElements,
+        onEndTweakHold = viewModel::commitElementGesture,
+        onBringForward = viewModel::bringSelectedForward,
+        onSendBackward = viewModel::sendSelectedBackward,
+        onBringToFront = viewModel::bringSelectedToFront,
+        onSendToBack = viewModel::sendSelectedToBack,
+        onSelectElement = { id -> viewModel.selectElement(id, additive = false) },
+        onMoveLayer = viewModel::moveLayer,
+        onToggleElementVisibility = viewModel::toggleElementVisibility,
+        onToggleElementLock = viewModel::toggleElementLock,
+        onCopy = viewModel::copySelected,
+        onPaste = viewModel::pasteClipboard,
+        onCopyStyle = viewModel::copySelectedStyle,
+        onPasteStyle = viewModel::pasteSelectedStyle,
+        onDuplicate = viewModel::duplicateSelected,
+        onDelete = viewModel::deleteSelected,
+        onChangeToFrame = viewModel::convertSelectedShapeToFrame,
+        onCreateComponent = viewModel::createComponentFromSelected,
+        onToggleMultiSelect = { viewModel.toggleMultiSelectMode() },
+        onToggleGroup = {
+          if (uiState.isGroupedSelection) viewModel.ungroupSelected()
+          else viewModel.groupSelected()
+        },
+        onToggleLock = viewModel::toggleLockSelected,
+        onApplyPathfinder = viewModel::applyPathfinder,
+        onReflect = { dir, op -> viewModel.reflectSelected(dir, op) },
+        onFlipInPlace = viewModel::flipSelectedInPlace,
+        onSelectStudioTool = viewModel::selectStudioTool,
+        onSetBrushColor = { hex -> viewModel.setBrushColor(hex) },
+        onSetBrushWidth = viewModel::setBrushWidth,
+        onSetElementStrokeWidth = viewModel::applyWidthToolStroke,
+        onApplyWidthProfilePreset = viewModel::applyWidthProfilePreset,
+        onSetLiquifyBrushSize = viewModel::setLiquifyBrushSize,
+        onSetLiquifyBrushWidth = viewModel::setLiquifyBrushWidth,
+        onSetLiquifyBrushHeight = viewModel::setLiquifyBrushHeight,
+        onSetLiquifyBrushAngle = viewModel::setLiquifyBrushAngle,
+        onSetLiquifyIntensity = viewModel::setLiquifyIntensity,
+        onSetLiquifyDetail = viewModel::setLiquifyDetail,
+        onSetLiquifyComplexity = viewModel::setLiquifyComplexity,
+        onSetLiquifyShowBrushSize = viewModel::setLiquifyShowBrushSize,
+        onSetLiquifyAffectAnchors = viewModel::setLiquifyAffectAnchors,
+        onSetLiquifyAffectInHandles = viewModel::setLiquifyAffectInHandles,
+        onSetLiquifyAffectOutHandles = viewModel::setLiquifyAffectOutHandles,
+        onResetLiquifyOptions = viewModel::resetLiquifyOptions,
+        onImportCustomFont = onLaunchCustomFontPicker,
+        onSetTextFontSize = viewModel::setSelectedTextFontSize,
+        onClearTextSelection = viewModel::clearActiveTextSelection,
+        onClearSelection = viewModel::clearSelection,
+      )
+    }
+    isArtboardColorSheetOpen -> {
+      val isStrokeSheet = uiState.activeContextSheet == ContextSheet.STROKE_COLOR
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .navigationBarsPadding()
+            .neoEdHardShadow(offsetY = (-2).dp, cornerRadius = 26.dp, color = SoftShadowDark)
+            .background(SoftSurface, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .border(1.dp, SoftHighlight, RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .testTag("artboard_color_picker_sheet"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+      ) {
+        Box(
+          modifier =
+            Modifier.padding(top = 10.dp, bottom = 6.dp)
+              .width(42.dp)
+              .height(5.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(Color(0xFFD0CCC2))
+              .clickable { viewModel.openContextSheet(null) },
+        )
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp, top = 6.dp, bottom = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = if (isStrokeSheet) "Stroke color" else "Color",
+            fontFamily = NeoEdSpaceGrotesk,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = NeoEdBlack,
+          )
+          NeoEdButton(
+            onClick = { viewModel.openContextSheet(null) },
+            backgroundColor = SoftAmber,
+            cornerRadius = 12.dp,
+            shadowHeight = 2.dp,
+            modifier = Modifier.minimumInteractiveComponentSize().size(34.dp),
+          ) {
+            Icon(
+              Icons.Rounded.Check,
+              contentDescription = "Apply and close",
+              tint = SoftInk,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(SoftHairline))
+        SolidColorPickerSheet(
+          key = if (isStrokeSheet) "artboard_stroke" else "artboard_bg_${design.activePage.id}",
+          currentHex = if (isStrokeSheet) uiState.brushColorHex else design.activePage.backgroundColorHex,
+          onSelectSolidHex = { hex ->
+            if (isStrokeSheet) viewModel.setBrushColor(hex)
+            else viewModel.setPageBackgroundColor(hex)
+          },
+          onPickEyedropper = { viewModel.selectStudioTool(StudioToolMode.EYEDROPPER) },
+          isEyedropperActive = uiState.activeToolMode == StudioToolMode.EYEDROPPER,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun EditorNeoSheetsOverlay(
+  neoToastMessage: String?,
+  prefersReducedMotion: Boolean,
+  showNeoTextSheet: Boolean,
+  showDownloadSheet: Boolean,
+  showSaveAsSheet: Boolean,
+  showUnsavedExitDialog: Boolean,
+  designTitle: String,
+  artboardWidthPx: Int,
+  artboardHeightPx: Int,
+  isExporting: Boolean,
+  context: android.content.Context,
+  viewModel: EditorViewModel,
+  onDismissNeoTextSheet: () -> Unit,
+  onLaunchCustomFontPicker: (Boolean) -> Unit,
+  onShowToast: (String) -> Unit,
+  onDismissDownloadSheet: () -> Unit,
+  onShareFromDownload: () -> Unit,
+  onCloseDownloadSheet: () -> Unit,
+  onDismissSaveAsSheet: () -> Unit,
+  onDismissUnsavedDialog: () -> Unit,
+  onNavigateHome: () -> Unit,
+  toastModifier: Modifier = Modifier,
+) {
+  NeoEditorToast(
+    message = neoToastMessage,
+    prefersReducedMotion = prefersReducedMotion,
+    modifier = toastModifier,
+  )
+
+  NeoEditorTextBottomSheet(
+    visible = showNeoTextSheet,
+    prefersReducedMotion = prefersReducedMotion,
+    onDismiss = onDismissNeoTextSheet,
+    onUploadFont = onLaunchCustomFontPicker,
+    onAddStyle = { label, text, sizeSp, isBold, fontKey, isTextBox ->
+      viewModel.addTextPreset(
+        label = label,
+        text = text,
+        fontSizeSp = sizeSp,
+        isBold = isBold,
+        fontKey = fontKey,
+        isTextBox = isTextBox,
+      )
+      onShowToast("Added $label")
+    },
+  )
+
+  NeoEditorDownloadBottomSheet(
+    visible = showDownloadSheet,
+    defaultFileName = designTitle,
+    artboardWidthPx = artboardWidthPx,
+    artboardHeightPx = artboardHeightPx,
+    prefersReducedMotion = prefersReducedMotion,
+    isExporting = isExporting,
+    onDismiss = onDismissDownloadSheet,
+    onShare = onShareFromDownload,
+    onDownload = { format, fileName, scale, quality, transparentBg, saveSettings ->
+      onCloseDownloadSheet()
+      viewModel.exportWithOptions(
+        context = context,
+        format = format,
+        scaleMultiplier = scale,
+        qualityOption = quality,
+        transparentBackground = transparentBg,
+        saveSettings = saveSettings,
+        customFileName = fileName,
+      )
+    },
+  )
+
+  NeoEditorSaveAsBottomSheet(
+    visible = showSaveAsSheet,
+    defaultTitle = designTitle,
+    isExporting = isExporting,
+    prefersReducedMotion = prefersReducedMotion,
+    onDismiss = onDismissSaveAsSheet,
+    onSaveAs = { format, fileName ->
+      onDismissSaveAsSheet()
+      viewModel.exportWithOptions(
+        context = context,
+        format = format,
+        scaleMultiplier = 1f,
+        qualityOption = ExportQualityOption.HIGH,
+        transparentBackground = false,
+        saveSettings = false,
+        customFileName = fileName,
+        onCompleted = { res ->
+          onShowToast("Saved ${res.fileName} to Downloads")
+        },
+      )
+    },
+  )
+
+  if (showUnsavedExitDialog) {
+    NeoUnsavedChangesDialog(
+      prefersReducedMotion = prefersReducedMotion,
+      onSaveAndExit = {
+        onDismissUnsavedDialog()
+        viewModel.saveNow()
+        onNavigateHome()
+      },
+      onDiscard = {
+        onDismissUnsavedDialog()
+        onNavigateHome()
+      },
+      onStay = onDismissUnsavedDialog,
+    )
+  }
+}
+
+@Composable
+private fun EditorPinnedToolSheetDialog(
+  context: android.content.Context,
+  uiState: EditorUiState,
+  recentDesigns: List<DesignDocument>,
+  drawerBg: Color,
+  handleTint: Color,
+  viewModel: EditorViewModel,
+  onLaunchCustomFontPicker: (Boolean) -> Unit,
+  onLaunchVectorFilePicker: () -> Unit,
+  onLaunchImagePicker: () -> Unit,
+  onSwitchDesign: (String) -> Unit,
+  onNavigateHome: () -> Unit,
+  onShowRenameDialog: () -> Unit,
+  onShowNewCustomArtboard: () -> Unit,
+  onShowResizeDialog: () -> Unit,
+  onShowDownloadSheet: () -> Unit,
+  onShowShareSheet: () -> Unit,
+  onShowVersionHistory: () -> Unit,
+  onShowAllComments: () -> Unit,
+  onShowFindReplace: () -> Unit,
+  onShowAnalytics: () -> Unit,
+  onShowHelp: () -> Unit,
+) {
+  PinnedSheetDialog(
+    onDismissRequest = viewModel::closeToolPanel,
+    heightFraction = 0.78f,
+    containerColor = drawerBg,
+  ) {
+    Box(
+      modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+      contentAlignment = Alignment.Center,
+    ) {
+      Box(
+        modifier =
+          Modifier.width(38.dp)
+            .height(4.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(handleTint.copy(alpha = 0.35f))
+      )
+    }
+    Box(
+      modifier =
+        Modifier.weight(1f)
+          .fillMaxWidth()
+          .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime).only(WindowInsetsSides.Bottom))
+    ) {
+      EditorToolPanelContent(
+        activeTab = uiState.activeTab,
+        uiState = uiState,
+        recentDesigns = recentDesigns,
+        onClose = viewModel::closeToolPanel,
+        onSetBackgroundHex = viewModel::setPageBackgroundColor,
+        onAddShape = viewModel::addShape,
+        onAddFrameShape = viewModel::addFrameShape,
+        onAddPhotoGrid = viewModel::addPhotoGrid,
+        onAddCatalogGraphic = { item, tint -> viewModel.addCatalogGraphic(context, item, tint) },
+        onAddVectorIcon = viewModel::addVectorIcon,
+        onAddTable = { r, c, cells -> viewModel.addTable(r, c, cells) },
+        onGenerateAiIcon = { prompt, style -> viewModel.generateAiIcon(context, prompt, style) },
+        onClearAiIconError = viewModel::clearAiIconError,
+        onGenerateAiStudioImage = { prompt, preset, aspect ->
+          viewModel.generateAiStudioImageForCanvas(context, prompt, preset, aspect)
+        },
+        onClearAiImageError = viewModel::clearAiImageError,
+        onAddTextPreset = viewModel::addTextPreset,
+        onAddFontCombination = viewModel::addFontCombination,
+        onImportCustomFont = onLaunchCustomFontPicker,
+        onImportVectorFile = onLaunchVectorFilePicker,
+        onPickGalleryImage = onLaunchImagePicker,
+        onAddUploadedImage = { path -> viewModel.addImageFromPath(path) },
+        onSwitchDesign = onSwitchDesign,
+        onInsertSampleGraphic = { viewModel.insertSampleGraphicToCanvas(context) },
+        onRenameClick = onShowRenameDialog,
+        onCreateNewDesign = onShowNewCustomArtboard,
+        onMakeCopy = { viewModel.makeCopyAndSwitch { newId -> onSwitchDesign(newId) } },
+        onOpenResize = onShowResizeDialog,
+        onToggleGrid = viewModel::toggleGrid,
+        onToggleSnap = viewModel::toggleSnapToGuides,
+        onSaveNow = viewModel::saveNow,
+        onToggleOffline = viewModel::toggleAvailableOffline,
+        onToggleStar = viewModel::toggleStarred,
+        onMoveToFolder = viewModel::moveToFolder,
+        onOpenDownload = onShowDownloadSheet,
+        onOpenShare = onShowShareSheet,
+        onOpenVersionHistory = onShowVersionHistory,
+        onMoveToTrash = { viewModel.moveToTrash(onNavigateHome) },
+        onToggleHighContrastGuides = viewModel::toggleHighContrastGuides,
+        onViewAllComments = onShowAllComments,
+        onOpenFindAndReplace = onShowFindReplace,
+        onOpenAnalytics = onShowAnalytics,
+        onOpenHelp = onShowHelp,
+      )
+    }
+  }
+}
+
+@Composable
 private fun SeamlessEditorBottomDock(
   uiState: EditorUiState,
   onTabSelected: (EditorToolTab) -> Unit,
@@ -2170,9 +2327,9 @@ private fun FloatingToolsGridPopup(
                   color = palette.textPrimary,
                 )
                 Slider(
-                  value = uiState.brushStrokeWidthPx,
+                  value = uiState.brushStrokeWidthPx.coerceIn(2f, 80f),
                   onValueChange = onSetBrushWidth,
-                  valueRange = 3f..42f,
+                  valueRange = 2f..80f,
                   colors = SliderDefaults.colors(thumbColor = IndigoDeep, activeTrackColor = IndigoDeep),
                   modifier = Modifier.width(116.dp).height(26.dp),
                 )
